@@ -335,7 +335,8 @@ function fragments(dt: number) {
 }
 const reward = 500_000;
 let t = 0,
-  lastCrime = -99,
+  policeTrackUntil = 0,
+  lastPoliceContact = -Infinity,
   wanted = 0,
   cash = 1_250_000,
   msgUntil = 0,
@@ -395,7 +396,7 @@ function message(s: string) {
   msgUntil = t + 2.6;
 }
 function crime(n: number) {
-  lastCrime = t;
+  policeTrackUntil = t + 10;
   wanted = Math.min(5, wanted + n);
   for (const p of people) if (p.active) p.panic = 6;
 }
@@ -446,6 +447,8 @@ function recover() {
   pitch = 0.146;
   failed = 0;
   wanted = 0;
+  policeTrackUntil = 0;
+  lastPoliceContact = -Infinity;
   loadPhysics(-22, 523);
   message("Shariati Street");
 }
@@ -772,6 +775,8 @@ function populate(f: Actor) {
     }
     if (o.active && dist(o.x, o.z, f.x, f.z) < recycleDistance) continue;
     enable(o, false);
+    // Spawning around the player would give away their position again.
+    if (o.police && t >= policeTrackUntil) continue;
     if (!o.chassis) {
       for (let i = 0; i < 8 && !o.active && nearby.length; i++) {
         const path = nearby[Math.floor(rand() * nearby.length)];
@@ -826,7 +831,7 @@ function autopilot(o: Actor, f: Actor, dt: number) {
     const exits = g.traffic.length ? g.traffic : g.next;
     const next = exits.filter((n) => n !== o.prev);
     o.prev = g;
-    if (o.police && !chase)
+    if (o.police && !chase && t < policeTrackUntil)
       o.goal = route(g, closest(f.x, f.z))[1] ?? g.next[0];
     else {
       const options = next.length ? next : exits;
@@ -865,7 +870,7 @@ function autopilot(o: Actor, f: Actor, dt: number) {
   o.rb.setLinvel(vec(-sin(o.a) * o.v, -cos(o.a) * o.v), true);
   if (o.police && d < 5.5 && !failed) {
     damage(f, dt * 12);
-    lastCrime = t;
+    lastPoliceContact = t;
   }
 }
 const recycleDistance = 145;
@@ -874,7 +879,10 @@ function step(dt: number) {
   t += dt;
   if (failed && t > failed) recover();
   const f = driver ?? player;
-  if (wanted > 0 && t - lastCrime > 9) wanted = Math.max(0, wanted - dt * 0.42);
+  if (wanted > 0 && t >= policeTrackUntil && t - lastPoliceContact > 9) {
+    wanted = Math.max(0, wanted - dt * 0.42);
+    if (wanted === 0) updateAt = 0;
+  }
   if (t > updateAt) {
     updateAt = t + 0.38;
     loadPhysics(f.x, f.z);
@@ -912,8 +920,7 @@ function step(dt: number) {
     if (impact < 4.5) return;
     damage(f, impact * 0.61);
     damage(other, impact * 3.2);
-    if ("rb" in other && !other.police) crime(other.chassis ? 0.5 : 1);
-    else if ("kind" in other && other.hp === 0) crime(0.5);
+    if ("walk" in other && other.walk) crime(1);
     burst(
       f.x + clamp(other.x - f.x, -2, 2),
       f.z + clamp(other.z - f.z, -2, 2),
