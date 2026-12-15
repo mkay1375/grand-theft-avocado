@@ -130,6 +130,36 @@ try {
     keys.add("ShiftLeft");
     for (let i = 0; i < 10; i++) tick();
     check(!rest.equals(thigh.rotationQuaternion), "No skeletal movement");
+    keys.clear();
+    for (let i = 0; i < 18; i++) tick();
+    for (const name of ["LowerLeg_L", "LowerLeg_R", "Foot_L", "Foot_R"]) {
+      const rotation = child(player, name).rotationQuaternion;
+      check(
+        Math.abs(rotation.w) > 0.99999,
+        "Frozen joint after sprint: " + name,
+      );
+    }
+    const contacts = player.body
+      .getChildMeshes()
+      .filter((m) => m.name === "contact");
+    check(
+      contacts.length === 2 &&
+        contacts.every(
+          (m) => m.isEnabled() && Math.abs(m.position.y - 0.018) < 1e-5,
+        ) &&
+        contacts[0].position.x * contacts[1].position.x < 0,
+      "Feet did not settle on separate contact shadows",
+    );
+    const facing = player.a;
+    keys.add("KeyS");
+    for (let i = 0; i < 18; i++) tick();
+    check(
+      Math.cos(player.body.rotation.y - facing) < -0.98 && player.a === facing,
+      "Facing did not follow travel independently of camera",
+    );
+    keys.clear();
+    for (let i = 0; i < 30; i++) tick();
+
     const grove = scene.meshes.find(
       (m) => m.isEnabled() && m.name.endsWith("crown"),
     );
@@ -147,6 +177,33 @@ try {
     for (let i = 0; i < 180; i++) tick();
     stream(hero.x, hero.z, 6, true);
     check(building.drop >= building.h, "Building did not fall");
+
+    const nearby = people.find((p) => child(p, "glasses"));
+    check(nearby, "Missing glasses");
+    const enabled = nearby.body.isEnabled();
+    nearby.body.setEnabled(true);
+    const original = nearby.body
+      .getChildMeshes()
+      .find((m) => m.material?.name.startsWith("Face_"));
+    const portrait = nearby.body
+      .getChildMeshes()
+      .find((m) => m.material?.name === "complexion");
+    check(
+      portrait.material.albedoTexture && portrait.isVerticesDataPresent("uv"),
+      "Missing portrait detail",
+    );
+    for (const [i, distance] of [5, 45, 5].entries()) {
+      nearby.animate({ ...options, time: 1000 + i, distance });
+      const near = distance < 30;
+      check(
+        original.isEnabled() !== near &&
+          portrait.isEnabled() === near &&
+          child(nearby, "glasses").isEnabled() === near &&
+          child(nearby, "left").isEnabled() === near,
+        "Mismatched pedestrian detail at " + distance,
+      );
+    }
+    nearby.body.setEnabled(enabled);
     return {
       fleet: [...fleet],
       people: people.length,
