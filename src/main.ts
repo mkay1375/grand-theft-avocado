@@ -103,7 +103,7 @@ function spawn(
     : R.ColliderDesc.capsule(0.57, 0.3).setTranslation(0, 0.87, 0);
   const c = world.createCollider(
     shape
-      .setMass(auto ? 1400 : 78)
+      .setMass(model.handling?.mass ?? 78)
       .setFriction(0.3)
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS),
     rb,
@@ -151,7 +151,7 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.v = 0;
   o.steer = 0;
   o.brake = false;
-  if (o.chassis) o.chassis.rotation.set(0, 0, 0);
+  o.resetSuspension?.();
   o.wait = 0;
   o.panic = 0;
   o.age = 0;
@@ -433,7 +433,7 @@ function enter() {
         )
       )
         continue;
-      o.chassis!.rotation.set(0, 0, 0);
+      o.steer = 0;
       place(player, x, z, o.a);
       driver = null;
       look = o.a;
@@ -655,21 +655,33 @@ function drive(o: Actor, dt: number) {
   const v = o.rb.linvel();
   let f = -v.x * sin(o.a) - v.z * cos(o.a),
     side = v.x * cos(o.a) - v.z * sin(o.a);
-  f +=
-    dt *
-    (throttle * (throttle * f < 0 ? 21 : 10) -
-      f * 0.137 -
-      0.0035 * f * Math.abs(f) -
-      clamp(f, -1, 1) * (0.95 + hand * 14));
-  f = clamp(f, -12, 52);
-  const turn =
-    (steer * dt * clamp(f / 5, -1, 1) * (1.57 + hand * 0.78)) /
-    (1 + 0.024 * Math.abs(f));
-  side = (side + f * turn) * Math.exp(-dt * (hand ? 2.3 : 11));
+  const { grip, mass, power, wheelbase } = o.handling!;
+  const speed = Math.abs(f);
+  const braking = throttle * f < -0.001;
+  // Limit launch by traction, then by available power. Opposite input
+  // brakes to a stop before engaging the other direction on the next tick.
+  const thrust = Math.min(
+    grip * 0.76,
+    (power * 1000) / (mass * Math.max(12, speed)),
+  );
+  const resistance =
+    0.23 + 0.0012 * speed * speed + (throttle ? 0 : 0.032 * speed);
+  const decel = braking ? grip : hand ? grip * 0.65 : 0;
+  f = Math.sign(f) * Math.max(0, speed - (resistance + decel) * dt);
+  if (!braking && !hand)
+    f += throttle * thrust * (throttle < 0 ? 0.55 : 1) * dt;
+  f = clamp(f, -10, 52);
+
+  // Smooth the rack and reduce lock with speed to bound cornering force.
+  const lock = Math.atan(wheelbase / Math.hypot(4.5, (f * f) / grip));
+  o.steer += (steer * lock - o.steer) * dt * 11;
+  const turn = (dt * f * Math.tan(o.steer) * (hand ? 1.65 : 1)) / wheelbase;
+  // Rotate momentum into the new body frame before applying lateral grip.
+  const across = side * cos(turn) + f * sin(turn);
+  f = f * cos(turn) - side * sin(turn);
+  side = across * Math.exp(-dt * (hand ? 2.3 : grip + 2));
   o.a += turn;
-  o.chassis!.rotation.z = turn * f * 0.099;
-  o.steer = steer;
-  o.brake = !!(hand || (throttle < 0 && f >= 0) || (throttle > 0 && f < 0));
+  o.brake = !!hand || braking;
   o.v = f;
   o.rb.setLinvel(
     vec(-sin(o.a) * f + cos(o.a) * side, -cos(o.a) * f - sin(o.a) * side),
@@ -785,8 +797,15 @@ function autopilot(o: Actor, f: Actor, dt: number) {
   }
   const target = chase ? f : g;
   const goalAngle = Math.atan2(o.x - target.x, o.z - target.z);
-  o.steer = clamp(delta(goalAngle - o.a) * 1.8, -1, 1);
-  o.a += clamp(delta(goalAngle - o.a), -dt * 2.45, dt * 2.45);
+  const error = delta(goalAngle - o.a);
+  const { wheelbase } = o.handling!;
+  const turn = clamp(error, -dt * 2.45, dt * 2.45);
+  o.steer = clamp(
+    Math.atan2(turn * wheelbase, Math.max(o.v, 0) * dt),
+    -0.55,
+    0.55,
+  );
+  o.a += (dt * o.v * Math.tan(o.steer)) / wheelbase;
   const free =
     o.police ||
     !actors.some(
@@ -905,6 +924,7 @@ function step(dt: number) {
         v: o.v,
         steer: o.steer,
         brake: o.brake,
+        handbrake: o === driver && !!down("Space", "handbrake"),
         distance,
       });
     }

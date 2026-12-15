@@ -60,7 +60,7 @@ The build runs the TypeScript checker and creates a static site in `dist/`. The 
 
 The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
-The visuals test checks sky coverage from the horizon to overhead, eight traffic variants, wheel and brake response, the seated driver, pedestrian animation, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. Use a physical phone for mobile performance measurements.
+The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, pedestrian animation, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. Use a physical phone for mobile performance measurements.
 
 ## GitHub Pages
 
@@ -87,6 +87,10 @@ The game loads the initial actor set first and fills the remaining traffic and p
 | 80–180 m | Simplified traffic, sparse tree clusters and textured facades with roofs. AI recycles by 145 m |
 | 180–390 m | Distant facades and light canopy meshes, then fog and the mountain panorama |
 
+Car paint uses a shared metallic flake texture under a clear coat. The HDR environment lights the paint while glass and mirrors pick up sharper local reflections on desktop. Older models have a softer finish.
+
+Each model has its own mass, power, grip and wheelbase. Steering lock decreases with speed. The inside front wheel turns more sharply and each tyre spins according to its own radius and path through a corner. The handbrake locks the rear wheels. Holding the opposite pedal brakes to a stop before changing direction.
+
 Vehicle contact shadows stay level as the chassis leans. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. On devices with a coarse primary pointer, it caps the drawing buffer at 800,000 pixels and uses a 1024 × 1024 shadow map. Portrait mode widens the camera view.
 
 - `src/main.ts` runs the game loop, physics, input, AI, audio, HUD and saves. The scene fades in on arrival and recovery while controls stay active.
@@ -96,6 +100,7 @@ Vehicle contact shadows stay level as the chassis leans. The renderer aligns sun
 - `src/city.ts` generates the stable road and scenery layout. `src/districts.ts`, `src/batches.ts`, `src/buildings.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
 - `src/art.ts` draws Persian storefronts, the license plate atlas and paving.
 - `src/streets.ts` wraps a panoramic texture around the camera. `src/panorama.ts` shares the projection, sun direction and haze color with the offline renderer.
+- `src/carPaint.ts` and `src/carTrim.ts` create vehicle finishes, lamps, badges and roof fittings.
 - `src/models.ts` instantiates the glTF assets, samples skeletal clips, and drives the steering, suspension, wheels, lights and passengers.
 - `src/routes.ts` builds the road graph and calculates routes.
 - `src/sidewalks.ts` finds walkable stretches beside the roads, excluding junctions and scenery. Pedestrians turn back at the ends of these stretches.
