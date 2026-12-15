@@ -2,7 +2,6 @@ export function random(seed: number) {
   return () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 }
-const r = random(98);
 export function paint(
   w: number,
   h: number,
@@ -13,15 +12,6 @@ export function paint(
   el.height = h;
   fn(el.getContext("2d")!);
   return el;
-}
-function grain(c: CanvasRenderingContext2D, amount: number) {
-  const img = c.getImageData(0, 0, c.canvas.width, c.canvas.height),
-    p = img.data;
-  for (let i = 0; i < p.length; i += 4) {
-    const d = (r() + r() - 1) * amount;
-    for (let j = i; j < i + 3; j++) p[j] += d;
-  }
-  c.putImageData(img, 0, 0);
 }
 const words = [
   "کافه تهران",
@@ -35,136 +25,283 @@ const words = [
   "آووکادو",
   "بازار تجریش",
 ];
+export function storefront(id: number, right: boolean) {
+  const index = (id + (right ? 3 : 0)) % words.length;
+  return { index, name: words[index], cafe: [0, 3, 7].includes(index) };
+}
+
+// The canvas and the relief mesh share a 16 m frontage and 3.45 m storeys.
+// Bays run left to right. Lower sills are doors onto the balconies.
+export const storey = 3.45;
+type Elevation = {
+  kind: "brick" | "limestone" | "terrace" | "office";
+  stone: string;
+  head: number;
+  bays: [center: number, width: number, sill: number, panes: number][];
+  balcony?: [center: number, width: number];
+};
+export const elevations: Elevation[] = [
+  {
+    kind: "brick",
+    stone: "#b47c5e",
+    head: 2.82,
+    bays: [
+      [-5.5, 3.05, 0.88, 3],
+      [0, 3.6, 0.88, 3],
+      [5.5, 3.05, 0.88, 3],
+    ],
+  },
+  {
+    kind: "limestone",
+    stone: "#ddc9aa",
+    head: 2.91,
+    bays: [
+      [-5.85, 2.42, 0.72, 2],
+      [-1.9, 3.1, 0.16, 3],
+      [1.9, 3.1, 0.16, 3],
+      [5.85, 2.42, 0.72, 2],
+    ],
+    balcony: [0, 7.8],
+  },
+  {
+    kind: "terrace",
+    stone: "#e4dcca",
+    head: 2.98,
+    bays: [
+      [-4.1, 5.86, 0.71, 5],
+      [3.74, 4.65, 0.16, 4],
+    ],
+    balcony: [3.74, 5.52],
+  },
+  {
+    kind: "office",
+    stone: "#657884",
+    head: 3.07,
+    bays: [
+      [-6, 3.76, 0.46, 3],
+      [-2, 3.76, 0.46, 3],
+      [2, 3.76, 0.46, 3],
+      [6, 3.76, 0.46, 3],
+    ],
+  },
+];
+
 export function facade(i: number, floors: number) {
-  const height = 128 * (floors + 1),
-    base = height - 128;
-  return paint(512, height, (c) => {
-    const stone = [
-      "#d9b795",
-      "#c5b9ab",
-      "#e7d6bc",
-      "#ad7a5a",
-      "#b9ac94",
-      "#d4c6ad",
-    ][i % 6];
-    c.fillStyle = stone;
-    c.fillRect(0, 0, 512, height);
-    const brick = i % 3 === 0,
-      sw = brick ? 24 : 57,
-      sh = brick ? 8 : 23;
-    for (let y = 0; y < height; y += sh)
-      for (let x = brick && y % (2 * sh) === 0 ? -12 : 0; x < 512; x += sw) {
+  const { kind, stone, bays, head, balcony } = elevations[i % 4];
+  const r = random(813 + i);
+  const base = 128 * floors;
+  // The last two strips are alternative ground floors. Only the faces
+  // parallel to the street use the shop signs.
+  return paint(512, base + 256, (c) => {
+    function rect(
+      color: string | CanvasGradient,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+    ) {
+      c.fillStyle = color;
+      c.fillRect(x, y, w, h);
+    }
+    const brick = kind === "brick";
+    const office = kind === "office";
+    rect(stone, 0, 0, 512, base + 256);
+    const sw = brick ? 12 : 52,
+      sh = brick ? 5 : 20;
+    for (let y = 0; y < base + 256; y += sh)
+      for (let x = brick && y % (2 * sh) === 0 ? -6 : 0; x < 512; x += sw) {
         c.strokeStyle = brick ? "#ffeac355" : "#47382938";
         c.strokeRect(x, y, sw, sh);
-        c.fillStyle = `rgba(77,45,33,${r() * (brick ? 0.21 : 0.07)})`;
-        c.fillRect(x, y, sw, sh);
+        rect(`rgba(77,45,33,${r() * (brick ? 0.21 : 0.07)})`, x, y, sw, sh);
       }
-    function pane(x: number, y: number, w: number, h: number, shop = false) {
-      c.fillStyle = "#3f362fee";
-      c.fillRect(x - 4, y - 4, w + 8, h + 9);
-      const g = c.createLinearGradient(0, y, 0, y + h);
-      g.addColorStop(0, shop ? "#5d757f" : "#7694a4");
-      g.addColorStop(0.58, "#424548");
-      g.addColorStop(1, "#1d242b");
-      c.fillStyle = g;
-      c.fillRect(x, y, w, h);
-      // Layer skyline reflections over individual shades and warm shop interiors.
-      for (let j = 0; j < w - 15; j += 16) {
-        const roof = h * (0.26 + 0.38 * r());
-        c.fillStyle = "#121a204f";
-        c.fillRect(x + j, y + roof, 16, h - roof);
-        c.fillStyle = "#dcc6a653";
-        for (let v = roof + 3; v < h - 4; v += 9)
-          if (r() > 0.55) c.fillRect(x + j + 3, y + v, 6, 3);
-      }
-      if (shop) {
-        c.fillStyle = "#f1ca8c";
-        c.fillRect(x + 5, y + 13, w - 10, 2);
-        for (let k = 0; k < 4; k++) {
-          c.fillStyle = "#141a20c7";
-          c.fillRect(x + 7, y + 36 + 10 * k, w - 14, 4);
-          for (let j = 9; j < w - 12; j += 7) {
-            c.fillStyle = ["#e3bd89a1", "#b3775680", "#8868479c", "#ccd6d07a"][
-              Math.floor(r() * 4)
-            ];
-            c.fillRect(x + j, y + 30 + 10 * k, 4, 6);
-          }
-        }
-      } else if (r() > 0.45) {
-        const wide = r() * w,
-          drop = r() * h * 0.68;
-        c.fillStyle = "#c8c0ab73";
-        c.fillRect(x, y, wide, h);
-        for (let j = 0; j < drop; j += 4) {
-          c.fillStyle = "#c3b9a2c9";
-          c.fillRect(x, y + j, w, 3);
-        }
-      }
-      c.fillStyle = "#cbe0e612";
+    function shade(x: number, y: number, w: number, h: number) {
+      rect(gradient(c, y, h, ["#171315ae", "#271e1900"]), x, y, w, h);
+    }
+    // A single reflected block crosses multiple bays and storeys. Clip
+    // it to each opening before adding the independent blinds and frames.
+    const skyline = Array.from({ length: 9 }, (_, j) => ({
+      x: j * 64 - 28,
+      roof: base * (0.32 + r() * 0.53),
+    }));
+    function windowBay(
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      panes: number,
+    ) {
+      rect("#383634", x - 3, y - 3, w + 6, h + 6);
+      const sky = office
+        ? ["#a9ccd5", "#7098a5", "#364b56"]
+        : ["#a1b7c3", "#526576", "#252e38"];
+      rect(gradient(c, 0, base, sky), x, y, w, h);
+      c.save();
       c.beginPath();
-      c.moveTo(x, y + h);
-      c.lineTo(x + w * 0.7, y);
-      c.lineTo(x + w, y);
-      c.lineTo(x + w * 0.3, y + h);
-      c.fill();
-      for (let j = 0; j < w; j += shop ? 40 : 32) {
-        c.fillStyle = "#1a2024";
-        c.fillRect(x + j, y, 3, h);
-        c.fillStyle = "#b6b9b4";
-        c.fillRect(x + j + 3, y, 1, h);
+      c.rect(x, y, w, h);
+      c.clip();
+      for (const block of skyline) {
+        const { x, roof } = block;
+        rect("#23364377", x, roof, 64, base - roof);
+        rect("#25384766", x + 10, roof - 7, 30, 7);
+        for (let v = roof + 4; v < Math.min(base, y + h); v += 17) {
+          if (v < y - 17) continue;
+          rect("#a9b5b737", x, v, 64, 2);
+          for (let u = 4; u < 60; u += 12)
+            rect("#141f2940", x + u, v + 4, 8, 9);
+        }
       }
-      c.fillStyle = "#101216a8";
-      c.fillRect(x, y, w, 11);
-      c.fillRect(x, y + 21, w, 3);
-      c.fillStyle = "#f6eee1";
-      c.fillRect(x - 5, y + h + 3, w + 10, 3);
-      c.fillStyle = "#211b1a66";
-      c.fillRect(x - 3, y + h + 6, w + 10, 5);
+      c.restore();
+      rect(gradient(c, y, h, ["#16232900", "#101a286e"]), x, y, w, h);
+      const blind = r(),
+        span = w / panes;
+      for (let j = 0; j < panes; j++) {
+        const left = x + j * span;
+        rect(r() < 0.5 ? "#10233926" : "#d4f5ff11", left, y, span, h);
+        if (y < base && blind > 0.67) {
+          const drop = Math.round((0.2 + 0.65 * r()) * h);
+          rect(office ? "#c8d6d3ac" : "#e7d9bbbf", left, y, span, drop);
+          for (let v = 2; v < drop; v += 3)
+            rect("#533b332e", left, y + v, span, 1);
+        } else if (y < base && !office && blind > 0.23 && j !== 1) {
+          const curtain = span * (0.35 + r() * 0.6);
+          for (let k = 0; k < curtain; k += 3)
+            rect(
+              k % 2 ? "#efe4cab0" : "#c2b49da3",
+              left + (j === 0 ? k : span - k - 3),
+              y,
+              3,
+              h,
+            );
+        }
+        rect("#273338", left, y, 2, h);
+        rect("#bec6bc", left + 2, y, 1, h);
+      }
+      rect("#20262b", x, y + 17, w, 2);
+      shade(x, y, w, 14);
+      rect("#ede3ce", x - 4, y + h + 2, w + 8, 3);
+      shade(x - 4, y + h + 5, w + 8, 7);
     }
-    function shade(y: number, h: number) {
-      const g = c.createLinearGradient(0, y, 0, y + h);
-      g.addColorStop(0, "#171315a8");
-      g.addColorStop(1, "#271e1900");
-      c.fillStyle = g;
-      c.fillRect(0, y, 512, h);
-    }
+
     for (let y = 0; y < base; y += 128) {
-      if (i % 3 === 2) {
-        pane(15, y + 16, 482, 93);
-      } else for (let x = 0; x < 512; x += 128) pane(x + 15, y + 22, 98, 79);
-      c.fillStyle = stone;
-      c.fillRect(0, y - 7, 512, 7);
-      c.fillStyle = "#eadcd1";
-      c.fillRect(0, y - 7, 512, 2);
-      shade(y, i % 3 === 2 ? 27 : 16);
-      if (i % 3 === 1) {
-        c.fillStyle = "#2a2a27";
-        c.fillRect(127, y + 69, 258, 5);
-        for (let x = 127; x < 385; x += 9) c.fillRect(x, y + 70, 2, 41);
-        c.fillStyle = stone;
-        c.fillRect(120, y + 110, 272, 18);
-        c.fillStyle = "#28221977";
-        c.fillRect(120, y + 110, 272, 3);
+      const top = y + 128 * (1 - head / storey);
+      for (const [x, width, sill, panes] of bays)
+        windowBay(
+          256 + (x - width / 2) * 32,
+          top,
+          width * 32,
+          (128 * (head - sill)) / storey,
+          panes,
+        );
+      if (office) {
+        for (let x = 0; x < 512; x += 128) rect("#cac2ab", x - 2, y, 5, 128);
+        rect("#d7d2c2", 0, y, 512, 6);
       }
+      if (kind === "terrace") {
+        for (let x = 226; x < 286; x += 6) rect("#805335", x, y, 4, 128);
+      }
+      if (balcony) {
+        const [x, width] = balcony,
+          left = 256 + (x - width / 2) * 32;
+        shade(left, y, width * 32, 45);
+        rect(stone, left, y + 123, width * 32, 5);
+      }
+      shade(0, y, 512, 15);
     }
-    c.fillStyle = "#3a3937";
-    c.fillRect(0, base, 512, 128);
+    // A residential entrance with a timber gate, glazed lobby and garage.
+    const lobby = base + 128;
+    if (office) {
+      windowBay(22, lobby + 26, 140, 96, 4);
+      windowBay(348, lobby + 26, 140, 96, 4);
+    } else {
+      rect("#423832", 22, lobby + 26, 140, 99);
+      for (let x = 25; x < 161; x += 7) rect("#926249", x, lobby + 29, 5, 94);
+
+      rect("#453e38", 347, lobby + 26, 144, 99);
+      for (let y = 29; y < 124; y += 5) rect("#948b7f", 351, lobby + y, 136, 4);
+    }
+    windowBay(207, lobby + 25, 98, 96, 3);
+    shade(0, lobby, 512, 27);
+
+    rect("#393637", 0, base, 512, 128);
     for (let j = 0; j < 2; j++) {
       const left = 256 * j;
-      pane(left + 7, base + 43, 240, 81, true);
-      c.fillStyle = ["#9a2e26", "#20584c", "#2d4458", "#312d2b", "#215381"][
-        (i + j * 3) % 5
-      ];
-      c.fillRect(left + 3, base, 250, 42);
-      c.fillStyle = "#eadfbf";
-      c.fillRect(left + 3, base + 40, 250, 2);
-      c.fillStyle = "#fff";
+      const { index: shop, name, cafe } = storefront(i, j === 1);
+      const inside = base + 42;
+      rect(
+        gradient(
+          c,
+          inside,
+          82,
+          cafe
+            ? ["#583e2c", "#c99058", "#463834"]
+            : ["#526673", "#a39a7d", "#26272b"],
+        ),
+        left + 6,
+        inside,
+        244,
+        82,
+      );
+      for (const dx of [10, 159]) {
+        const x = left + dx;
+        if (cafe) {
+          for (const k of [14, 41, 68]) {
+            const drop = 8 + r() * 15;
+            rect("#2e2822", x + k, inside, 1, drop);
+            rect("#443021", x + k - 5, inside + drop, 11, 5);
+            rect("#ffdf92", x + k - 4, inside + drop + 5, 9, 3);
+            rect(
+              gradient(c, inside + drop + 8, 18, ["#ffc67470", "#efa64200"]),
+              x + k - 8,
+              inside + drop + 8,
+              16,
+              18,
+            );
+          }
+          rect("#573b2d", x, inside + 51, 86, 30);
+          rect("#eec386", x, inside + 49, 86, 2);
+        } else {
+          for (let k = 0; k < 4; k++) {
+            const row = inside + 29 + k * 14;
+            rect("#222428", x, row, 86, 3);
+            for (let u = 0; u < 82; u += 6) {
+              const h = 5 + r() * 6;
+              rect(
+                ["#e3bd89", "#ac604b", "#886847", "#ccd6d0"][
+                  Math.floor(r() * 4)
+                ],
+                x + u,
+                row - h,
+                5,
+                h,
+              );
+            }
+          }
+        }
+      }
+      rect("#27313db0", left + 98, inside, 60, 82);
+      rect("#a9cfdb31", left + 6, inside, 244, 82);
+      for (const k of [49, 97, 128, 159, 207])
+        rect("#28292c", left + k - 1, inside, 2, 82);
+      rect("#242728", left + 6, inside + 17, 244, 2);
+      rect(
+        ["#8c3527", "#20584c", "#2d4458", "#312d2b", "#215381"][shop % 5],
+        left + 3,
+        base,
+        250,
+        42,
+      );
+      rect("#eadfbf", left + 3, base + 40, 250, 2);
+      if (cafe) {
+        c.strokeStyle = "#dfbd87";
+        c.strokeRect(left + 12, base + 4, 232, 32);
+      }
+      c.fillStyle = cafe ? "#ffecd3" : "#fff";
       c.textAlign = "center";
       c.font = "700 26px Vazirmatn";
-      c.fillText(words[(i + j * 3) % words.length], 128 + left, base + 29);
+      c.fillText(name, left + 128, base + 29);
     }
-    shade(base + 42, 27);
-    grain(c, 12);
+    shade(0, base + 42, 512, 27);
+    noise(c, 12, r);
   });
 }
 export function sign(i: number) {

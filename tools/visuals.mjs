@@ -73,6 +73,36 @@ try {
       things.length === 11259 && things[794].kind === "building",
       "Save IDs changed",
     );
+    // Each ordinary lot should contribute exactly one facade, with trim
+    // and a roof only inside their respective streaming distances.
+    function checkBuildings(x, z) {
+      const expected = { facade: 0, trim: 0, roofs: [0, 0, 0, 0] };
+      for (const o of things) {
+        if (o.kind !== "building" || o.landmark || o.hp <= 0) continue;
+        const distance = Math.hypot(x - o.x, z - o.z);
+        if (distance <= 390) expected.facade++;
+        if (distance < 180) expected.roofs[o.style]++;
+        if (distance < 80) expected.trim++;
+      }
+      const instances = (prefix) =>
+        scene.meshes
+          .filter((m) => m.isEnabled() && m.name.startsWith(prefix))
+          .reduce((n, m) => n + m.thinInstanceCount, 0);
+      check(
+        instances("facade") === expected.facade,
+        "Missing or duplicate building facade",
+      );
+      check(
+        instances("building trim ") === expected.trim,
+        "Incorrect building trim LOD",
+      );
+      expected.roofs.forEach((n, style) =>
+        check(
+          instances("roof " + style) === n,
+          "Incorrect roof count for style " + style,
+        ),
+      );
+    }
     const fleet = new Set(cars.map((c) => c.model));
     check(fleet.size === 8, "Missing body style");
     const options = {
@@ -136,17 +166,20 @@ try {
     check(grove && grove.thinInstanceCount > 0, "Missing instanced trees");
     for (const o of things.filter((o) => o.landmark)) {
       stream(o.x, o.z, 2, true);
+      checkBuildings(o.x, o.z);
       check(
         scene.meshes.some((m) => m.name === "inscription" && m.isEnabled()),
         "Missing landmark",
       );
     }
     stream(hero.x, hero.z, 3, true);
+    checkBuildings(hero.x, hero.z);
     const building = things[794];
     damage(building, 500);
     for (let i = 0; i < 180; i++) tick();
     stream(hero.x, hero.z, 6, true);
     check(building.drop >= building.h, "Building did not fall");
+    checkBuildings(hero.x, hero.z);
     return {
       fleet: [...fleet],
       people: people.length,
