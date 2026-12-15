@@ -63,141 +63,201 @@ const words = [
   "آووکادو",
   "بازار تجریش",
 ];
-export function facade(i: number) {
-  return paint(512, 1024, (c) => {
+export function facade(i: number, floors: number) {
+  const height = 128 * (floors + 1),
+    base = height - 128;
+  return paint(512, height, (c) => {
     const stone = [
       "#d9b795",
       "#c5b9ab",
-      "#f5e1bf",
-      "#a6795e",
+      "#e7d6bc",
+      "#ad7a5a",
       "#b9ac94",
-      "#e8d5c6",
+      "#d4c6ad",
     ][i % 6];
     c.fillStyle = stone;
-    c.fillRect(0, 0, 512, 1024);
-    for (let y = 0; y < 1024; y += 16)
-      for (let x = 0; x < 512; x += 48) {
-        c.strokeStyle = "#45302425";
-        c.strokeRect(x, y, 48, 16);
-        c.fillStyle = "rgba(77,45,33," + r() * 0.085 + ")";
-        c.fillRect(x, y, 48, 16);
+    c.fillRect(0, 0, 512, height);
+    const brick = i % 3 === 0,
+      sw = brick ? 24 : 57,
+      sh = brick ? 8 : 23;
+    for (let y = 0; y < height; y += sh)
+      for (let x = brick && y % (2 * sh) === 0 ? -12 : 0; x < 512; x += sw) {
+        c.strokeStyle = brick ? "#ffeac355" : "#47382938";
+        c.strokeRect(x, y, sw, sh);
+        c.fillStyle = `rgba(77,45,33,${r() * (brick ? 0.21 : 0.07)})`;
+        c.fillRect(x, y, sw, sh);
       }
-    function window(x: number, y: number, w: number, h: number) {
-      c.fillStyle = "#342e2a99";
-      c.fillRect(x - 5, y - 4, w + 10, h + 10);
+    function pane(x: number, y: number, w: number, h: number, shop = false) {
+      c.fillStyle = "#3f362fee";
+      c.fillRect(x - 4, y - 4, w + 8, h + 9);
       const g = c.createLinearGradient(0, y, 0, y + h);
-      g.addColorStop(0, r() > 0.65 ? "#1a2028" : "#3e4b54");
-      g.addColorStop(1, r() > 0.85 ? "#f0b575" : "#889da2");
+      g.addColorStop(0, shop ? "#5d757f" : "#7694a4");
+      g.addColorStop(0.58, "#424548");
+      g.addColorStop(1, "#1d242b");
       c.fillStyle = g;
       c.fillRect(x, y, w, h);
-      if (r() > 0.55) {
-        c.fillStyle = "#ecd9c576";
-        c.fillRect(x, y, w * r(), h);
+      // Layer skyline reflections over individual shades and warm shop interiors.
+      for (let j = 0; j < w - 15; j += 16) {
+        const roof = h * (0.26 + 0.38 * r());
+        c.fillStyle = "#121a204f";
+        c.fillRect(x + j, y + roof, 16, h - roof);
+        c.fillStyle = "#dcc6a653";
+        for (let v = roof + 3; v < h - 4; v += 9)
+          if (r() > 0.55) c.fillRect(x + j + 3, y + v, 6, 3);
       }
-      for (let j = 0; j < w; j += 30) {
-        c.fillStyle = "#161d22";
+      if (shop) {
+        c.fillStyle = "#f1ca8c";
+        c.fillRect(x + 5, y + 13, w - 10, 2);
+        for (let k = 0; k < 4; k++) {
+          c.fillStyle = "#141a20c7";
+          c.fillRect(x + 7, y + 36 + 10 * k, w - 14, 4);
+          for (let j = 9; j < w - 12; j += 7) {
+            c.fillStyle = ["#e3bd89a1", "#b3775680", "#8868479c", "#ccd6d07a"][
+              Math.floor(r() * 4)
+            ];
+            c.fillRect(x + j, y + 30 + 10 * k, 4, 6);
+          }
+        }
+      } else if (r() > 0.45) {
+        const wide = r() * w,
+          drop = r() * h * 0.68;
+        c.fillStyle = "#c8c0ab73";
+        c.fillRect(x, y, wide, h);
+        for (let j = 0; j < drop; j += 4) {
+          c.fillStyle = "#c3b9a2c9";
+          c.fillRect(x, y + j, w, 3);
+        }
+      }
+      c.fillStyle = "#cbe0e612";
+      c.beginPath();
+      c.moveTo(x, y + h);
+      c.lineTo(x + w * 0.7, y);
+      c.lineTo(x + w, y);
+      c.lineTo(x + w * 0.3, y + h);
+      c.fill();
+      for (let j = 0; j < w; j += shop ? 40 : 32) {
+        c.fillStyle = "#1a2024";
         c.fillRect(x + j, y, 3, h);
-        c.fillStyle = "#d5cfc4";
+        c.fillStyle = "#b6b9b4";
         c.fillRect(x + j + 3, y, 1, h);
       }
-      c.fillStyle = "#0005";
-      c.fillRect(x, y, w, 12);
+      c.fillStyle = "#101216a8";
+      c.fillRect(x, y, w, 11);
       c.fillRect(x, y + 21, w, 3);
-      c.fillStyle = "#fff9";
-      c.fillRect(x - 5, y + h + 3, w + 10, 4);
+      c.fillStyle = "#f6eee1";
+      c.fillRect(x - 5, y + h + 3, w + 10, 3);
+      c.fillStyle = "#211b1a66";
+      c.fillRect(x - 3, y + h + 6, w + 10, 5);
     }
-    for (let y = 0; y < 875; y += 125) {
-      for (let x = 0; x < 512; x += 128)
-        window(x + 12, y + 22, i % 3 === 0 ? 102 : 88, 78);
-      c.fillStyle = "#140c0738";
-      c.fillRect(0, y, 512, 10);
+    function shade(y: number, h: number) {
+      const g = c.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, "#171315a8");
+      g.addColorStop(1, "#271e1900");
+      c.fillStyle = g;
+      c.fillRect(0, y, 512, h);
+    }
+    for (let y = 0; y < base; y += 128) {
+      if (i % 3 === 2) {
+        pane(15, y + 16, 482, 93);
+      } else for (let x = 0; x < 512; x += 128) pane(x + 15, y + 22, 98, 79);
       c.fillStyle = stone;
-      c.fillRect(0, y - 6, 512, 7);
-      if (i % 3 == 1) {
-        c.fillStyle = "#242830";
-        c.fillRect(120, y + 69, 260, 5);
-        for (let x = 120; x < 380; x += 9) c.fillRect(x, y + 70, 2, 41);
+      c.fillRect(0, y - 7, 512, 7);
+      c.fillStyle = "#eadcd1";
+      c.fillRect(0, y - 7, 512, 2);
+      shade(y, i % 3 === 2 ? 27 : 16);
+      if (i % 3 === 1) {
+        c.fillStyle = "#2a2a27";
+        c.fillRect(127, y + 69, 258, 5);
+        for (let x = 127; x < 385; x += 9) c.fillRect(x, y + 70, 2, 41);
         c.fillStyle = stone;
-        c.fillRect(115, y + 110, 270, 18);
-        c.fillStyle = "#0006";
-        c.fillRect(115, y + 128, 270, 12);
+        c.fillRect(120, y + 110, 272, 18);
+        c.fillStyle = "#28221977";
+        c.fillRect(120, y + 110, 272, 3);
       }
     }
-    c.fillStyle = "#262526";
-    c.fillRect(0, 875, 512, 149);
+    c.fillStyle = "#3a3937";
+    c.fillRect(0, base, 512, 128);
     for (let j = 0; j < 2; j++) {
-      window(7 + 256 * j, 921, 240, 100);
-      c.fillStyle = ["#a62720", "#236156", "#253754", "#1d2224", "#255381"][
+      const left = 256 * j;
+      pane(left + 7, base + 43, 240, 81, true);
+      c.fillStyle = ["#9a2e26", "#20584c", "#2d4458", "#312d2b", "#215381"][
         (i + j * 3) % 5
       ];
-      c.fillRect(j * 256 + 3, 877, 250, 48);
-      c.fillStyle = "#ffffff";
+      c.fillRect(left + 3, base, 250, 42);
+      c.fillStyle = "#eadfbf";
+      c.fillRect(left + 3, base + 40, 250, 2);
+      c.fillStyle = "#fff";
       c.textAlign = "center";
-      c.font = "700 30px Vazirmatn";
-      c.fillText(words[(i + j * 3) % words.length], 128 + j * 256, 911);
+      c.font = "700 26px Vazirmatn";
+      c.fillText(words[(i + j * 3) % words.length], 128 + left, base + 29);
     }
-    grain(c, 16);
+    shade(base + 42, 27);
+    grain(c, 12);
   });
 }
 export function tree(i: number) {
-  return paint(512, 768, (c) => {
-    function branch(
-      x: number,
-      y: number,
-      a: number,
-      len: number,
-      w: number,
-      n: number,
-    ) {
-      const u = x + len * Math.sin(a),
-        v = y - len * Math.cos(a);
-      c.lineCap = "round";
-      c.lineWidth = w;
-      c.strokeStyle = "#564437";
-      c.beginPath();
-      c.moveTo(x, y);
-      c.lineTo(u, v);
-      c.stroke();
-      c.strokeStyle = "#b29770";
-      c.lineWidth = w * 0.26;
-      c.stroke();
-      if (n > 0) {
-        for (let j = -1; j <= 1; j++)
-          branch(
-            u,
-            v,
-            a + j * (0.27 + r() * 0.5) + r() * 0.3 - 0.15,
-            len * (0.51 + r() * 0.33),
-            w * 0.59,
-            n - 1,
-          );
-      } else {
-        const light = r() * 17 + 16;
-        for (let k = 0; k < 250; k++) {
-          const rad = Math.sqrt(r()) * 69,
-            angle = r() * 6.28,
-            dx = Math.sin(angle) * rad,
-            dy = Math.cos(angle) * rad;
-          c.fillStyle =
-            "hsl(" +
-            (68 + i * 9 + r() * 12) +
-            ",43%," +
-            (light - dy * 0.27 + r() * 9) +
-            "%)";
-          c.beginPath();
-          c.ellipse(u + dx, v + dy, 2 + r() * 4, 2 + r() * 3, r() * 3, 0, 7);
-          c.fill();
-        }
+  // Irregular clusters of sunlit leaves. The lower edge overlaps the 3D forks.
+  return paint(512, 512, (c) => {
+    const rng = random(980 + i);
+    const hue = 72 + 9 * i;
+    const lobes = Array.from({ length: 40 }, (_, j) => {
+      const theta = rng() * 2 * Math.PI,
+        rad = Math.sqrt(rng()),
+        dx = Math.cos(theta) * rad,
+        dy = Math.sin(theta) * rad,
+        radius = 46 + rng() * 37;
+      return {
+        x: 256 + dx * (154 - 12 * i),
+        y: 256 + dy * 157,
+        radius,
+        light: 23 - dy * 8 + rng() * 10,
+        order: j * 0.03 - dy,
+      };
+    }).sort((a, b) => a.order - b.order);
+    for (const { x, y, radius, light } of lobes) {
+      for (let k = 0; k < 1100; k++) {
+        const a = rng() * Math.PI * 2,
+          d = Math.sqrt(rng()) * radius * (0.86 + rng() * 0.14),
+          dx = Math.cos(a) * d,
+          dy = Math.sin(a) * d,
+          l = light - (12 * dy) / radius + rng() * 11;
+        c.fillStyle = `hsl(${hue + rng() * 15},${30 + rng() * 24}%,${l}%)`;
+        c.beginPath();
+        c.ellipse(
+          x + dx,
+          y + dy,
+          1 + rng() * 3,
+          2 + rng() * 3,
+          a,
+          0,
+          Math.PI * 2,
+        );
+        c.fill();
       }
     }
-    branch(256, 776, 0, 212, 25, 5);
-    // Feather foliage where it reaches the edge of a billboard.
-    c.globalCompositeOperation = "destination-in";
-    const mask = c.createRadialGradient(256, 270, 180, 256, 270, 260);
-    mask.addColorStop(0, "white");
-    mask.addColorStop(1, "#fff0");
-    c.fillStyle = mask;
-    c.fillRect(0, 0, 512, 430);
+  });
+}
+
+export function bark() {
+  return paint(256, 512, (c) => {
+    c.fillStyle = "#726256";
+    c.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 630; i++) {
+      const x = r() * 256,
+        y = r() * 600 - 80;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(
+        x + r() * 11 - 5,
+        y + 23,
+        x + r() * 7 - 3,
+        y + 42 + r() * 32,
+      );
+      c.lineWidth = r() * 9;
+      c.strokeStyle = r() < 0.5 ? "#291c1244" : "#efe3c553";
+      c.stroke();
+    }
+    grain(c, 45);
   });
 }
 export function sky(scene: T.Scene) {
@@ -225,34 +285,50 @@ export function sky(scene: T.Scene) {
     c.fillRect(0, 0, 4096, 1024);
     const img = c.getImageData(0, 0, 4096, 1024);
     for (let x = 0; x < 4096; x++) {
+      const north = 0.5 - Math.cos((x / 4096) * Math.PI * 2) * 0.5;
       const peak =
-        594 -
-        114 * noise(x / 240, 4) -
+        688 -
+        122 * noise(x / 240, 4) -
         45 * noise(x / 65, 3) -
         17 * noise(x / 14, 1) -
-        6 * noise(x / 4, 4) +
-        54 * Math.cos((x / 4096) * 6.28);
+        6 * noise(x / 4, 4) -
+        153 * north;
+      const ridge =
+        peak * 0.26 +
+        371 +
+        64 * (1 - north) -
+        48 * noise(x / 117, 9) -
+        10 * noise(x / 13, 6);
       for (let y = 220; y < 750; y++) {
         const p = (y * 4096 + x) * 4;
         if (y > peak) {
-          const d = y - peak,
-            snow = Math.max(
-              0,
-              Math.min(
+          const close = y > ridge,
+            d = y - (close ? ridge : peak),
+            v =
+              x +
+              d * 0.28 +
+              noise(x / 38, y / 30) * 16 +
+              noise(x / 8, y / 19) * 3;
+          const rock =
+            0.46 * noise(v / 17, y / 43) +
+            0.29 * noise(v / 6, y / 25) +
+            0.25 * noise(v / 1.6, y / 7);
+          const snow = close
+            ? 0
+            : Math.min(
                 1,
-                (458 - peak - d * 0.64 + 25 * noise(x / 12, y / 12)) / 23,
-              ),
-            );
-          const v = x + d * 0.35 + noise(x / 45, y / 50) * 33;
-          const l =
-            noise(v / 32, y / 75) * 0.5 +
-            noise(v / 8, y / 30) * 0.3 +
-            noise(v / 2, y / 6) * 0.2;
-          const f = Math.min(1, d / 245),
-            shade = 80 * l + snow * 90 * l;
-          img.data[p] = 92 + shade + f * 72;
-          img.data[p + 1] = 106 + shade + f * 50;
-          img.data[p + 2] = 134 + shade + f * 19;
+                Math.max(
+                  0,
+                  (431 - y + 79 * (rock - 0.42) + 25 * noise(x / 7, y / 9)) /
+                    18,
+                ),
+              );
+          const light = rock * (close ? 70 : 96) + snow * (53 + 48 * rock);
+          const haze = Math.min(1, Math.max(0, (y - 393) / 195)) ** 1.8;
+          const shade = close ? 57 : 87;
+          img.data[p] = (shade + light) * (1 - haze) + 233 * haze;
+          img.data[p + 1] = (shade + 14 + light) * (1 - haze) + 216 * haze;
+          img.data[p + 2] = (shade + 37 + light) * (1 - haze) + 189 * haze;
         } else {
           const cloud =
             Math.max(
@@ -268,10 +344,10 @@ export function sky(scene: T.Scene) {
       }
     }
     c.putImageData(img, 0, 0);
-    const sun = c.createRadialGradient(1840, 431, 12, 1840, 431, 490);
+    const sun = c.createRadialGradient(1816, 423, 7, 1816, 423, 390);
     sun.addColorStop(0, "#ffffe9");
-    sun.addColorStop(0.07, "#ffedbfc9");
-    sun.addColorStop(0.4, "#ffdea662");
+    sun.addColorStop(0.045, "#ffedbfc9");
+    sun.addColorStop(0.35, "#ffdea65a");
     sun.addColorStop(1, "#ffe09600");
     c.fillStyle = sun;
     c.fillRect(0, 0, 4096, 1024);

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { facade, tree, paint, random, asphalt } from "./art";
+import { facade, tree, bark, paint, random, asphalt } from "./art";
 export type Road = [number, number, number, number, number, string, number];
 export const asphaltOverhang = 0.335;
 export const roads: Road[] = await (await fetch("./roads.json")).json();
@@ -38,6 +38,58 @@ type Batch = {
   mat: T.Material;
   items: [T.Matrix4, Thing?][];
 };
+// Merge tapered limbs once, then instance the whole skeleton with each crown.
+// All dimensions are fractions of the tree's world height.
+function branches() {
+  const segments: T.BufferGeometry[] = [];
+  function limb(from: T.Vector3, to: T.Vector3, r1: number, r2: number) {
+    const axis = to.clone().sub(from),
+      segment = new T.CylinderGeometry(r2, r1, axis.length(), 8, 1, true);
+    segment.applyQuaternion(
+      new T.Quaternion().setFromUnitVectors(
+        new T.Vector3(0, 1, 0),
+        axis.normalize(),
+      ),
+    );
+    segment.translate(
+      (from.x + to.x) / 2,
+      (from.y + to.y) / 2,
+      (from.z + to.z) / 2,
+    );
+    segments.push(segment);
+  }
+  const v = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
+  limb(v(0, -0.01, 0), v(0, 0.07, 0), 0.027, 0.018);
+  limb(v(0, 0.06, 0), v(0, 0.64, 0), 0.019, 0.008);
+  for (let j = 0; j < 5; j++) {
+    const a = 2.4 * j,
+      c = Math.cos(a),
+      s = Math.sin(a),
+      h = 0.25 + 0.03 * j;
+    const fork = v(c * 0.095, h + 0.119, s * 0.095);
+    limb(v(0, h, 0), fork, 0.013, 0.008);
+    limb(fork, v(c * 0.155, h + 0.335, s * 0.155), 0.009, 0.003);
+    limb(
+      fork,
+      v(c * 0.098 - s * 0.082, h + 0.26, s * 0.098 + c * 0.082),
+      0.007,
+      0.002,
+    );
+  }
+  return mergeGeometries(segments);
+}
+// Rails are in facade-local coordinates, scaled to span each balcony.
+function balconyRail() {
+  const bars = [
+    new T.BoxGeometry(1, 0.07, 0.08).translate(0, 0.96, 0),
+    new T.BoxGeometry(1, 0.045, 0.06).translate(0, 0.2, 0),
+  ];
+  for (let j = 0; j < 7; j++)
+    bars.push(
+      new T.BoxGeometry(0.008, 0.98, 0.07).translate((j - 3) * 0.165, 0.49, 0),
+    );
+  return mergeGeometries(bars);
+}
 export function city(scene: T.Scene) {
   const batches = new Map<string, Batch>(),
     o = new T.Object3D();
@@ -96,7 +148,11 @@ export function city(scene: T.Scene) {
   ground.receiveShadow = true;
   scene.add(ground);
   const strips = new Map<string, T.BufferGeometry[]>(),
-    surface = new T.MeshStandardMaterial({ map: asphalt(), roughness: 0.93 });
+    surface = new T.MeshStandardMaterial({
+      map: asphalt(),
+      roughness: 0.87,
+      vertexColors: true,
+    });
   function strip(
     x: number,
     z: number,
@@ -106,14 +162,29 @@ export function city(scene: T.Scene) {
     y: number,
     key: string,
   ) {
-    const geo = new T.PlaneGeometry(w, l)
+    // Bake wheel wear and dusty gutters into vertex colours across each
+    // carriageway. Keep the aggregate texture continuous through junctions.
+    const lanes = w === 12 ? 3 : 2;
+    const geo = new T.PlaneGeometry(w, l, key === "asphalt" ? lanes * 12 : 1)
       .rotateX(-Math.PI / 2)
       .rotateY(a)
       .translate(x, y, z);
     const p = geo.attributes.position;
-    if (key === "asphalt")
-      for (let j = 0; j < 4; j++)
+    if (key === "asphalt") {
+      const colors = new Float32Array(p.count * 3);
+      for (let j = 0; j < p.count; j++) {
+        const f = geo.attributes.uv.getX(j);
+        const across = Math.min(f, 1 - f) * lanes;
+        const wear = Math.abs((across % 1) - 0.5);
+        const shade =
+          across < 0.08
+            ? 0.57
+            : 0.92 - 0.24 * Math.exp(-75 * (wear - 0.215) ** 2);
+        colors.set([shade, shade, shade], j * 3);
         geo.attributes.uv.setXY(j, p.getX(j) / 12, p.getZ(j) / 12);
+      }
+      geo.setAttribute("color", new T.BufferAttribute(colors, 3));
+    }
     const k = key + ":" + Math.floor(x / 240) + ":" + Math.floor(z / 240);
     if (!strips.has(k)) strips.set(k, []);
     strips.get(k)!.push(geo);
@@ -190,10 +261,32 @@ export function city(scene: T.Scene) {
       );
     }
   }
-  const facades = Array.from(
-    { length: 10 },
-    (_, i) => new T.MeshStandardMaterial({ map: facade(i) }),
+  // Keep the number of storeys proportional to height. Group similar
+  // heights to keep all buildings instanced across a handful of textures.
+  const floorCounts = [3, 5, 7, 12];
+  const facades = floorCounts.map((count, j) =>
+    Array.from(
+      { length: 4 },
+      (_, i) => new T.MeshStandardMaterial({ map: facade(i + j * 4, count) }),
+    ),
   );
+  const ornament = random(3409);
+  const skirt = new T.MeshBasicMaterial({
+    map: paint(128, 128, (c) => {
+      for (let y = 0; y < 128; y++)
+        for (let x = 0; x < 128; x++) {
+          const d = Math.min(x, y, 127 - x, 127 - y) / 11;
+          c.fillStyle = `rgba(15,13,16,${Math.min(0.65, d * d * 0.52)})`;
+          c.fillRect(x, y, 1, 1);
+        }
+    }),
+    transparent: true,
+    depthWrite: false,
+  });
+  const footing = new T.PlaneGeometry().rotateX(-Math.PI / 2);
+  const rail = balconyRail();
+  const trunk = branches(),
+    wood = new T.MeshStandardMaterial({ map: bark() });
   const green = [0, 1, 2].map(
     (i) =>
       new T.MeshLambertMaterial({
@@ -202,6 +295,32 @@ export function city(scene: T.Scene) {
         side: T.DoubleSide,
       }),
   );
+  const grate = new T.MeshStandardMaterial({
+    map: paint(128, 128, (c) => {
+      c.fillStyle = "#3c3530";
+      c.fillRect(0, 0, 128, 128);
+      c.fillStyle = "#735945";
+      c.beginPath();
+      c.arc(64, 64, 43, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = "#716b5e";
+      c.lineWidth = 3;
+      for (let j = 0; j < 52; j++) {
+        c.beginPath();
+        c.moveTo(64, 64);
+        c.lineTo(
+          64 + 100 * Math.sin((j * Math.PI) / 26),
+          64 + 100 * Math.cos((j * Math.PI) / 26),
+        );
+        c.stroke();
+      }
+      c.strokeRect(2, 2, 124, 124);
+      c.beginPath();
+      c.arc(64, 64, 36, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+    }),
+  });
   const used = new Set<number>();
   function place(
     x: number,
@@ -230,15 +349,57 @@ export function city(scene: T.Scene) {
     for (const k of keys) occ.add(k);
     const h = 12 + Math.floor(rand() * 6) * 3.2 + (rand() < 0.035 ? 24 : 0);
     const obj = place(x, z, w, d, a, h, "building", 280);
-    part(facades[Math.floor(rand() * 10)], x, h / 2, z, w, h, d, a, obj);
+    const size = h < 17 ? 0 : h < 24 ? 1 : h < 32 ? 2 : 3;
+    const floor = h / (floorCounts[size] + 1);
+    const style = Math.floor(rand() * 4);
+    part(facades[size][style], x, h / 2, z, w, h, d, a, obj);
+    part(skirt, x, -0.025, z, w + 3, 1, d + 3, a, obj, footing);
     part("#dacfb8", x, h, z, w + 0.45, 0.45, d + 0.45, a, obj);
-    part("#908983", x, h + 0.9, z, w * 0.45, 2, d * 0.3, a, obj);
+    const roofX = (ornament() - 0.5) * w * 0.52,
+      roofZ = (ornament() - 0.5) * d * 0.56;
+    part(
+      "#908983",
+      x + c * roofX + s * roofZ,
+      h + 0.9,
+      z - s * roofX + c * roofZ,
+      w * 0.38,
+      2,
+      d * 0.3,
+      a,
+      obj,
+    );
+    if (ornament() < 0.45) {
+      // Rooftop TV aerials and lift houses break up the skyline.
+      part("#383532", x, h + 2, z, 0.07, 5, 0.07, a, obj);
+      part("#383532", x, h + 4.3, z, 1.9, 0.07, 0.07, a, obj);
+      part("#383532", x, h + 3.8, z, 1.1, 0.06, 0.06, a, obj);
+    }
+    if ((style + size * 4) % 3 === 1) {
+      for (let j = 2; j <= floorCounts[size]; j++) {
+        part("#dacfb8", x, j * floor, z, w * 0.53, 0.22, d + 1.9, a, obj);
+        for (const side of [-1, 1]) {
+          const reach = side * (d / 2 + 0.88);
+          part(
+            "#383532",
+            x + s * reach,
+            j * floor,
+            z + c * reach,
+            w * 0.53,
+            1,
+            1,
+            a,
+            obj,
+            rail,
+          );
+        }
+      }
+    }
     if (dist(x, z, -22, 500) < 240) {
       for (let side of [-1, 1]) {
         part(
           "#383532",
           x + (s * side * d) / 2,
-          h * 0.147,
+          floor,
           z + (c * side * d) / 2,
           w,
           0.26,
@@ -249,7 +410,7 @@ export function city(scene: T.Scene) {
         part(
           "#383532",
           x + (c * side * w) / 2,
-          h * 0.147,
+          floor,
           z - (s * side * w) / 2,
           1.3,
           0.19,
@@ -257,7 +418,7 @@ export function city(scene: T.Scene) {
           a,
           obj,
         );
-        for (let j = -d / 2; j <= d / 2; j += d / 4)
+        for (const j of [-d / 2, 0, d / 2])
           part(
             "#ddd3c4",
             x + s * j + (c * side * w) / 2,
@@ -270,7 +431,7 @@ export function city(scene: T.Scene) {
             obj,
           );
 
-        for (let j = -w / 2; j <= w / 2; j += w / 3)
+        for (const j of [-w / 2, 0, w / 2])
           part(
             "#c2b9a6",
             x + c * j + (s * side * d) / 2,
@@ -348,8 +509,22 @@ export function city(scene: T.Scene) {
       );
     } else {
       const m = green[Math.floor(rand() * 3)];
+      const yaw = a + h * 0.5;
+      part(grate, x, -0.018, z, 1.56, 0.05, 1.56, a, obj);
+      part(wood, x, 0, z, h, h, h, yaw, obj, trunk);
       for (let j = 0; j < 3; j++)
-        part(m, x, h / 2, z, h * 0.67, h, 1, a + j * 1.047, obj, plane);
+        part(
+          m,
+          x,
+          h * (0.659 + j * 0.011),
+          z,
+          h * 0.74,
+          h * 0.72,
+          1,
+          yaw + (j * Math.PI) / 3,
+          obj,
+          plane,
+        );
     }
   }
   for (const [x, z, u, v, w] of [...areas, ...roads.filter((r) => r[4] < 10)]) {
@@ -405,7 +580,7 @@ export function city(scene: T.Scene) {
       mesh.setMatrixAt(i, m);
       obj?.parts.push([mesh, i]);
     });
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.castShadow = mesh.receiveShadow = mat !== skirt;
     tiles.get(tile)!.add(mesh);
   }
   const chunks = [...tiles].map(([k, g]) => ({
