@@ -31,6 +31,7 @@ try {
   await page.waitForSelector("#model:not(:empty)");
   const balance = () => page.locator("#cash").textContent();
   assert.equal(await balance(), "1,250,000 IRR");
+  assert(await page.locator("#stars").isHidden());
   const press = (key) => page.keyboard.press(key);
   const wait = async (s) => page.waitForFunction(s, null, { timeout: 15000 });
   await page.screenshot({ path: "/tmp/avocado.png" });
@@ -60,6 +61,7 @@ try {
   await page.waitForSelector("#menu", { state: "hidden" });
   await press("r");
   await page.waitForSelector("#stars .on", { state: "detached" });
+  assert(await page.locator("#stars").isHidden());
   console.log("Re-entered, paused, recovered");
   await press("f");
   await wait('document.querySelector("#model").innerText.includes("NOVA")');

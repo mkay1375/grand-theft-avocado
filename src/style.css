@@ -89,6 +89,9 @@ aside {
   justify-content: flex-end;
   gap: 4px;
 }
+#stars:not(:has(.on)) {
+  display: none;
+}
 #stars svg {
   width: 26px;
   fill: #181e274d;

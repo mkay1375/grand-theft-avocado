@@ -38,7 +38,11 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 
 ## Gameplay and saves
 
-The lime bar shows player health and the blue bar shows vehicle condition while driving. Collisions and combat can raise the wanted level. Police pressure builds up to five stars. Stay clear of patrols and avoid new incidents to let stars decay. Local storage keeps checkpoint progress, the rial balance and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
+The lime bar shows player health and the blue bar shows vehicle condition while driving. Crashing into cars or destroying scenery in a collision still causes damage but leaves your wanted level unchanged.
+
+Stealing a vehicle, firing a shot or hitting a pedestrian raises your wanted level up to five stars. Police track your position for 10 seconds after each crime. After that, only patrols within 50 meters can track you. Keep clear of patrols and avoid new crimes to lose stars. The stars disappear when your wanted level reaches zero.
+
+Local storage keeps checkpoint progress, the rial balance and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
 
 The HUD, checkpoint rewards and pause menu show Iranian rials with English digits and the IRR currency code. Existing saves automatically receive 1,000 game rials per old currency unit once, preserving the number of checkpoints earned.
 
@@ -48,6 +52,7 @@ The HUD, checkpoint rewards and pause menu show Iranian rials with English digit
 npm run build
 npm test
 node tools/mobile.mjs
+node tools/police.mjs
 node tools/pedestrians.mjs
 node tools/shadows.mjs
 node tools/fades.mjs
@@ -58,7 +63,7 @@ npm run preview
 
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
 
-The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
+The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
 The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. Use a physical phone for mobile performance measurements.
 
