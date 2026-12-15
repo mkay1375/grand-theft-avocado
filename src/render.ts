@@ -16,6 +16,7 @@ import "@babylonjs/core/Animations/animatable";
 import "@babylonjs/loaders/glTF/2.0/glTFLoader";
 import "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_clearcoat";
 import { ReflectionProbe } from "@babylonjs/core/Probes/reflectionProbe";
+import { ImageProcessingPostProcess } from "@babylonjs/core/PostProcesses/imageProcessingPostProcess";
 import { SSAO2RenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/ssao2RenderingPipeline";
 import "@babylonjs/core/Rendering/prePassRendererSceneComponent";
 import "@babylonjs/core/Rendering/geometryBufferRendererSceneComponent";
@@ -114,11 +115,18 @@ export function moveSun(x: number, y: number, z: number) {
   }
   center.addToRef(sunlight, sun.position);
 }
-if (
+const hdrPipeline =
   !mobile &&
   engine.getCaps().drawBuffersExtension &&
-  engine.getCaps().textureHalfFloatRender
-) {
+  engine.getCaps().textureHalfFloatRender;
+if (hdrPipeline) {
+  // Keep both views linear. Otherwise every probe capture toggles image
+  // processing twice and Babylon invalidates materials across the whole city.
+  new ImageProcessingPostProcess(
+    "tone mapping",
+    { size: 1, textureType: Engine.TEXTURETYPE_HALF_FLOAT },
+    camera,
+  );
   const ao = new SSAO2RenderingPipeline(
     "street AO",
     scene,
@@ -137,7 +145,7 @@ if (
 export const capture: AbstractMesh[] = [];
 export const probe = mobile
   ? null
-  : new ReflectionProbe("street", 128, scene, true, true, true);
+  : new ReflectionProbe("street", 128, scene, true, hdrPipeline, hdrPipeline);
 if (probe) {
   probe.renderList = capture;
   probe.refreshRate = 0;

@@ -13,8 +13,8 @@ const server = await createServer({
         if (id.endsWith("/src/main.ts"))
           return (
             source.replace("requestAnimationFrame(frame);", "") +
-            `\nimport {shadow} from "./render"; window.sim = {shadow,
-              hero, people, cars, cops, place, crime, recover, damage, wrecks,
+            `\nimport {shadow} from "./render"; window.sim = {shadow, terrain,
+              hero, people, cars, cops, place, crime, recover, damage, enter,
               advance(ticks) {
                 for (let i = 0; i < ticks; i++) step(1 / 60);
                 frame(prev);
@@ -52,7 +52,7 @@ try {
       crime,
       recover,
       damage,
-      wrecks,
+      enter,
     } = window.sim;
     const screen = [advance(0), advance(18), advance(24)];
     const car = cars[0],
@@ -61,7 +61,7 @@ try {
     const meshes = surfaces(car),
       originals = meshes.map((m) => m.material);
     const coverage = (m) => m.visibility;
-    const { shadow } = window.sim;
+    const { shadow, terrain } = window.sim;
     if (
       !shadow.enableSoftTransparentShadow ||
       !shadow.transparencyShadow ||
@@ -83,15 +83,57 @@ try {
     if (surfaces(hero).some((m) => coverage(m) !== 1))
       throw Error("Shared hero materials affected");
     damage(pedestrian, 100);
-    if (surfaces({ body: wrecks.at(-1).model }).some((m) => coverage(m) !== 1))
+    if (surfaces(pedestrian).some((m) => coverage(m) !== 1))
       throw Error("Wreck inherited fade");
     advance(25);
     if (
       !meshes.every((m, i) => m.material === originals[i] && coverage(m) === 1)
     )
       throw Error("Materials not restored");
+    const contact = meshes.find((m) => m.name === "contact");
+    damage(car, 100);
+    advance(45);
+    for (const o of [car, pedestrian])
+      if (o.active || o.rb.isEnabled() || !o.body.isEnabled())
+        throw Error("Wreck must reuse the visible rig with physics disabled");
+    if (
+      contact.isEnabled() ||
+      !car.body.rotation.z ||
+      Math.abs(car.body.position.y - terrain.height(car.x, car.z) - 1) >
+        0.001 ||
+      !pedestrian.body.rotation.x
+    )
+      throw Error("Wreck pose or shadow incorrect");
+    advance(270);
+    for (const o of [car, pedestrian])
+      if (
+        o.body.isEnabled() ||
+        o.body.isDisposed() ||
+        o.body.position.y ||
+        o.body.rotation.x ||
+        o.body.rotation.z
+      )
+        throw Error("Wreck did not reset for reuse");
+    for (let i = 0; i < 30 && !car.active; i++) advance(24);
+    if (!car.active || !contact.isEnabled() || !car.rb.isEnabled())
+      throw Error("Recycled car lost its contact shadow or collider");
+    // Recover the original car while its unoccupied wreck is still visible.
+    recover();
+    advance(1);
+    enter();
+    damage(hero, 100);
+    advance(24);
+    if (!hero.body.rotation.z) throw Error("Expected an overturned car");
     recover();
     const recovery = [advance(0), advance(18), advance(24)];
+    if (
+      Math.abs(
+        hero.body.rotation.z - terrain.incline(hero.x, hero.z, hero.a).roll,
+      ) > 0.001 ||
+      Math.abs(hero.body.position.y - terrain.height(hero.x, hero.z)) > 0.001 ||
+      !hero.active
+    )
+      throw Error("Recovered car retained wreck pose");
     damage(hero, 100);
     const respawn = [advance(83), advance(14), advance(42)];
     return { screen, recovery, partial, respawn };
