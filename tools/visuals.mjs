@@ -3,6 +3,7 @@ import { createServer } from "vite";
 import assert from "node:assert/strict";
 
 const server = await createServer({
+  optimizeDeps: { include: ["@babylonjs/core/Culling/ray"] },
   server: { host: "127.0.0.1", port: 4195, hmr: false },
   plugins: [
     {
@@ -13,9 +14,10 @@ const server = await createServer({
           return (
             source +
             `
+      import {Ray} from "@babylonjs/core/Culling/ray";
       import {shadow} from "./render";
       import {detail} from "./districts";
-      window.sim={hero,cars,people,scene,shadow,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
+      window.sim={Ray,Vector3,hero,cars,people,scene,shadow,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
     `
           );
       },
@@ -39,6 +41,8 @@ try {
   await page.waitForFunction(() => window.sim?.cars.length === 14);
   const report = await page.evaluate(() => {
     const {
+      Ray,
+      Vector3,
       hero,
       cars,
       people,
@@ -64,6 +68,24 @@ try {
       scene.useRightHandedSystem && scene.environmentTexture.isReady(),
       "Missing HDR lighting",
     );
+    const sky = scene.getMeshByName("Alborz");
+    check(sky?.material.albedoTexture?.isReady(), "Missing Alborz panorama");
+    // A tall phone looking up used to see past the top of the backdrop.
+    const { globalPosition, maxZ } = scene.activeCamera;
+    for (const pitch of [-0.04, 0.25, 1.14, 1.55]) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const direction = new Vector3(
+          Math.sin(a),
+          Math.tan(pitch),
+          -Math.cos(a),
+        ).normalize();
+        const hit = new Ray(globalPosition, direction, maxZ).intersectsMesh(
+          sky,
+        );
+        check(hit.hit && hit.distance < maxZ, "Gap in the sky dome");
+      }
+    }
     check(people.length === 25, "Pedestrian pool incomplete");
     check(
       [0, 29, 30, 79, 80, 179, 180].map(detail).join("") === "0011223",

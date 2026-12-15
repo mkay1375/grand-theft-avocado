@@ -27,7 +27,15 @@ and the male-young, male-old and female-young Caucasian macrodetail targets.
 Original copyright (C) 2014 Manuel Bastioni and (C) 2020 Data Collection AB,
 Joel Palmius and Jonas Hauquier. These files were released under CC0 in 2020.
 
+Alborz panorama • Mapzen Terrain Tiles, Skadi N35E051
+SRTM data courtesy of the U.S. Geological Survey
+https://registry.opendata.aws/terrain-tiles/
+The terrain was projected from Tajrish with enhanced relief, simulated snow,
+rock shading and haze. The sky uses the Kloofendal HDR below.
+
 Poly Haven • CC0 • https://creativecommons.org/publicdomain/zero/1.0/
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+Kloofendal 48d Partly Cloudy (Pure Sky) by Greg Zaal and Jarod Guest
 https://polyhaven.com/a/urban_street_04 • Urban Street 04 HDR environment
 https://polyhaven.com/a/asphalt_02 • Asphalt 02
 https://polyhaven.com/a/brick_wall_02 • Brick Wall 02
