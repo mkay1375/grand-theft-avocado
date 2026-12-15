@@ -61,6 +61,8 @@ await Promise.all([
 ]);
 const backdrop = sky(scene),
   stream = city(scene);
+import { actorFade } from "./fades";
+let arrived = 0;
 const rand = random(72);
 const world = new R.World({ x: 0, y: 0, z: 0 }),
   events = new R.EventQueue(true);
@@ -93,6 +95,8 @@ type Actor = {
   walk?: { path: Sidewalk; dir: number };
   panic: number;
   wait: number;
+  age: number;
+  fade?: ReturnType<typeof actorFade>;
 };
 const actors: Actor[] = [],
   hits = new Map<number, Actor | Thing>();
@@ -140,6 +144,8 @@ function spawn(
     v: 0,
     panic: 0,
     wait: 0,
+    age: 0,
+    fade: ai ? actorFade(model.body) : undefined,
     hp: 100,
   };
   actors.push(actor);
@@ -161,6 +167,7 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.v = 0;
   o.wait = 0;
   o.panic = 0;
+  o.age = 0;
   o.rb.setTranslation(vec(x, z), true);
   o.rb.setRotation(up(a), true);
   o.rb.setLinvel(vec(0, 0), true);
@@ -410,6 +417,7 @@ function patrolAudio(f: Actor) {
 }
 const keys = new Set<string>();
 function recover() {
+  arrived = t;
   enable(player, false);
   player.hp = 100;
   hero.hp = 100;
@@ -503,6 +511,8 @@ function damage(o: Actor | Thing, amount: number) {
     message(o === driver ? "Wrecked" : "Down");
     burst(o.x, o.z, 24, 0.4);
   } else {
+    // Wrecks outlive their source actor and must not inherit its next fade.
+    o.fade?.(1);
     const model = o.body.clone();
     scene.add(model);
     wrecks.push({ model, age: 0, vehicle: !!o.tires });
@@ -682,7 +692,7 @@ function populate(f: Actor) {
       if (o.active) enable(o, false);
       continue;
     }
-    if (o.active && dist(o.x, o.z, f.x, f.z) < 145) continue;
+    if (o.active && dist(o.x, o.z, f.x, f.z) < recycleDistance) continue;
     enable(o, false);
     if (o.wait > 0) continue;
     if (!o.tires) {
@@ -771,6 +781,7 @@ function autopilot(o: Actor, f: Actor, dt: number) {
     lastCrime = t;
   }
 }
+const recycleDistance = 145;
 let updateAt = 0;
 function step(dt: number) {
   t += dt;
@@ -852,6 +863,15 @@ function step(dt: number) {
         message("District boundary");
       }
       o.body.position.set(o.x, 0, o.z);
+      if (o.fade) {
+        o.age += dt;
+        const distance = dist(o.x, o.z, f.x, f.z);
+        const visibility = Math.min(
+          T.MathUtils.smoothstep(o.age, 0, 0.65),
+          1 - T.MathUtils.smoothstep(distance, 122, recycleDistance),
+        );
+        o.fade(o.ai ? visibility : 1);
+      }
       o.body.rotation.y = o.a;
       if (o.police)
         for (const lamp of o.body.children)
@@ -1148,6 +1168,13 @@ function frame(now: number) {
     step(1 / 60);
     acc -= 1 / 60;
   }
+  // Fade the world under the HUD. Controls and physics remain live.
+  const reveal = Math.min(
+    T.MathUtils.smoothstep(t - arrived, 0, 0.65),
+    failed ? T.MathUtils.smoothstep(failed - t, 0, 0.4) : 1,
+  );
+  if (reveal < 1 || canvas.style.opacity)
+    canvas.style.opacity = reveal === 1 ? "" : String(reveal);
   const f = driver ?? player;
   patrolAudio(f);
   if (gain && motor) {
