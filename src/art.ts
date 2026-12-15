@@ -13,6 +13,17 @@ export function paint(
   fn(el.getContext("2d")!);
   return el;
 }
+function gradient(
+  c: CanvasRenderingContext2D,
+  y: number,
+  h: number,
+  colors: string[],
+) {
+  const g = c.createLinearGradient(0, y, 0, y + h);
+  colors.forEach((v, i) => g.addColorStop(i / (colors.length - 1), v));
+  return g;
+}
+
 const words = [
   "کافه تهران",
   "فروشگاه آفتاب",
