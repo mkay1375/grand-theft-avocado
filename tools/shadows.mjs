@@ -13,9 +13,10 @@ const server = await createServer({
           return (
             source +
             `
+            import {shadow} from "./render";
             requestAnimationFrame(() => {
               paused = true;
-              window.sim = { T, hero, step, keys, sun, moveSun };
+              window.sim = { Vector3, hero, step, keys, scene, moveSun,shadow };
             });`
           );
       },
@@ -34,10 +35,10 @@ try {
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => window.sim !== undefined);
   await page.evaluate(() => {
-    const { T, hero, step, keys, sun, moveSun } = window.sim;
-    const plane = hero.body.getObjectByName("contact");
-    const corner = new T.Vector3();
-    const texel = new T.Vector3();
+    const { Vector3, hero, step, keys, scene, moveSun, shadow } = window.sim;
+    const plane = hero.body.getChildMeshes().find((m) => m.name === "contact");
+    const corner = new Vector3();
+    const texel = new Vector3();
     let start;
     keys.add("KeyW");
     for (let tick = 0; tick < 100; tick++) {
@@ -47,32 +48,42 @@ try {
         keys.add("KeyD");
       }
       step(1 / 60);
-      hero.body.updateMatrixWorld();
+      const world = plane.computeWorldMatrix(true);
       if (tick >= 60 && hero.chassis.rotation.z * (tick < 80 ? 1 : -1) < 0.01)
         throw Error("Car did not lean through the turn");
-      const vertices = plane.geometry.attributes.position;
-      for (let i = 0; i < vertices.count; i++) {
-        corner.fromBufferAttribute(vertices, i).applyMatrix4(plane.matrixWorld);
+      const vertices = plane.getVerticesData("position");
+      for (let i = 0; i < vertices.length; i += 3) {
+        Vector3.TransformCoordinatesFromFloatsToRef(
+          vertices[i],
+          vertices[i + 1],
+          vertices[i + 2],
+          world,
+          corner,
+        );
         if (Math.abs(corner.y - 0.043) > 1e-5)
           throw Error("Contact shadow tilted with the chassis");
       }
 
       // A stationary point must move by whole shadow-map pixels only.
       moveSun(hero.x, hero.z);
-      sun.updateMatrixWorld();
-      sun.target.updateMatrixWorld();
-      sun.shadow.updateMatrices(sun);
-      texel
-        .set(-22, 0, 523)
-        .applyMatrix4(sun.shadow.matrix)
-        .multiplyScalar(sun.shadow.mapSize.x);
+      scene.incrementRenderId();
+      Vector3.TransformCoordinatesFromFloatsToRef(
+        -22,
+        0,
+        523,
+        shadow.getTransformMatrix(),
+        texel,
+      );
+      texel.scaleInPlace(shadow.getShadowMap().getSize().width / 2);
       start ??= texel.clone();
       for (const axis of ["x", "y"]) {
         const d = texel[axis] - start[axis];
-        if (Math.abs(d - Math.round(d)) > 1e-5)
+        // The GPU view-projection matrix is float32 at world coordinates >500 m.
+        if (Math.abs(d - Math.round(d)) > 0.002)
           throw Error("Shadow grid shifted by a fractional pixel");
       }
     }
+    if (start.equals(texel)) throw Error("Shadow map never moved");
   });
   console.log(
     "Contact shadows and sun grid stable through left and right turns",

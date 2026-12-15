@@ -13,7 +13,7 @@ const server = await createServer({
         if (id.endsWith("/src/main.ts"))
           return (
             source.replace("requestAnimationFrame(frame);", "") +
-            `\nwindow.sim = {
+            `\nimport {shadow} from "./render"; window.sim = {shadow,
               hero, people, cars, cops, place, crime, recover, damage, wrecks,
               advance(ticks) {
                 for (let i = 0; i < ticks; i++) step(1 / 60);
@@ -57,20 +57,17 @@ try {
     const screen = [advance(0), advance(18), advance(24)];
     const car = cars[0],
       pedestrian = people.find((o) => o.active);
-    const surfaces = (o) => {
-      const meshes = [];
-      o.body.traverse((m) => {
-        if (m.isMesh) meshes.push(m);
-      });
-      return meshes;
-    };
+    const surfaces = (o) => o.body.getChildMeshes();
     const meshes = surfaces(car),
       originals = meshes.map((m) => m.material);
-    const coverage = (m) => {
-      const shader = { uniforms: {}, fragmentShader: "" };
-      m.material.onBeforeCompile(shader);
-      return shader.uniforms.spawnCoverage?.value ?? 1;
-    };
+    const coverage = (m) => m.visibility;
+    const { shadow } = window.sim;
+    if (
+      !shadow.enableSoftTransparentShadow ||
+      !shadow.transparencyShadow ||
+      !meshes.some((m) => shadow.getShadowMap().renderList.includes(m))
+    )
+      throw Error("Fading shadow pass disabled");
     crime(1);
     // Busy intersections can defer patrol placement to a later pool update.
     for (let i = 0; i < 10 && !cops[0].active; i++) advance(18);
@@ -81,9 +78,7 @@ try {
     const partial = [car, pedestrian, cops[0]].map((o) =>
       coverage(surfaces(o)[0]),
     );
-    if (
-      !meshes.every((m) => m.customDepthMaterial && coverage(m) === partial[0])
-    )
+    if (!meshes.every((m) => coverage(m) === partial[0]))
       throw Error("Inconsistent fade across vehicle parts and depth pass");
     if (surfaces(hero).some((m) => coverage(m) !== 1))
       throw Error("Shared hero materials affected");
@@ -92,9 +87,7 @@ try {
       throw Error("Wreck inherited fade");
     advance(25);
     if (
-      !meshes.every(
-        (m, i) => m.material === originals[i] && !m.customDepthMaterial,
-      )
+      !meshes.every((m, i) => m.material === originals[i] && coverage(m) === 1)
     )
       throw Error("Materials not restored");
     recover();

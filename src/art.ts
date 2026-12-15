@@ -1,4 +1,3 @@
-import * as T from "three";
 export function random(seed: number) {
   return () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -13,10 +12,7 @@ export function paint(
   el.width = w;
   el.height = h;
   fn(el.getContext("2d")!);
-  const t = new T.CanvasTexture(el);
-  t.colorSpace = T.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
+  return el;
 }
 function grain(c: CanvasRenderingContext2D, amount: number) {
   const img = c.getImageData(0, 0, c.canvas.width, c.canvas.height),
@@ -27,38 +23,14 @@ function grain(c: CanvasRenderingContext2D, amount: number) {
   }
   c.putImageData(img, 0, 0);
 }
-export function asphalt() {
-  const t = paint(1024, 1024, (c) => {
-    c.fillStyle = "#57565a";
-    c.fillRect(0, 0, 1024, 1024);
-    for (let i = 0; i < 1300; i++) {
-      c.fillStyle = r() < 0.5 ? "#16131d08" : "#eee8df08";
-      c.fillRect(r() * 1024, r() * 1024, r() * 55, r() * 200);
-    }
-    for (let i = 0; i < 40; i++) {
-      let x = r() * 1024,
-        y = r() * 1024;
-      c.beginPath();
-      c.moveTo(x, y);
-      for (let j = 0; j < 20; j++)
-        c.lineTo((x += r() * 12 - 5), (y += r() * 10));
-      c.strokeStyle = "#1f181a55";
-      c.lineWidth = r() * 2;
-      c.stroke();
-    }
-    grain(c, 56);
-  });
-  t.wrapS = t.wrapT = T.RepeatWrapping;
-  return t;
-}
 const words = [
   "کافه تهران",
   "فروشگاه آفتاب",
   "کتاب شهر",
   "نان و شیرینی",
   "داروخانه",
-  "زعفران",
-  "بانک ملت",
+  "سوپرمارکت چنار",
+  "گل‌فروشی",
   "رستوران بهار",
   "آووکادو",
   "بازار تجریش",
@@ -195,181 +167,214 @@ export function facade(i: number, floors: number) {
     grain(c, 12);
   });
 }
-export function tree(i: number) {
-  // Irregular clusters of sunlit leaves. The lower edge overlaps the 3D forks.
-  return paint(512, 512, (c) => {
-    const rng = random(980 + i);
-    const hue = 72 + 9 * i;
-    const lobes = Array.from({ length: 40 }, (_, j) => {
-      const theta = rng() * 2 * Math.PI,
-        rad = Math.sqrt(rng()),
-        dx = Math.cos(theta) * rad,
-        dy = Math.sin(theta) * rad,
-        radius = 46 + rng() * 37;
-      return {
-        x: 256 + dx * (154 - 12 * i),
-        y: 256 + dy * 157,
-        radius,
-        light: 23 - dy * 8 + rng() * 10,
-        order: j * 0.03 - dy,
-      };
-    }).sort((a, b) => a.order - b.order);
-    for (const { x, y, radius, light } of lobes) {
-      for (let k = 0; k < 1100; k++) {
-        const a = rng() * Math.PI * 2,
-          d = Math.sqrt(rng()) * radius * (0.86 + rng() * 0.14),
-          dx = Math.cos(a) * d,
-          dy = Math.sin(a) * d,
-          l = light - (12 * dy) / radius + rng() * 11;
-        c.fillStyle = `hsl(${hue + rng() * 15},${30 + rng() * 24}%,${l}%)`;
-        c.beginPath();
-        c.ellipse(
-          x + dx,
-          y + dy,
-          1 + rng() * 3,
-          2 + rng() * 3,
-          a,
-          0,
-          Math.PI * 2,
-        );
-        c.fill();
-      }
+export function sign(i: number) {
+  return paint(768, 256, (c) => {
+    const { width: w, height: h } = c.canvas;
+    c.fillStyle = "#124b84";
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = c.strokeStyle = "#fff";
+    c.lineWidth = 7;
+    c.beginPath();
+    c.roundRect(10, 10, w - 20, h - 20, 20);
+    c.stroke();
+    c.textAlign = "center";
+    c.font = "700 92px Vazirmatn";
+    c.fillText(i ? "دربند" : "میدان تجریش", 454, 108);
+    c.font = "600 64px Inter";
+    c.fillText(i ? "Darband" : "Tajrish Sq.", 454, 202);
+    c.lineWidth = 19;
+    c.beginPath();
+    c.moveTo(112, 202);
+    c.lineTo(112, 50);
+    c.moveTo(52, 115);
+    c.lineTo(112, 50);
+    c.lineTo(172, 115);
+    c.stroke();
+  });
+}
+
+export function plate() {
+  // The coupe uses a half-width, one-eighth height region of its texture atlas.
+  return paint(1024, 880, (c) => {
+    const w = 512,
+      h = 110;
+    const numbers = new Intl.NumberFormat("fa-IR");
+    for (let i = 0; i < 16; i++) {
+      c.save();
+      c.translate((i % 2) * w, Math.floor(i / 2) * h);
+      c.fillStyle = "#f8f6e9";
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = "#123996";
+      c.fillRect(0, 0, 52, h);
+      ["#18874c", "white", "#e42913"].forEach((v, i) => {
+        c.fillStyle = v;
+        c.fillRect(7, 9 + i * 7, 38, 7);
+      });
+      c.font = "700 15px Inter";
+      c.fillStyle = "#fff";
+      c.fillText("I.R.", 6, 75);
+      c.fillText("IRAN", 4, 95);
+      c.fillStyle = "#101828";
+      c.font = "700 96px Vazirmatn";
+      c.textAlign = "center";
+      c.fillText(numbers.format(12 + ((i * 19) % 84)), 118, 90);
+      c.fillText("س", 208, 80);
+      c.fillText(numbers.format(165 + ((i * 137) % 808)), 320, 90);
+      c.fillRect(406, 0, 4, h);
+      c.font = "700 28px Vazirmatn";
+      c.fillText("ایران", 460, 27);
+      c.font = "700 75px Vazirmatn";
+      c.fillText("۱۱", 460, 99);
+      c.restore();
     }
   });
 }
 
-export function bark() {
-  return paint(256, 512, (c) => {
-    c.fillStyle = "#726256";
-    c.fillRect(0, 0, 256, 512);
-    for (let i = 0; i < 630; i++) {
-      const x = r() * 256,
-        y = r() * 600 - 80;
-      c.beginPath();
-      c.moveTo(x, y);
-      c.quadraticCurveTo(
-        x + r() * 11 - 5,
-        y + 23,
-        x + r() * 7 - 3,
-        y + 42 + r() * 32,
-      );
-      c.lineWidth = r() * 9;
-      c.strokeStyle = r() < 0.5 ? "#291c1244" : "#efe3c553";
-      c.stroke();
-    }
-    grain(c, 45);
+export function contact() {
+  return paint(256, 256, (c) => {
+    const g = c.createRadialGradient(128, 128, 20, 128, 128, 128);
+    g.addColorStop(0, "#090817ed");
+    g.addColorStop(0.52, "#090817c9");
+    g.addColorStop(0.8, "#09081733");
+    g.addColorStop(1, "#09081700");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 256, 256);
   });
 }
-export function sky(scene: T.Scene) {
-  // Match the top of the panorama when looking upward at wide portrait FOVs.
-  const zenith = "#2d6ca8";
-  scene.background = new T.Color(zenith);
-  const hash = (i: number, j: number) => {
-    let a = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453;
-    return a - Math.floor(a);
-  };
-  function noise(x: number, y: number) {
+
+function noise(c: CanvasRenderingContext2D, amount: number, rng: () => number) {
+  const { width, height } = c.canvas;
+  const image = c.getImageData(0, 0, width, height);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const n = (rng() - 0.5) * amount;
+    for (let k = 0; k < 3; k++) image.data[i + k] += n;
+  }
+  c.putImageData(image, 0, 0);
+}
+
+function gradient(
+  c: CanvasRenderingContext2D,
+  y: number,
+  h: number,
+  colors: string[],
+) {
+  const g = c.createLinearGradient(0, y, 0, y + h);
+  colors.forEach((v, i) => g.addColorStop(i / (colors.length - 1), v));
+  return g;
+}
+
+// Fractal ridgelines and snow cut by slanting gullies above the city.
+export function mountains() {
+  const r = random(211);
+  const values = Float32Array.from({ length: 65536 }, r);
+  function n(x: number, y: number) {
     const i = Math.floor(x),
       j = Math.floor(y),
-      a = x - i,
-      b = y - j;
+      u = x - i,
+      v = y - j;
+    const s = (a: number, b: number) => values[(a & 255) + 256 * (b & 255)];
     return (
-      (hash(i, j) * (1 - a) + hash(i + 1, j) * a) * (1 - b) +
-      (hash(i, j + 1) * (1 - a) + hash(i + 1, j + 1) * a) * b
+      (s(i, j) * (1 - u) + s(i + 1, j) * u) * (1 - v) +
+      (s(i, j + 1) * (1 - u) + s(i + 1, j + 1) * u) * v
     );
   }
-  const t = paint(4096, 1024, (c) => {
-    const g = c.createLinearGradient(0, 0, 0, 735);
-    g.addColorStop(0, zenith);
-    g.addColorStop(0.54, "#77b6e0");
-    g.addColorStop(0.86, "#ffe2ba");
-    g.addColorStop(1, "#ffdea8");
-    c.fillStyle = g;
-    c.fillRect(0, 0, 4096, 1024);
-    const img = c.getImageData(0, 0, 4096, 1024);
-    for (let x = 0; x < 4096; x++) {
-      const north = 0.5 - Math.cos((x / 4096) * Math.PI * 2) * 0.5;
-      const peak =
-        688 -
-        122 * noise(x / 240, 4) -
-        45 * noise(x / 65, 3) -
-        17 * noise(x / 14, 1) -
-        6 * noise(x / 4, 4) -
-        153 * north;
-      const ridge =
-        peak * 0.26 +
-        371 +
-        64 * (1 - north) -
-        48 * noise(x / 117, 9) -
-        10 * noise(x / 13, 6);
-      for (let y = 140; y < 750; y++) {
-        const p = (y * 4096 + x) * 4;
-        if (y > peak) {
-          const close = y > ridge,
-            d = y - (close ? ridge : peak),
-            v =
-              x +
-              d * 0.28 +
-              noise(x / 38, y / 30) * 16 +
-              noise(x / 8, y / 19) * 3;
-          const rock =
-            0.46 * noise(v / 17, y / 43) +
-            0.29 * noise(v / 6, y / 25) +
-            0.25 * noise(v / 1.6, y / 7);
-          const snow = close
-            ? 0
-            : Math.min(
-                1,
-                Math.max(
-                  0,
-                  (431 - y + 79 * (rock - 0.42) + 25 * noise(x / 7, y / 9)) /
-                    18,
-                ),
-              );
-          const light = rock * (close ? 70 : 96) + snow * (53 + 48 * rock);
-          const haze = Math.min(1, Math.max(0, (y - 393) / 195)) ** 1.8;
-          const shade = close ? 57 : 87;
-          img.data[p] = (shade + light) * (1 - haze) + 233 * haze;
-          img.data[p + 1] = (shade + 14 + light) * (1 - haze) + 216 * haze;
-          img.data[p + 2] = (shade + 37 + light) * (1 - haze) + 189 * haze;
-        } else {
-          const cloud =
-            Math.max(
-              0,
-              noise(x / 235, y / 44) * 0.55 +
-                noise(x / 97, y / 22) * 0.28 +
-                noise(x / 22, y / 8) * 0.17 -
-                0.52,
-            ) *
-            2.1 *
-            T.MathUtils.smoothstep(y, 140, 240);
-          for (let j = 0; j < 3; j++)
-            img.data[p + j] += (255 - img.data[p + j]) * cloud;
+  return paint(4096, 1024, (c) => {
+    const { width: w, height: h } = c.canvas;
+    c.fillStyle = gradient(c, 0, 707, [
+      "#256796",
+      "#559bd1",
+      "#a6d2e8",
+      "#ffe7ca",
+    ]);
+    c.fillRect(0, 0, w, h);
+    const img = c.getImageData(0, 0, w, h);
+    for (let x = 0; x < w; x++) {
+      const high =
+        584 -
+        148 * n(x / 210, 1) -
+        66 * n(x / 52, 2) -
+        27 * n(x / 11, 5) -
+        8 * n(x / 4, 4);
+      const near =
+        610 - 90 * n(x / 136, 4) - 36 * n(x / 30, 8) - 13 * n(x / 7, 3);
+      for (let y = 120; y < 729; y++) {
+        const p = 4 * (y * w + x);
+        if (y < high) {
+          const cloud = Math.max(
+            0,
+            n(x / 140, y / 25) * 0.46 +
+              n(x / 55, y / 11) * 0.31 +
+              n(x / 20, y / 6) * 0.16 +
+              n(x / 6, y / 3) * 0.07 -
+              0.56,
+          );
+          for (let k = 0; k < 3; k++)
+            img.data[p + k] += (255 - img.data[p + k]) * cloud * 1.6;
+          continue;
         }
+        const front = y > near;
+        const u =
+          x +
+          y * 0.42 +
+          30 * n(x / 47, y / 46) +
+          5 * n(x / 17, y / 9) +
+          n(x / 4, y / 3) * 3;
+        const l =
+          n(u / 24, y / 75) * 0.32 +
+          n(u / 9, y / 36) * 0.38 +
+          n(u / 3, y / 10) * 0.21 +
+          0.09 * r();
+        const snow = front
+          ? 0
+          : Math.min(
+              1,
+              Math.max(0, (469 - y + (l - 0.5) * 140 + r() * 10) / 14),
+            );
+        const haze = Math.min(
+          1,
+          Math.max(0, (y - (front ? 502 : 406)) / (front ? 147 : 190)),
+        );
+        const b = (front ? 47 : 54) + l * 81 + snow * (77 + l * 45);
+        for (let k = 0; k < 3; k++)
+          img.data[p + k] =
+            (b + k * 18 * (1 - snow)) * (1 - haze) + [239, 218, 191][k] * haze;
       }
     }
+    // Cross the panorama seam on a continuous ridgeline.
+    for (let i = 0; i < 192; i++) {
+      const weight = (1 - Math.cos((Math.PI * i) / 192)) * 0.5;
+      for (let y = 0; y < 711; y++)
+        for (let k = 0; k < 3; k++) {
+          const a = (y * w + i) * 4 + k,
+            b = (y * w + w - 1 - i) * 4 + k;
+          img.data[a] = img.data[a] * weight + img.data[b] * (1 - weight);
+        }
+    }
     c.putImageData(img, 0, 0);
-    const sun = c.createRadialGradient(1816, 423, 7, 1816, 423, 390);
-    sun.addColorStop(0, "#ffffe9");
-    sun.addColorStop(0.045, "#ffedbfc9");
-    sun.addColorStop(0.35, "#ffdea65a");
-    sun.addColorStop(1, "#ffe09600");
-    c.fillStyle = sun;
-    c.fillRect(0, 0, 4096, 1024);
+    c.fillStyle = "#efdabf";
+    c.fillRect(0, 711, w, 320);
   });
-  const cyl = new T.CylinderGeometry(900, 900, 1414, 128, 1, true);
-  cyl.scale(-1, 1, 1);
-  const mesh = new T.Mesh(
-    cyl,
-    new T.MeshBasicMaterial({
-      map: t,
-      fog: false,
-      depthWrite: false,
-      side: T.DoubleSide,
-    }),
-  );
-  mesh.renderOrder = -5;
-  scene.add(mesh);
-  mesh.position.y = 109;
-  return mesh;
+}
+
+export function paving() {
+  const r = random(513);
+  return paint(512, 512, (c) => {
+    const { width: w, height: h } = c.canvas;
+    c.fillStyle = "#594d43";
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 8; j++) {
+        const x = i * 64,
+          y = j * 64;
+        c.fillStyle = ["#a1968b", "#999186", "#a49785", "#a59c92", "#a69b90"][
+          Math.floor(r() * 5)
+        ];
+        c.fillRect(x + 1, y + 1, 63, 63);
+        c.fillStyle = "#eadbc682";
+        c.fillRect(x + 1, y + 1, 63, 1);
+        c.fillStyle = "#685c5288";
+        c.fillRect(x + 1, y + 62, 63, 2);
+      }
+    noise(c, 36, r);
+  });
 }

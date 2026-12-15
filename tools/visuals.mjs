@@ -1,0 +1,162 @@
+import { chromium } from "playwright";
+import { createServer } from "vite";
+import assert from "node:assert/strict";
+
+const server = await createServer({
+  server: { host: "127.0.0.1", port: 4195, hmr: false },
+  plugins: [
+    {
+      name: "visuals-test",
+      enforce: "pre",
+      transform(source, id) {
+        if (id.endsWith("/src/main.ts"))
+          return (
+            source +
+            `
+      import {shadow} from "./render";
+      import {detail} from "./districts";
+      window.sim={hero,cars,people,scene,shadow,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
+    `
+          );
+      },
+    },
+  ],
+});
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--enable-unsafe-swiftshader"],
+  });
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await page.goto(server.resolvedUrls.local[0]);
+  await page.waitForFunction(() => window.sim?.cars.length === 14);
+  const report = await page.evaluate(() => {
+    const {
+      hero,
+      cars,
+      people,
+      scene,
+      step,
+      player,
+      keys,
+      enter,
+      detail,
+      things,
+      stream,
+      damage,
+      stop,
+    } = window.sim;
+    stop();
+    const check = (ok, message) => {
+      if (!ok) throw Error(message);
+    };
+    const tick = () => step(1 / 60);
+    const child = (actor, name) =>
+      actor.body.getChildTransformNodes().find((n) => n.name === name);
+    check(
+      scene.useRightHandedSystem && scene.environmentTexture.isReady(),
+      "Missing HDR lighting",
+    );
+    check(people.length === 25, "Pedestrian pool incomplete");
+    check(
+      [0, 29, 30, 79, 80, 179, 180].map(detail).join("") === "0011223",
+      "Detail cutoffs",
+    );
+    check(
+      things.length === 11259 && things[794].kind === "building",
+      "Save IDs changed",
+    );
+    const fleet = new Set(cars.map((c) => c.model));
+    check(fleet.size === 8, "Missing body style");
+    const options = {
+      time: 1,
+      dt: 1 / 60,
+      v: 5,
+      brake: false,
+      a: 0,
+      steer: 0.27,
+      occupied: true,
+    };
+    for (const c of cars) {
+      c.body.setEnabled(true);
+      for (const [lod, distance] of [5, 47, 105].entries()) {
+        c.animate({ ...options, distance });
+        const nodes = c.body.getChildTransformNodes();
+        const visible = nodes.filter(
+          (n) => n.isEnabled() && /^Detail/.test(n.name),
+        );
+        check(
+          visible.length === 1 && visible[0].name === "Detail" + lod,
+          "Vehicle LOD " + c.model,
+        );
+        check(
+          nodes.filter(
+            (n) => n.name === "axle" && n.isEnabled() && n.rotation.x,
+          ).length === 4,
+          "Wheel rotation " + c.model,
+        );
+      }
+      c.body.setEnabled(c.active);
+    }
+    keys.add("KeyW");
+    for (let i = 0; i < 18; i++) tick();
+    const lamp = hero.body
+      .getChildMeshes()
+      .find((m) => m.material?.name === "brake lights").material;
+    const dark = lamp.emissiveColor.r;
+    check(hero.chassis.position.y !== 0, "No suspension travel");
+    keys.clear();
+    keys.add("KeyS");
+    tick();
+    check(lamp.emissiveColor.r > dark, "No braking response");
+    keys.clear();
+    enter();
+    tick();
+    check(!child(hero, "seated driver").isEnabled(), "Driver stayed in cabin");
+    check(
+      child(player, "adult").isEnabled() && child(player, "left").isEnabled(),
+      "Missing portrait or hands",
+    );
+    const thigh = child(player, "UpperLeg_L"),
+      rest = thigh.rotationQuaternion.clone();
+    keys.add("KeyW");
+    keys.add("ShiftLeft");
+    for (let i = 0; i < 10; i++) tick();
+    check(!rest.equals(thigh.rotationQuaternion), "No skeletal movement");
+    const grove = scene.meshes.find(
+      (m) => m.isEnabled() && m.name.endsWith("crown"),
+    );
+    check(grove && grove.thinInstanceCount > 0, "Missing instanced trees");
+    for (const o of things.filter((o) => o.landmark)) {
+      stream(o.x, o.z, 2, true);
+      check(
+        scene.meshes.some((m) => m.name === "inscription" && m.isEnabled()),
+        "Missing landmark",
+      );
+    }
+    stream(hero.x, hero.z, 3, true);
+    const building = things[794];
+    damage(building, 500);
+    for (let i = 0; i < 180; i++) tick();
+    stream(hero.x, hero.z, 6, true);
+    check(building.drop >= building.h, "Building did not fall");
+    return {
+      fleet: [...fleet],
+      people: people.length,
+      landmarks: things.filter((o) => o.landmark).length,
+    };
+  });
+  assert.equal(report.landmarks, 2);
+  assert.deepEqual(errors, []);
+  console.log("Babylon scene checks passed", report);
+} finally {
+  await browser?.close();
+  await server.close();
+}

@@ -1,50 +1,16 @@
-import * as T from "three";
-
-// Use the same coverage for every layer of an actor, including its shadow
-// pass. Ordinary alpha blending would show the tires through the bodywork.
-export function actorFade(body: T.Group) {
-  const coverage = new T.Uniform(1);
-  const depth = new T.MeshDepthMaterial();
-  const parts: {
-    mesh: T.Mesh;
-    original: T.Material;
-    fading: T.Material;
-    shadow?: T.Material;
-  }[] = [];
-  const dither: T.Material["onBeforeCompile"] = (shader) => {
-    shader.uniforms.spawnCoverage = coverage;
-    shader.fragmentShader =
-      "uniform float spawnCoverage;\n" +
-      shader.fragmentShader.replace(
-        "#include <clipping_planes_fragment>",
-        `#include <clipping_planes_fragment>
-         float noise = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
-         if (noise >= spawnCoverage) discard;`,
-      );
-  };
-  depth.onBeforeCompile = dither;
-  // Bounded by the actor pool. Recycle the variants across respawns and
-  // restore the shared, unmodified model materials when fully visible.
-  const variants = new Map<T.Material, T.Material>();
-  body.traverse((mesh) => {
-    if (!(mesh instanceof T.Mesh)) return;
-    const original: T.Material = mesh.material;
-    let fading = variants.get(original);
-    if (!fading) {
-      fading = original.clone();
-      fading.onBeforeCompile = dither;
-      variants.set(original, fading);
-    }
-    parts.push({ mesh, original, fading, shadow: mesh.customDepthMaterial });
-  });
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+export function smoothstep(v: number, lo: number, hi: number) {
+  const f = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+  return f * f * (3 - 2 * f);
+}
+// Per-mesh coverage keeps materials shared between actors. Babylon uses
+// the same visibility for dithered soft shadows during the transition.
+export function actorFade(body: TransformNode) {
+  const meshes = body.getChildMeshes();
+  let current = 1;
   return (amount: number) => {
-    const wasFading = coverage.value < 1;
-    const isFading = amount < 1;
-    coverage.value = amount;
-    if (wasFading === isFading) return;
-    for (const { mesh, original, fading, shadow } of parts) {
-      mesh.material = isFading ? fading : original;
-      mesh.customDepthMaterial = isFading ? depth : shadow;
-    }
+    if (amount === current) return;
+    for (const m of meshes) m.visibility = amount;
+    current = amount;
   };
 }

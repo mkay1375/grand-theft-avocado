@@ -1,9 +1,21 @@
-import * as T from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import R from "@dimforge/rapier3d-compat";
-import { random, sky } from "./art";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import {
-  city,
+  scene,
+  camera,
+  canvas,
+  daylight,
+  draw,
+  moveSun,
+  surface,
+} from "./render";
+import { Shape } from "./geometry";
+import { districts } from "./districts";
+import { actorFade, smoothstep } from "./fades";
+import R from "@dimforge/rapier3d-compat";
+import { random } from "./art";
+import {
   asphaltOverhang,
   dist,
   roads,
@@ -13,76 +25,25 @@ import {
   things,
   type Thing,
 } from "./city";
-import { car, person } from "./models";
+import {
+  car,
+  person,
+  fetchActors,
+  firstCast,
+  restCast,
+  type Visual,
+} from "./models";
 import { touchControls } from "./mobile";
 import { along, point, sidewalks, type Sidewalk } from "./sidewalks";
 import { closest, network, route, type Node } from "./routes";
 const el = (s: string) => document.getElementById(s)!;
-const canvas = el("game") as HTMLCanvasElement;
-const touchScreen = matchMedia("(pointer: coarse)").matches;
-const renderer = new T.WebGLRenderer({
-  canvas,
-  antialias: true,
-  powerPreference: "high-performance",
-});
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = T.PCFShadowMap;
-const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(59, 1, 0.08, 1700);
-function resize() {
-  const maxRatio = touchScreen
-    ? Math.min(1.5, Math.sqrt(800_000 / (innerWidth * innerHeight)))
-    : 1.5;
-  const ratio = Math.min(maxRatio, devicePixelRatio);
-  renderer.setDrawingBufferSize(innerWidth, innerHeight, ratio);
-  camera.aspect = innerWidth / innerHeight;
-  // Give the chase camera room to look around a car in portrait.
-  camera.fov = 59 + 21 * clamp((0.85 - camera.aspect) / 0.4, 0, 1);
-  camera.updateProjectionMatrix();
-}
-resize();
-window.addEventListener("resize", resize);
-scene.fog = new T.FogExp2("#e9d8bd", 0.0048);
-const sun = new T.DirectionalLight("#ffdfaa", 3.74);
-sun.castShadow = true;
-sun.shadow.mapSize.setScalar(touchScreen ? 1024 : 2048);
-Object.assign(sun.shadow.camera, {
-  left: -57,
-  right: 57,
-  top: 57,
-  bottom: -57,
-  near: 1,
-  far: 320,
-});
-sun.shadow.normalBias = 0.035;
-sun.shadow.bias = -0.00015;
-// Quantize in the light's image plane so static scenery always lands on
-// the same shadow texels, even when the chase camera swings around.
-const sunlight = new T.Vector3(-68, 51, -55).multiplyScalar(2);
-const lightRight = new T.Vector3().crossVectors(sun.up, sunlight).normalize();
-const lightUp = new T.Vector3().crossVectors(sunlight, lightRight).normalize();
-const texel =
-  (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
-function moveSun(x: number, z: number) {
-  const center = sun.target.position.set(x, 0, z);
-  for (const axis of [lightRight, lightUp]) {
-    const offset = axis.dot(center);
-    center.addScaledVector(axis, Math.round(offset / texel) * texel - offset);
-  }
-  sun.position.addVectors(center, sunlight);
-}
-scene.add(sun, sun.target, new T.HemisphereLight("#c0d8ff", "#b4a694", 1.19));
-const pmrem = new T.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.43;
+const cast = fetchActors(firstCast);
 await Promise.all([
   R.init(),
   document.fonts.load("700 36px Vazirmatn", "سلام"),
   document.fonts.load("600 18px Inter"),
 ]);
-const backdrop = sky(scene),
-  stream = city(scene);
-import { actorFade } from "./fades";
+const [stream] = await Promise.all([districts(), daylight, cast]);
 let arrived = 0;
 const rand = random(72);
 const world = new R.World({ x: 0, y: 0, z: 0 }),
@@ -97,8 +58,9 @@ const up = (a: number) => ({
 const vec = (x: number, z: number, y = 0) => ({ x, y, z });
 const sin = Math.sin,
   cos = Math.cos;
-type Actor = {
-  body: T.Group;
+type Actor = Visual & {
+  steer: number;
+  brake: boolean;
   rb: R.RigidBody;
   c: R.Collider;
   x: number;
@@ -106,9 +68,6 @@ type Actor = {
   a: number;
   v: number;
   hp: number;
-  chassis?: T.Group;
-  tires?: T.Group[];
-  limbs?: T.Group[];
   police: boolean;
   active: boolean;
   ai: boolean;
@@ -126,11 +85,11 @@ function spawn(
   x: number,
   z: number,
   a: number,
-  model: ReturnType<typeof car> | ReturnType<typeof person>,
+  model: Visual,
   ai = true,
   police = false,
 ) {
-  const auto = "tires" in model;
+  const auto = !!model.chassis;
   const rb = world.createRigidBody(
     R.RigidBodyDesc.dynamic()
       .setTranslation(x, 0, z)
@@ -149,10 +108,12 @@ function spawn(
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS),
     rb,
   );
-  scene.add(model.body);
+
   const goal = closest(x, z);
   const actor: Actor = {
     ...model,
+    steer: 0,
+    brake: false,
     rb,
     c,
     x,
@@ -178,7 +139,8 @@ const hero = spawn(-22, 523, -0.05, car("#e52617"), false);
 const player = spawn(0, 0, 0, person("#232933"), false);
 let driver: Actor | null = hero;
 function enable(o: Actor, on: boolean) {
-  o.active = o.body.visible = on;
+  o.active = on;
+  o.body.setEnabled(on);
   o.rb.setEnabled(on);
 }
 enable(player, false);
@@ -187,6 +149,8 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.z = z;
   o.a = a;
   o.v = 0;
+  o.steer = 0;
+  o.brake = false;
   if (o.chassis) o.chassis.rotation.set(0, 0, 0);
   o.wait = 0;
   o.panic = 0;
@@ -206,15 +170,14 @@ const palette = [
   "#a5452c",
   "#f0b22f",
 ];
-const cars = Array.from({ length: 14 }, (_, i) =>
-  spawn(0, 0, 0, car(palette[i % 8], false, false)),
-);
+const makeCar = (i: number) => spawn(0, 0, 0, car(palette[i % 8], i % 8));
+const makePerson = (i: number) =>
+  spawn(0, 0, 0, person(palette[(i + 2) % 8], i));
+const cars = Array.from({ length: 4 }, (_, i) => makeCar(i));
 const cops = Array.from({ length: 5 }, () =>
-  spawn(0, 0, 0, car("#edf1ea", true, false), true, true),
+  spawn(0, 0, 0, car("#edf1ea", 7, true), true, true),
 );
-const people = Array.from({ length: 25 }, (_, i) =>
-  spawn(0, 0, 0, person(palette[(i + 2) % 8])),
-);
+const people = Array.from({ length: 18 }, (_, i) => makePerson(i));
 for (const o of actors.slice(2)) enable(o, false);
 function assign(o: Actor, x: number, z: number, a: number) {
   place(o, x, z, a);
@@ -287,25 +250,23 @@ function loadPhysics(x: number, z: number) {
     hits.set(c.handle, t);
   }
 }
-const falling: {
-  parts: [T.InstancedMesh, number, T.Matrix4][];
-  age: number;
-  height: number;
-}[] = [];
-const wrecks: { model: T.Group; age: number; vehicle: boolean }[] = [];
-const debris: { mesh: T.Mesh; v: T.Vector3; ttl: number }[] = [];
-const chip = new T.BoxGeometry(),
-  stone = new T.MeshStandardMaterial({ color: "#827669" }),
-  spark = new T.MeshBasicMaterial({ color: "#ffbe4e" });
+const falling: { item: Thing; age: number }[] = [];
+let sceneryChanged = true;
+const wrecks: { model: TransformNode; age: number; vehicle: boolean }[] = [];
+const debris: { mesh: Mesh; v: Vector3; ttl: number }[] = [];
+const chip = new Shape().box("#ffffff", 0, 0, 0, 1, 1, 1),
+  stone = surface("stone", "#827669"),
+  spark = surface("spark", "#ffbe4e");
+spark.unlit = true;
 function burst(x: number, z: number, count: number, scale: number, y = 1) {
   for (let i = 0; i < count; i++) {
-    const mesh = new T.Mesh(chip, i % 3 ? stone : spark);
+    const mesh = chip.mesh(i % 3 ? stone : spark, false);
     mesh.position.set(x, y, z);
-    mesh.scale.setScalar((0.2 + rand()) * scale);
-    scene.add(mesh);
+    mesh.scaling.setAll((0.2 + rand()) * scale);
+
     debris.push({
       mesh,
-      v: new T.Vector3((rand() - 0.5) * 8, rand() * 8, (rand() - 0.5) * 8),
+      v: new Vector3((rand() - 0.5) * 8, rand() * 8, (rand() - 0.5) * 8),
       ttl: 1 + rand() * 2,
     });
   }
@@ -314,15 +275,9 @@ function fragments(dt: number) {
   for (let i = falling.length - 1; i >= 0; i--) {
     const f = falling[i];
     f.age += dt;
-    const drop = Math.min(f.height + 4, 10 * f.age * f.age);
-    for (const [m, index, origin] of f.parts) {
-      const transform = origin.clone();
-      transform.elements[13] -= drop;
-      if (drop === f.height + 4) transform.makeScale(0, 0, 0);
-      m.setMatrixAt(index, transform);
-      m.instanceMatrix.needsUpdate = true;
-    }
-    if (drop === f.height + 4) falling.splice(i, 1);
+    sceneryChanged = true;
+    f.item.drop = Math.min(f.item.h + 4, 10 * f.age * f.age);
+    if (f.item.drop >= f.item.h + 4) falling.splice(i, 1);
   }
   for (let i = wrecks.length - 1; i >= 0; i--) {
     const w = wrecks[i];
@@ -336,7 +291,7 @@ function fragments(dt: number) {
     }
     if (w.age > 4) w.model.position.y -= (w.age - 4) * 3;
     if (w.age > 5) {
-      scene.remove(w.model);
+      w.model.dispose();
       wrecks.splice(i, 1);
     }
   }
@@ -345,16 +300,16 @@ function fragments(dt: number) {
     const p = debris[i];
     p.ttl -= dt;
     p.v.y -= 18 * dt;
-    p.mesh.position.addScaledVector(p.v, dt);
+    p.mesh.position.addInPlace(p.v.scale(dt));
     p.mesh.rotation.x += dt * 4;
     p.mesh.rotation.y += dt * 5;
     if (p.mesh.position.y < 0.13) {
       p.mesh.position.y = 0.13;
-      p.v.multiplyScalar(0.5);
+      p.v.scaleInPlace(0.5);
       p.v.y = Math.abs(p.v.y);
     }
     if (p.ttl < 0) {
-      scene.remove(p.mesh);
+      p.mesh.dispose();
       debris.splice(i, 1);
     }
   }
@@ -492,7 +447,7 @@ function enter() {
         (p) =>
           p.active &&
           p.hp > 0 &&
-          p.tires &&
+          p.chassis &&
           dist(p.x, p.z, player.x, player.z) < 4.4,
       )
       .sort(
@@ -516,17 +471,9 @@ function damage(o: Actor | Thing, amount: number) {
   if (o.hp <= 0) return;
   o.hp = Math.max(0, o.hp - amount);
   if (o.hp > 0) return;
-  if ("parts" in o) {
+  if ("kind" in o) {
     updateAt = 0;
-    falling.push({
-      age: 0,
-      height: o.h,
-      parts: o.parts.map(([m, i]) => {
-        const origin = new T.Matrix4();
-        m.getMatrixAt(i, origin);
-        return [m, i, origin];
-      }),
-    });
+    falling.push({ item: o, age: 0 });
     save();
     burst(o.x, o.z, 30, o.kind === "building" ? 2 : 0.6);
   } else if (o === player || o === driver) {
@@ -536,28 +483,29 @@ function damage(o: Actor | Thing, amount: number) {
   } else {
     // Wrecks outlive their source actor and must not inherit its next fade.
     o.fade?.(1);
-    const model = o.body.clone();
-    model.getObjectByName("contact")!.visible = false;
-    scene.add(model);
-    wrecks.push({ model, age: 0, vehicle: !!o.tires });
-    if (o.tires) burst(o.x, o.z, 18, 0.38);
+    const model = o.body.clone("wreck", null)!;
+    for (const mesh of model.getChildMeshes())
+      if (mesh.name.endsWith("contact")) mesh.setEnabled(false);
+    wrecks.push({ model, age: 0, vehicle: !!o.chassis });
+    if (o.chassis) burst(o.x, o.z, 18, 0.38);
     o.wait = 9;
     enable(o, false);
   }
 }
-const blaster = new T.Mesh(
-  new T.BoxGeometry(0.115, 0.145, 0.41),
-  new T.MeshStandardMaterial({ color: "#4b525b" }),
-);
-player.body.add(blaster);
-blaster.position.set(0.303, 1.41, -0.754);
+const blaster = new Shape()
+  .box("#ffffff", 0, 0, 0, 0.115, 0.145, 0.41)
+  .mesh(surface("effect", "#4b525b"), false);
+blaster.parent = player.body
+  .getChildTransformNodes()
+  .find((n) => n.name === "Hand_R")!;
+blaster.position.set(-0.049, -0.056, 0.1);
 function fire() {
   if (driver || t < cool || failed) return;
   cool = t + (gun ? 0.57 : 0.19);
   crime(0.26);
   sound(gun ? 260 : 560);
-  const dir = camera.getWorldDirection(new T.Vector3()),
-    start = camera.position.clone().addScaledVector(dir, 3.1);
+  const dir = camera.getDirection(new Vector3(0, 0, -1)),
+    start = camera.position.add(dir.scale(3.1));
   const hit = world.castRay(
     new R.Ray(start, dir),
     125,
@@ -566,20 +514,19 @@ function fire() {
     undefined,
     player.c,
   );
-  const end = start.addScaledVector(dir, hit?.timeOfImpact ?? 125);
-  const beam = new T.Mesh(
-    new T.BoxGeometry(0.034, 0.034, 1),
-    new T.MeshBasicMaterial({ color: gun ? 0x63c7ff : 0xfdf088 }),
-  );
-  const pos = blaster.getWorldPosition(new T.Vector3());
-  beam.position.lerpVectors(pos, end, 0.5);
-  beam.scale.z = pos.distanceTo(end);
+  const end = start.add(dir.scale(hit?.timeOfImpact ?? 125));
+  const effect = surface("flash", gun ? "#63c7ff" : "#fdf088");
+  effect.unlit = true;
+  const beam = new Shape()
+    .box("#ffffff", 0, 0, 0, 0.034, 0.034, 1)
+    .mesh(effect, false, false);
+  const pos = blaster.getAbsolutePosition();
+  Vector3.LerpToRef(pos, end, 0.5, beam.position);
+  beam.scaling.z = Vector3.Distance(pos, end);
   beam.lookAt(end);
-  scene.add(beam);
   setTimeout(() => {
-    scene.remove(beam);
-    beam.geometry.dispose();
-    beam.material.dispose();
+    beam.dispose();
+    effect.dispose();
   }, 85);
   if (hit) {
     const target = hits.get(hit.collider.handle);
@@ -720,13 +667,9 @@ function drive(o: Actor, dt: number) {
     (1 + 0.024 * Math.abs(f));
   side = (side + f * turn) * Math.exp(-dt * (hand ? 2.3 : 11));
   o.a += turn;
-  o.chassis!.rotation.set(
-    clamp((f - o.v) * 0.08, -0.033, 0.033),
-    0,
-    turn * f * 0.099,
-  );
-  o.tires?.forEach((w) => (w.rotation.order = "YXZ"));
-  if (o.tires) for (const i of [0, 2]) o.tires[i].rotation.y = steer * 0.36;
+  o.chassis!.rotation.z = turn * f * 0.099;
+  o.steer = steer;
+  o.brake = !!(hand || (throttle < 0 && f >= 0) || (throttle > 0 && f < 0));
   o.v = f;
   o.rb.setLinvel(
     vec(-sin(o.a) * f + cos(o.a) * side, -cos(o.a) * f - sin(o.a) * side),
@@ -773,7 +716,7 @@ function populate(f: Actor) {
     if (o.active && dist(o.x, o.z, f.x, f.z) < recycleDistance) continue;
     enable(o, false);
     if (o.wait > 0) continue;
-    if (!o.tires) {
+    if (!o.chassis) {
       for (let i = 0; i < 8 && !o.active && nearby.length; i++) {
         const path = nearby[Math.floor(rand() * nearby.length)];
         const distance = rand() * path.length;
@@ -842,6 +785,7 @@ function autopilot(o: Actor, f: Actor, dt: number) {
   }
   const target = chase ? f : g;
   const goalAngle = Math.atan2(o.x - target.x, o.z - target.z);
+  o.steer = clamp(delta(goalAngle - o.a) * 1.8, -1, 1);
   o.a += clamp(delta(goalAngle - o.a), -dt * 2.45, dt * 2.45);
   const free =
     o.police ||
@@ -852,6 +796,7 @@ function autopilot(o: Actor, f: Actor, dt: number) {
         dist(o.x - 4.8 * sin(o.a), o.z - 4.8 * cos(o.a), b.x, b.z) < 3,
     );
   const speed = o.police ? 14 + Math.ceil(wanted) * 2 : free ? 8.8 : 0;
+  o.brake = speed < o.v - 0.1;
   o.v += clamp(speed - o.v, -dt * 13, dt * 6);
   o.rb.setLinvel(vec(-sin(o.a) * o.v, -cos(o.a) * o.v), true);
   if (o.police && d < 5.5 && !failed) {
@@ -879,6 +824,7 @@ function step(dt: number) {
       else walk(o);
     } else if (o.ai) autopilot(o, f, dt);
     else {
+      o.brake = false;
       o.v *= 0.94;
       o.rb.setLinvel(vec(-sin(o.a) * o.v, -cos(o.a) * o.v), true);
     }
@@ -902,7 +848,7 @@ function step(dt: number) {
     if (impact < 4.5) return;
     damage(f, impact * 0.61);
     damage(other, impact * 3.2);
-    if ("rb" in other && !other.police) crime(other.tires ? 0.5 : 1);
+    if ("rb" in other && !other.police) crime(other.chassis ? 0.5 : 1);
     else if ("kind" in other && other.hp === 0) crime(0.5);
     burst(
       f.x + clamp(other.x - f.x, -2, 2),
@@ -941,30 +887,26 @@ function step(dt: number) {
         message("District boundary");
       }
       o.body.position.set(o.x, 0, o.z);
+      const distance = dist(o.x, o.z, f.x, f.z);
       if (o.fade) {
         o.age += dt;
-        const distance = dist(o.x, o.z, f.x, f.z);
         const visibility = Math.min(
-          T.MathUtils.smoothstep(o.age, 0, 0.65),
-          1 - T.MathUtils.smoothstep(distance, 122, recycleDistance),
+          smoothstep(o.age, 0, 0.65),
+          1 - smoothstep(distance, 122, recycleDistance),
         );
         o.fade(o.ai ? visibility : 1);
       }
       o.body.rotation.y = o.a;
-      if (o.police)
-        for (const lamp of o.chassis!.children)
-          if (lamp.name === "red" || lamp.name === "blue")
-            lamp.visible = (lamp.name === "red") === sin(t * 16) > 0;
-      o.tires?.forEach((w) => (w.rotation.x -= (o.v * dt) / 0.36));
-      o.limbs?.forEach(
-        (w, i) =>
-          (w.rotation.x =
-            o === player && i === 3
-              ? 1.57
-              : Math.sin(t * 9) *
-                Math.min(1, Math.abs(o.v) * 0.33) *
-                ([1, 2].includes(i) ? 1 : -1)),
-      );
+      o.animate({
+        time: t,
+        dt,
+        occupied: o.ai || o === driver,
+        a: o.a,
+        v: o.v,
+        steer: o.steer,
+        brake: o.brake,
+        distance,
+      });
     }
   fragments(dt);
 }
@@ -1010,10 +952,6 @@ try {
       const o = things[i];
       if (!o) continue;
       o.hp = 0;
-      for (const [mesh, index] of o.parts) {
-        mesh.setMatrixAt(index, new T.Matrix4().makeScale(0, 0, 0));
-        mesh.instanceMatrix.needsUpdate = true;
-      }
     }
     if (legacy) save();
   }
@@ -1204,7 +1142,7 @@ function hud(f: Actor) {
     (driver ? 8 + (km % 42) * 2 : 100) + "%",
   );
   el("model").textContent = driver
-    ? (driver.police ? "PATROL" : driver === hero ? "AZAR GT" : "SEDAN") +
+    ? driver.model +
       "   /   " +
       (f.v < -0.1 ? "R" : km === 0 ? "N" : "D" + (1 + Math.floor(km / 42)))
     : gun
@@ -1223,7 +1161,10 @@ function hud(f: Actor) {
   }
   const n = path.at(-1);
   if (n) {
-    const p = new T.Vector3(n.x, 2, n.z).project(camera),
+    const p = Vector3.TransformCoordinates(
+        new Vector3(n.x, 2, n.z),
+        scene.getTransformMatrix(),
+      ),
       m = dist(f.x, f.z, n.x, n.z);
     const x =
       p.z > 1 ? (p.x > 0 ? 0.06 : 0.94) : clamp(0.5 + p.x * 0.5, 0.06, 0.94);
@@ -1252,8 +1193,8 @@ function frame(now: number) {
   }
   // Fade the world under the HUD. Controls and physics remain live.
   const reveal = Math.min(
-    T.MathUtils.smoothstep(t - arrived, 0, 0.65),
-    failed ? T.MathUtils.smoothstep(failed - t, 0, 0.4) : 1,
+    smoothstep(t - arrived, 0, 0.65),
+    failed ? smoothstep(failed - t, 0, 0.4) : 1,
   );
   if (reveal < 1 || canvas.style.opacity)
     canvas.style.opacity = reveal === 1 ? "" : String(reveal);
@@ -1266,34 +1207,68 @@ function frame(now: number) {
   const d = driver ? 6.96 : 3.85,
     h = driver ? 2.73 : 2.08;
   const side = driver ? 0 : 0.63;
-  const offset = new T.Vector3(
+  const offset = new Vector3(
     sin(look) * d + cos(look) * side,
     0,
     cos(look) * d - sin(look) * side,
   );
   const collision = world.castRay(
     new R.Ray(vec(f.x, f.z, h), offset),
-    1,
+    1 + 1.8 / d,
     true,
     undefined,
     undefined,
     f.c,
   );
-  if (collision)
-    offset.multiplyScalar(Math.max(0.04, collision.timeOfImpact - 0.04));
+  if (collision) {
+    // The physical wall sits behind the projecting shopfronts and balconies.
+    const obstacle = hits.get(collision.collider.handle);
+    const clearance =
+      obstacle && "kind" in obstacle && obstacle.kind === "building"
+        ? 0.16 + (1.3 * Math.max(obstacle.w, obstacle.d)) / 16
+        : 0.22;
+    offset.scaleInPlace(clamp(collision.timeOfImpact - clearance / d, 0.04, 1));
+  }
   camera.position.set(f.x + offset.x, h, f.z + offset.z);
-  camera.rotation.order = "YXZ";
-  camera.rotation.set(-pitch, look, 0);
+  camera.setTarget(
+    camera.position.add(
+      new Vector3(
+        -sin(look) * cos(pitch),
+        -sin(pitch),
+        -cos(look) * cos(pitch),
+      ),
+    ),
+  );
   moveSun(f.x, f.z);
-  backdrop.position.x = f.x;
-  backdrop.position.z = f.z;
-  stream(f.x, f.z);
-  renderer.render(scene, camera);
+  stream(f.x, f.z, t, sceneryChanged);
+  sceneryChanged = false;
+  draw(f.x, f.z);
   if (t >= lastHud) {
     hud(f);
     lastHud = t + 1 / 30;
   }
 }
 step(1 / 60);
+stream(hero.x, hero.z, t, true);
+moveSun(hero.x, hero.z);
+await scene.whenReadyAsync();
+prev = performance.now();
 el("load").remove();
 requestAnimationFrame(frame);
+
+// The first block and its actors are playable before the rest of the fleet
+// arrives. Add bodies to the pool only after their meshes are usable.
+void fetchActors(restCast)
+  .then(() => {
+    for (let i = cars.length; i < 14; i++) {
+      const o = makeCar(i);
+      enable(o, false);
+      cars.push(o);
+    }
+    for (let i = people.length; i < 25; i++) {
+      const o = makePerson(i);
+      enable(o, false);
+      people.push(o);
+    }
+  })
+  .catch((e) => console.warn("Extra traffic unavailable", e));

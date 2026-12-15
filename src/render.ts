@@ -1,0 +1,195 @@
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { Scene } from "@babylonjs/core/scene";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
+import { HDRCubeTexture } from "@babylonjs/core/Materials/Textures/hdrCubeTexture";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
+import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration";
+import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
+import "@babylonjs/core/Animations/animatable";
+import "@babylonjs/loaders/glTF/2.0/glTFLoader";
+import "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_clearcoat";
+import { ReflectionProbe } from "@babylonjs/core/Probes/reflectionProbe";
+import { SSAO2RenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/ssao2RenderingPipeline";
+import "@babylonjs/core/Rendering/prePassRendererSceneComponent";
+import "@babylonjs/core/Rendering/geometryBufferRendererSceneComponent";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+
+export const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
+const mobile = matchMedia("(pointer: coarse)").matches;
+export const engine = new Engine(
+  canvas,
+  true,
+  { alpha: false, stencil: true, powerPreference: "high-performance" },
+  false,
+);
+export const scene = new Scene(engine);
+scene.useRightHandedSystem = true;
+scene.skipPointerMovePicking =
+  scene.skipPointerDownPicking =
+  scene.skipPointerUpPicking =
+    true;
+export const camera = new FreeCamera("chase", new Vector3(0, 2, 6), scene);
+camera.minZ = 0.08;
+camera.maxZ = 920;
+function resize() {
+  const ratio = Math.min(
+    devicePixelRatio,
+    1.5,
+    Math.sqrt((mobile ? 800000 : 2350000) / (innerWidth * innerHeight)),
+  );
+  engine.setSize(
+    Math.round(innerWidth * ratio),
+    Math.round(innerHeight * ratio),
+  );
+  camera.fov =
+    ((59 +
+      21 * Math.max(0, Math.min(1, (0.85 - innerWidth / innerHeight) / 0.4))) *
+      Math.PI) /
+    180;
+}
+resize();
+window.addEventListener("resize", resize);
+export const color = (hex: string) => Color3.FromHexString(hex).toLinearSpace();
+scene.fogMode = Scene.FOGMODE_EXP2;
+scene.fogDensity = 0.00355;
+scene.fogColor = Color3.FromHexString("#efdabf");
+scene.clearColor.set(0.24, 0.51, 0.76, 1);
+scene.imageProcessingConfiguration.toneMappingEnabled = true;
+scene.imageProcessingConfiguration.toneMappingType =
+  ImageProcessingConfiguration.TONEMAPPING_ACES;
+scene.imageProcessingConfiguration.exposure = 1.18;
+scene.environmentIntensity = 1.24;
+export const daylight = new Promise<void>((resolve, reject) => {
+  scene.environmentTexture = new HDRCubeTexture(
+    "./art/urban_street_04_1k.hdr",
+    scene,
+    128,
+    false,
+    true,
+    false,
+    true,
+    resolve,
+    (msg, e) => reject(e ?? Error(msg)),
+  );
+});
+const sunlight = new Vector3(-0.43, 1, 0.74).normalize().scale(118);
+export const sun = new DirectionalLight(
+  "afternoon",
+  sunlight.negate().normalize(),
+  scene,
+);
+sun.intensity = 4.8;
+sun.diffuse = color("#ffe7c6");
+sun.shadowFrustumSize = 86;
+sun.shadowMinZ = 1;
+sun.shadowMaxZ = 238;
+const resolution = mobile ? 1024 : 2048;
+export const shadow = new ShadowGenerator(resolution, sun);
+shadow.usePercentageCloserFiltering = true;
+shadow.filteringQuality = mobile
+  ? ShadowGenerator.QUALITY_LOW
+  : ShadowGenerator.QUALITY_MEDIUM;
+shadow.bias = 0.00017;
+shadow.normalBias = 0.036;
+shadow.transparencyShadow = true;
+shadow.enableSoftTransparentShadow = true;
+const right = Vector3.Cross(Vector3.Up(), sunlight).normalize();
+const vertical = Vector3.Cross(sunlight, right).normalize();
+const texel = sun.shadowFrustumSize / resolution;
+export function moveSun(x: number, z: number) {
+  const center = new Vector3(x, 0, z);
+  for (const axis of [right, vertical]) {
+    const offset = Vector3.Dot(center, axis);
+    center.addInPlace(axis.scale(Math.round(offset / texel) * texel - offset));
+  }
+  center.addToRef(sunlight, sun.position);
+}
+if (
+  !mobile &&
+  engine.getCaps().drawBuffersExtension &&
+  engine.getCaps().textureHalfFloatRender
+) {
+  const ao = new SSAO2RenderingPipeline(
+    "street AO",
+    scene,
+    { ssaoRatio: 0.5, blurRatio: 0.5 },
+    [camera],
+  );
+  ao.textureSamples = 4;
+  ao.samples = 8;
+  ao.radius = 0.94;
+  ao.totalStrength = 0.88;
+  ao.base = 0.08;
+  ao.expensiveBlur = false;
+}
+// The car reflects a local capture of the actual block. Refresh on travel,
+// excluding moving actors and small details from the six extra views.
+export const capture: AbstractMesh[] = [];
+export const probe = mobile
+  ? null
+  : new ReflectionProbe("street", 128, scene, true, true, true);
+if (probe) {
+  probe.renderList = capture;
+  probe.refreshRate = 0;
+}
+let lastX = Infinity,
+  lastZ = Infinity;
+export function draw(x: number, z: number) {
+  if (probe && Math.hypot(lastX - x, lastZ - z) > 12) {
+    lastX = x;
+    lastZ = z;
+    probe.position.set(x, 1.3, z);
+    probe.cubeTexture.resetRefreshCounter();
+  }
+  engine.beginFrame();
+  scene.render();
+  engine.endFrame();
+}
+export const loadModel = (file: string) =>
+  LoadAssetContainerAsync("./art/" + file + ".glb", scene);
+export function texture(source: HTMLCanvasElement) {
+  const map = new DynamicTexture("surface", source, scene, true);
+  map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE;
+  map.anisotropicFilteringLevel = mobile ? 4 : 8;
+  map.update(false);
+  return map;
+}
+export function surface(
+  name: string,
+  hex = "#ffffff",
+  map?: HTMLCanvasElement,
+  roughness = 0.81,
+  metallic = 0,
+) {
+  const m = new PBRMaterial(name, scene);
+  m.albedoColor = color(hex);
+  m.metallic = metallic;
+  m.roughness = roughness;
+  if (map) m.albedoTexture = texture(map);
+  return m;
+}
+export function mapped(name: string, tint = "#ffffff") {
+  const m = surface(name, tint);
+  const fetchMap = (type: string) =>
+    new Texture("./art/" + name + "_" + type + "_1k.webp", scene, false, false);
+  m.albedoTexture = fetchMap("diff");
+  m.albedoTexture.anisotropicFilteringLevel = 8;
+  m.bumpTexture = fetchMap("nor_gl");
+  m.bumpTexture.level = 0.64;
+  return m;
+}
+export function blend(m: PBRMaterial) {
+  if (m.albedoTexture) {
+    m.albedoTexture.hasAlpha = true;
+    m.useAlphaFromAlbedoTexture = true;
+  }
+  m.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+  return m;
+}
