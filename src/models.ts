@@ -14,6 +14,8 @@ import {
   texture,
 } from "./render";
 import { Shape, type Point } from "./geometry";
+import { coupeTrim, reverseLights, patrolTrim, taxiTrim } from "./carTrim";
+import { carPaint, paintUVs } from "./carPaint";
 import { plate, contact } from "./art";
 import { detail } from "./districts";
 import { clamp } from "./city";
@@ -23,8 +25,9 @@ import { tailor, jacket } from "./tailoring";
 export type Pose = {
   v: number;
   a: number;
-  steer: number;
+  steer: number; // centre steering angle in radians
   brake: boolean;
+  handbrake?: boolean;
   distance: number;
   time: number;
   dt: number;
@@ -33,20 +36,22 @@ export type Pose = {
 export type Visual = {
   body: TransformNode;
   chassis?: TransformNode;
+  handling?: { mass: number; power: number; grip: number; wheelbase: number };
+  resetSuspension?: () => void;
   model: string;
   animate: (pose: Pose) => void;
 };
 const types = [
-  // Model, local name, width / height / length calibration in game metres
-  ["saloon", "SEPEHR TAXI", 0.95, 0.98, 0.94],
-  ["hatch", "SHABNAM", 0.91, 0.97, 0.92],
-  ["classic", "ARYA", 0.96, 1, 0.955],
-  ["sport", "DARVAN S", 0.97, 1, 0.96],
-  ["compact", "SABA", 0.87, 0.97, 0.833],
-  ["pickup", "NILOU", 1, 1, 1.02],
-  ["suv", "ALBORZ", 0.97, 1, 0.96],
-  ["saloon", "SEPEHR", 0.94, 1, 0.94],
-  ["rear-engine-sports-coupe", "AZAR GT", 1, 1, 1],
+  // Model, name, XYZ scale, mass (kg), wheel power (kW), grip (m/s²).
+  ["saloon", "SEPEHR TAXI", 0.95, 0.98, 0.94, 1480, 94, 8.5],
+  ["hatch", "SHABNAM", 0.91, 0.97, 0.92, 1130, 97, 9.2],
+  ["classic", "ARYA", 0.96, 1, 0.955, 1280, 74, 7.8],
+  ["sport", "DARVAN S", 0.97, 1, 0.96, 1570, 235, 10.3],
+  ["compact", "SABA", 0.87, 0.97, 0.833, 965, 60, 8.2],
+  ["pickup", "NILOU", 1, 1, 1.02, 1790, 104, 7.6],
+  ["suv", "ALBORZ", 0.97, 1, 0.96, 2130, 187, 8.4],
+  ["saloon", "SEPEHR", 0.94, 1, 0.94, 1490, 129, 8.9],
+  ["rear-engine-sports-coupe", "AZAR GT", 1, 1, 1, 1450, 315, 11.4],
 ] as const;
 const outfits = [
   "casual-woman",
@@ -107,6 +112,9 @@ function instance(file: string, parent: TransformNode) {
   root.rotationQuaternion = Quaternion.FromEulerAngles(0, Math.PI, 0);
   for (const mesh of root.getChildMeshes()) {
     mesh.receiveShadows = true;
+    // The GT's inward-facing door lining casts through the outer panel.
+    if (file === "rear-engine-sports-coupe" && mesh.material?.name === "Skin")
+      continue;
     if (
       mesh.material &&
       !/Glass|Lens|LED|Plate|Mirror|Screens|Belt|Bolt|Spring|Disc|Wiper|Caliper|Tread|Cap|Sole|Strap/.test(
@@ -143,16 +151,8 @@ function seated(parent: TransformNode, index: number) {
   return root;
 }
 let plates: ReturnType<typeof texture>;
-const shade = (name: string, hex: string) => {
-  const m = surface(name, hex);
-  m.unlit = true;
-  return m;
-};
-const red = shade("red", "#ff263c"),
-  blue = shade("blue", "#2473ff"),
-  rubber = surface("rubber", "#292c30");
 export function car(hex: string, index = 8, police = false): Visual {
-  const [file, name, sx, sy, sz] = types[index];
+  const [file, name, sx, sy, sz, mass, power, grip] = types[index];
   const body = vehicleBody(name),
     chassis = new TransformNode("suspension", scene);
   chassis.parent = body;
@@ -173,16 +173,22 @@ export function car(hex: string, index = 8, police = false): Visual {
       );
       wheel.parent = pivot;
       wheel.position.setAll(0);
-      wheel.scaling.set(sx, sy, sz);
+      // Scaling the body length must not turn a circular tyre into an oval.
+      wheel.scaling.set(sx, sy, sy);
       wheel.rotationQuaternion = Quaternion.FromEulerAngles(
         0,
         wheel.name.endsWith("R") ? 0 : Math.PI,
         0,
       );
-      return { pivot, level, front: wheel.name.startsWith("Wheel_F") };
+      return { pivot, level, front: wheel.name.startsWith("Wheel_F"), spin: 0 };
     });
 
-  let paint: PBRMaterial | undefined, stop: PBRMaterial | undefined;
+  const wheelbase =
+    wheels.find((w) => !w.front)!.pivot.position.z -
+    wheels.find((w) => w.front)!.pivot.position.z;
+  const steeringWheel = nodes.find((n) => n.name === "Steering_Wheel");
+  const steeringRest = steeringWheel?.rotationQuaternion?.clone();
+  let stop: PBRMaterial | undefined;
   const paintColor = police
     ? "#eeeeeb"
     : index === 5
@@ -190,55 +196,55 @@ export function car(hex: string, index = 8, police = false): Visual {
       : index === 0
         ? "#f9b817"
         : hex;
+  const paint = carPaint(
+    paintColor,
+    ["classic", "compact", "pickup"].includes(file),
+  );
   for (const mesh of root.getChildMeshes()) {
     const m = mesh.material as PBRMaterial | null;
     if (!m) continue;
     if (m.name.startsWith("Paint")) {
-      paint ??= m.clone("body paint");
-      paint.albedoColor = color(paintColor);
-      paint.roughness = 0.19;
-      paint.clearCoat.isEnabled = true;
-      paint.clearCoat.roughness = 0.12;
-      paint.clearCoat.intensity = 0.86;
-      if (probe) paint.reflectionTexture = probe.cubeTexture;
+      paintUVs(mesh as Mesh);
       mesh.material = paint;
+    } else if (m.name === "Glass" || m.name === "Mirror") {
+      if (probe) m.reflectionTexture = probe.cubeTexture;
+      m.roughness = 0.09;
+      if (m.name === "Glass") {
+        m.alpha = 0.56;
+        m.metallic = 0;
+      }
     } else if (m.name === "Brake" || m.name === "LED_Red") {
       stop ??= m.clone("brake lights");
+      stop.roughness = 0.25;
+      stop.metallic = 0.08;
       mesh.material = stop;
     } else if (m.name === "Plate") {
+      // Clear the curved hatch where the simplified panel covers the digits.
+      if (file === "hatch") mesh.scaling.z = 1.005;
       plates ??= texture(plate());
       m.albedoTexture = plates;
     }
   }
   const occupant = seated(chassis, index);
-  const blink: TransformNode[] = [];
-  if (police) {
-    const rack = new Shape().box("#25272b", 0, 1.53, 0, 1.22, 0.055, 0.24);
-    for (const side of [-1, 1]) {
-      const light = new Shape()
-        .box("#ffffff", side * 0.3, 1.601, 0, 0.56, 0.115, 0.223)
-        .mesh(side < 0 ? red : blue, false, false);
-      light.parent = chassis;
-      blink.push(light);
-      rack.box("#185e46", side * 0.902, 0.741, 0, 0.03, 0.228, 2.1);
-    }
-    rack.mesh(rubber, false).parent = chassis;
-  } else if (index === 0) {
-    new Shape()
-      .box("#232028", 0, 1.49, 0, 0.59, 0.174, 0.21)
-      .box("#ffcc43", 0, 1.511, 0, 0.51, 0.13, 0.223)
-      .mesh(surface("taxi"), false).parent = chassis;
-  }
-  let spin = 0,
-    previous = 0,
+  const reverse = reverseLights(root, file);
+  const blink = police ? patrolTrim(chassis) : [];
+  if (index === 0) taxiTrim(chassis);
+  if (index === 8 && stop) coupeTrim(chassis, stop);
+  let previous = 0,
     travel = 0,
-    jerk = 0,
+    pitchLoad = 0,
     lastLevel = -2;
   return {
     body,
     chassis,
+    handling: { mass, power: police ? 196 : power, grip, wheelbase },
+    resetSuspension() {
+      previous = travel = pitchLoad = 0;
+      chassis.rotation.setAll(0);
+      chassis.position.y = 0;
+    },
     model: police ? "PATROL" : name,
-    animate({ time, dt, v, brake, steer, distance, occupied }) {
+    animate({ time, dt, v, brake, handbrake, steer, distance, occupied }) {
       const level = levels.length ? Math.min(detail(distance), 2) : -1;
       occupant.setEnabled(occupied && level <= 0);
       if (level !== lastLevel) {
@@ -252,15 +258,33 @@ export function car(hex: string, index = 8, police = false): Visual {
       travel += Math.abs(v) * dt;
       const bounce =
         Math.min(1, Math.abs(v) * 0.12) * Math.sin(travel * 1.82) * 0.008;
-      jerk += (accel - jerk) * dt * 8;
-      chassis.position.y = bounce - Math.abs(jerk) * 0.0009;
-      chassis.rotation.x = clamp(jerk * 0.00155, -0.032, 0.025);
-      spin -= (v * dt) / (wheels[0]?.pivot.position.y || 0.34);
-      for (const { pivot, front, level: l } of wheels)
-        if (l === level) {
-          pivot.rotation.set(spin, front ? steer * 0.36 : 0, 0);
-        }
-      stop?.emissiveColor.set(brake || accel < -3 ? 3.4 : 0.32, 0.006, 0.002);
+      pitchLoad += (accel - pitchLoad) * dt * 8;
+      chassis.position.y = bounce - Math.abs(pitchLoad) * 0.0009;
+      chassis.rotation.x = clamp(pitchLoad * 0.00155, -0.032, 0.025);
+      const curvature = Math.tan(steer) / wheelbase;
+      const lateral = clamp(v * v * curvature, -grip, grip);
+      // The outside suspension compresses under lateral load.
+      const roll =
+        -lateral * (file === "suv" || file === "pickup" ? 0.0045 : 0.0028);
+      chassis.rotation.z += (roll - chassis.rotation.z) * dt * 12;
+
+      // Ackermann steering. Each tyre traces a different circle about the
+      // turn centre, including the GT's larger rear wheels. Keep LODs in sync.
+      for (const w of wheels) {
+        const { x, y } = w.pivot.position;
+        const along = 1 + x * curvature;
+        const across = w.front ? wheelbase * curvature : 0;
+        if (w.front || !handbrake)
+          w.spin -= (v * dt * Math.hypot(along, across)) / y;
+        if (w.level === level)
+          w.pivot.rotation.set(w.spin, Math.atan2(across, along), 0);
+      }
+      if (steeringWheel && steeringRest)
+        steeringWheel.rotationQuaternion = steeringRest.multiply(
+          Quaternion.FromEulerAngles(0, 0, -steer * 10),
+        );
+      stop?.emissiveColor.set(brake ? 4.2 : 0.12, brake ? 0.065 : 0.003, 0.002);
+      reverse.setEnabled(occupied && v < -0.1);
       blink.forEach((lamp, i) =>
         lamp.setEnabled(Math.sin(time * 16) > 0 === (i === 0)),
       );

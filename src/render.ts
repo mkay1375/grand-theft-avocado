@@ -20,6 +20,7 @@ import { SSAO2RenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipe
 import "@babylonjs/core/Rendering/prePassRendererSceneComponent";
 import "@babylonjs/core/Rendering/geometryBufferRendererSceneComponent";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { horizon, toSun } from "./panorama";
 
 export const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const mobile = matchMedia("(pointer: coarse)").matches;
@@ -59,7 +60,7 @@ window.addEventListener("resize", resize);
 export const color = (hex: string) => Color3.FromHexString(hex).toLinearSpace();
 scene.fogMode = Scene.FOGMODE_EXP2;
 scene.fogDensity = 0.00355;
-scene.fogColor = Color3.FromHexString("#efdabf");
+scene.fogColor = Color3.FromHexString(horizon);
 scene.clearColor.set(0.24, 0.51, 0.76, 1);
 scene.imageProcessingConfiguration.toneMappingEnabled = true;
 scene.imageProcessingConfiguration.toneMappingType =
@@ -79,7 +80,7 @@ export const daylight = new Promise<void>((resolve, reject) => {
     (msg, e) => reject(e ?? Error(msg)),
   );
 });
-const sunlight = new Vector3(-0.43, 1, 0.74).normalize().scale(118);
+const sunlight = new Vector3(...toSun).normalize().scale(118);
 export const sun = new DirectionalLight(
   "afternoon",
   sunlight.negate().normalize(),
@@ -97,12 +98,14 @@ shadow.filteringQuality = mobile
   ? ShadowGenerator.QUALITY_LOW
   : ShadowGenerator.QUALITY_MEDIUM;
 shadow.bias = 0.00017;
-shadow.normalBias = 0.036;
+// Offset grazing surfaces by the filter radius to keep diagonal shadow bands
+// off curved body panels. The low quality mobile filter uses a smaller kernel.
+const texel = sun.shadowFrustumSize / resolution;
+shadow.normalBias = texel * (mobile ? 0.75 : 1.5);
 shadow.transparencyShadow = true;
 shadow.enableSoftTransparentShadow = true;
 const right = Vector3.Cross(Vector3.Up(), sunlight).normalize();
 const vertical = Vector3.Cross(sunlight, right).normalize();
-const texel = sun.shadowFrustumSize / resolution;
 export function moveSun(x: number, z: number) {
   const center = new Vector3(x, 0, z);
   for (const axis of [right, vertical]) {
@@ -129,7 +132,7 @@ if (
   ao.base = 0.08;
   ao.expensiveBlur = false;
 }
-// The car reflects a local capture of the actual block. Refresh on travel,
+// Glass and mirrors reflect a local capture of the actual block. Refresh on travel,
 // excluding moving actors and small details from the six extra views.
 export const capture: AbstractMesh[] = [];
 export const probe = mobile

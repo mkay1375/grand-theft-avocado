@@ -3,6 +3,7 @@ import { createServer } from "vite";
 import assert from "node:assert/strict";
 
 const server = await createServer({
+  optimizeDeps: { include: ["@babylonjs/core/Culling/ray"] },
   server: { host: "127.0.0.1", port: 4195, hmr: false },
   plugins: [
     {
@@ -13,9 +14,10 @@ const server = await createServer({
           return (
             source +
             `
+      import {Ray} from "@babylonjs/core/Culling/ray";
       import {shadow} from "./render";
       import {detail} from "./districts";
-      window.sim={hero,cars,people,scene,shadow,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
+      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
     `
           );
       },
@@ -39,8 +41,11 @@ try {
   await page.waitForFunction(() => window.sim?.cars.length === 14);
   const report = await page.evaluate(() => {
     const {
+      Ray,
+      Vector3,
       hero,
       cars,
+      cops,
       people,
       scene,
       step,
@@ -64,6 +69,24 @@ try {
       scene.useRightHandedSystem && scene.environmentTexture.isReady(),
       "Missing HDR lighting",
     );
+    const sky = scene.getMeshByName("Alborz");
+    check(sky?.material.albedoTexture?.isReady(), "Missing Alborz panorama");
+    // A tall phone looking up used to see past the top of the backdrop.
+    const { globalPosition, maxZ } = scene.activeCamera;
+    for (const pitch of [-0.04, 0.25, 1.14, 1.55]) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const direction = new Vector3(
+          Math.sin(a),
+          Math.tan(pitch),
+          -Math.cos(a),
+        ).normalize();
+        const hit = new Ray(globalPosition, direction, maxZ).intersectsMesh(
+          sky,
+        );
+        check(hit.hit && hit.distance < maxZ, "Gap in the sky dome");
+      }
+    }
     check(people.length === 25, "Pedestrian pool incomplete");
     check(
       [0, 29, 30, 79, 80, 179, 180].map(detail).join("") === "0011223",
@@ -73,8 +96,62 @@ try {
       things.length === 11259 && things[794].kind === "building",
       "Save IDs changed",
     );
+    // Each ordinary lot should contribute exactly one facade, with trim
+    // and a roof only inside their respective streaming distances.
+    function checkBuildings(x, z) {
+      const expected = { facade: 0, trim: 0, roofs: [0, 0, 0, 0] };
+      for (const o of things) {
+        if (o.kind !== "building" || o.landmark || o.hp <= 0) continue;
+        const distance = Math.hypot(x - o.x, z - o.z);
+        if (distance <= 390) expected.facade++;
+        if (distance < 180) expected.roofs[o.style]++;
+        if (distance < 80) expected.trim++;
+      }
+      const instances = (prefix) =>
+        scene.meshes
+          .filter((m) => m.isEnabled() && m.name.startsWith(prefix))
+          .reduce((n, m) => n + m.thinInstanceCount, 0);
+      check(
+        instances("facade") === expected.facade,
+        "Missing or duplicate building facade",
+      );
+      check(
+        instances("building trim ") === expected.trim,
+        "Incorrect building trim LOD",
+      );
+      expected.roofs.forEach((n, style) =>
+        check(
+          instances("roof " + style) === n,
+          "Incorrect roof count for style " + style,
+        ),
+      );
+    }
     const fleet = new Set(cars.map((c) => c.model));
     check(fleet.size === 8, "Missing body style");
+    const paint = (actor) =>
+      actor.body
+        .getChildMeshes()
+        .filter((m) => m.material?.name === "body paint");
+    const flakes = paint(hero)[0].material.metallicTexture;
+    check(flakes?.isReady(), "Missing metallic flake map");
+    for (const car of [hero, ...cars, ...cops]) {
+      const panels = paint(car);
+      check(
+        panels.length === (car === hero ? 1 : 3) &&
+          panels.every(
+            (m) =>
+              m.isVerticesDataPresent("uv") &&
+              m.material.metallicTexture === flakes &&
+              m.material.clearCoat.isEnabled &&
+              !m.material.reflectionTexture,
+          ),
+        "Incorrect metallic finish on " + car.model,
+      );
+      check(
+        Math.abs(car.c.mass() - car.handling.mass) < 1,
+        "Vehicle mass " + car.model,
+      );
+    }
     const options = {
       time: 1,
       dt: 1 / 60,
@@ -96,11 +173,20 @@ try {
           visible.length === 1 && visible[0].name === "Detail" + lod,
           "Vehicle LOD " + c.model,
         );
+        const axles = nodes.filter((n) => n.name === "axle" && n.isEnabled());
         check(
-          nodes.filter(
-            (n) => n.name === "axle" && n.isEnabled() && n.rotation.x,
-          ).length === 4,
+          axles.length === 4 && axles.every((n) => n.rotation.x),
           "Wheel rotation " + c.model,
+        );
+        const [inside, outside] = axles
+          .filter((n) => n.position.z < 0)
+          .sort((a, b) => a.position.x - b.position.x);
+        check(
+          inside.rotation.y > options.steer &&
+            outside.rotation.y < options.steer &&
+            outside.rotation.y > 0 &&
+            axles.filter((n) => n.position.z > 0).every((n) => !n.rotation.y),
+          "Incorrect inner and outer steering angles " + c.model,
         );
       }
       c.body.setEnabled(c.active);
@@ -116,6 +202,33 @@ try {
     keys.add("KeyS");
     tick();
     check(lamp.emissiveColor.r > dark, "No braking response");
+    const reverse = hero.body
+      .getChildMeshes()
+      .find((m) => m.name === "reverse lights");
+    check(!reverse.isEnabled(), "Reverse lamps came on during forward braking");
+    for (let i = 0; i < 30 && hero.v > 0; i++) tick();
+    check(hero.v === 0, "Changed direction without stopping");
+    for (let i = 0; i < 12; i++) tick();
+    check(
+      hero.v < 0 && reverse.isEnabled() && lamp.emissiveColor.r === dark,
+      "Reverse acceleration should light only the reversing lamps",
+    );
+    const axles = hero.body
+      .getChildTransformNodes()
+      .filter((n) => n.name === "axle");
+    const spin = axles.map((n) => n.rotation.x);
+    keys.clear();
+    keys.add("Space");
+    tick();
+    check(
+      axles.length === 4 &&
+        axles.every((n, i) =>
+          n.position.z > 0
+            ? spin[i] === n.rotation.x
+            : spin[i] !== n.rotation.x,
+        ),
+      "Handbrake must lock only the rear wheels",
+    );
     keys.clear();
     enter();
     tick();
@@ -166,17 +279,20 @@ try {
     check(grove && grove.thinInstanceCount > 0, "Missing instanced trees");
     for (const o of things.filter((o) => o.landmark)) {
       stream(o.x, o.z, 2, true);
+      checkBuildings(o.x, o.z);
       check(
         scene.meshes.some((m) => m.name === "inscription" && m.isEnabled()),
         "Missing landmark",
       );
     }
     stream(hero.x, hero.z, 3, true);
+    checkBuildings(hero.x, hero.z);
     const building = things[794];
     damage(building, 500);
     for (let i = 0; i < 180; i++) tick();
     stream(hero.x, hero.z, 6, true);
     check(building.drop >= building.h, "Building did not fall");
+    checkBuildings(hero.x, hero.z);
 
     const nearby = people.find((p) => child(p, "glasses"));
     check(nearby, "Missing glasses");
