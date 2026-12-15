@@ -29,6 +29,8 @@ try {
   );
   await page.waitForSelector("#load", { state: "detached" });
   await page.waitForSelector("#model:not(:empty)");
+  const balance = () => page.locator("#cash").textContent();
+  assert.equal(await balance(), "۱٬۲۵۰٬۰۰۰ ریال");
   const press = (key) => page.keyboard.press(key);
   const wait = async (s) => page.waitForFunction(s, null, { timeout: 15000 });
   await page.screenshot({ path: "/tmp/avocado.png" });
@@ -49,6 +51,7 @@ try {
   await wait('document.querySelector("#model").innerText.includes("AZAR")');
   await press("h");
   await page.waitForSelector("#menu[open]");
+  assert.equal(await page.locator("#task bdi").textContent(), "۵۰۰٬۰۰۰ ریال");
   await page.screenshot({ path: "/tmp/overview.png" });
   await press("Escape");
   await page.waitForSelector("#menu", { state: "hidden" });
@@ -66,17 +69,30 @@ try {
     await page.mouse.click(326, 381);
   }
   await page.screenshot({ path: "/tmp/damage.png" });
-  const saved = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("avocado.tehran.v1")),
-  );
+  const readSave = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("avocado.tehran.v1")));
+  const saved = await readSave();
   console.log("Damage save", saved);
   assert(saved?.broken.length > 0);
-  await page.reload();
-  await page.waitForSelector("#model:not(:empty)");
+  assert.equal(saved.currency, "IRR");
+  await page.evaluate((broken) => {
+    localStorage.setItem(
+      "avocado.tehran.v1",
+      JSON.stringify({ cash: 1750, stage: 1, broken }),
+    );
+  }, saved.broken);
+  for (let i = 0; i < 2; i++) {
+    await page.reload();
+    await page.waitForSelector("#model:not(:empty)");
+    assert.equal(await balance(), "۱٬۷۵۰٬۰۰۰ ریال");
+    assert.deepEqual(await readSave(), { ...saved, cash: 1_750_000, stage: 1 });
+  }
+  console.log("Legacy rial migration and reload passed");
   await press("h");
   await page.locator("summary").click();
   await page.locator("#reset").click();
   await page.waitForSelector("#model:not(:empty)");
+  assert.equal(await balance(), "۱٬۲۵۰٬۰۰۰ ریال");
   assert.equal(
     await page.evaluate(() => localStorage.getItem("avocado.tehran.v1")),
     null,

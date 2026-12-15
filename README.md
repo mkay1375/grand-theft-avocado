@@ -1,6 +1,6 @@
 # Grand Theft Avocado
 
-A desktop, single-player 3D driving sandbox set around Tajrish in northern Tehran. Start on Shariati Street and follow the yellow route to earn $500 at each checkpoint. The route loops through Tajrish Square, Valiasr Street, Darband Street and Shariati Street. Press H for the district map.
+A desktop, single-player 3D driving sandbox set around Tajrish in northern Tehran. Start on Shariati Street with 1,250,000 rials and follow the yellow route to earn 500,000 rials at each checkpoint. The route loops through Tajrish Square, Valiasr Street, Darband Street and Shariati Street. Press H for the district map.
 
 ## Run locally
 
@@ -27,17 +27,22 @@ Open the local URL printed by Vite. All gameplay runs in the browser. The static
 | M | Toggle sound |
 | H / Escape | Map, controls, save reset and pause |
 
-The lime bar shows player health and the blue bar shows vehicle condition while driving. Collisions and combat can raise the wanted level. Police pressure builds up to five stars. Stay clear of patrols and avoid new incidents to let stars decay. Local storage keeps checkpoint progress, cash and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
+The lime bar shows player health and the blue bar shows vehicle condition while driving. Collisions and combat can raise the wanted level. Police pressure builds up to five stars. Stay clear of patrols and avoid new incidents to let stars decay. Local storage keeps checkpoint progress, the rial balance and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
+
+The HUD shows Persian digits and the rial label (ریال). Existing saves automatically receive 1,000 game rials per old currency unit once, preserving the number of checkpoints earned.
 
 ## Build and test
 
 ```sh
 npm run build
 npm test
+node tools/pedestrians.mjs
 npm run preview
 ```
 
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
+
+The pedestrian test runs a temporary Vite development server and checks sidewalk clearance in Chrome during walking, fleeing, displacement, respawn and recovery across the four checkpoints.
 
 ## GitHub Pages
 
@@ -56,6 +61,7 @@ The playable area measures roughly 2.55 × 2.49 km. Roads use 4,207 segments fro
 - `src/art.ts` generates textures, mountain scenery and the sky.
 - `src/models.ts` constructs original vehicles and characters.
 - `src/routes.ts` builds the road graph and calculates routes.
+- `src/sidewalks.ts` finds walkable stretches beside the roads, excluding junctions and scenery. Pedestrians turn back at the ends of these stretches.
 
 ## Credits and data
 

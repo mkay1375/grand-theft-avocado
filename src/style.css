@@ -86,6 +86,7 @@ aside {
 }
 #stars {
   display: flex;
+  justify-content: flex-end;
   gap: 4px;
 }
 #stars svg {
@@ -98,8 +99,15 @@ aside {
   fill: #ffce41;
   stroke: #ffce41;
 }
+bdi[lang="fa"] {
+  font:
+    700 1.1em/1.35 Vazirmatn,
+    sans-serif;
+  white-space: nowrap;
+}
 #cash {
   margin-top: 4px;
+  font-size: 25px;
   color: var(--lime);
 }
 #radar {

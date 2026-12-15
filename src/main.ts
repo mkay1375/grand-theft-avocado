@@ -329,10 +329,11 @@ function fragments(dt: number) {
     }
   }
 }
+const reward = 500_000;
 let t = 0,
   lastCrime = -99,
   wanted = 0,
-  cash = 1250,
+  cash = 1_250_000,
   msgUntil = 0,
   gun = 0,
   cool = 0,
@@ -371,8 +372,8 @@ function sound(freq: number, duration = 0.18) {
   osc.start();
   osc.stop(now + duration);
 }
-function message(s: string) {
-  el("message").textContent = s;
+function message(...content: (string | HTMLElement)[]) {
+  el("message").replaceChildren(...content);
   msgUntil = t + 2.6;
 }
 function crime(n: number) {
@@ -886,6 +887,7 @@ function save() {
       saveKey,
       JSON.stringify({
         cash,
+        currency: "IRR",
         stage,
         broken: things.flatMap((o, i) => (o.hp <= 0 ? [i] : [])),
       }),
@@ -903,7 +905,9 @@ try {
     Array.isArray(progress.broken)
   ) {
     stage = progress.stage;
-    cash = progress.cash;
+    // Older saves used 1,250 starting units and a 500-unit reward.
+    const legacy = progress.currency === undefined;
+    cash = legacy ? progress.cash * 1000 : progress.cash;
     for (const i of progress.broken) {
       const o = things[i];
       if (!o) continue;
@@ -913,6 +917,7 @@ try {
         mesh.instanceMatrix.needsUpdate = true;
       }
     }
+    if (legacy) save();
   }
 } catch {
   /* Ignore incomplete saves. */
@@ -923,6 +928,22 @@ el("reset").onclick = () => {
   } catch {}
   location.reload();
 };
+const digits = new Intl.NumberFormat("fa-IR");
+function rials(amount: number) {
+  const label = document.createElement("bdi");
+  label.lang = "fa";
+  label.dir = "rtl";
+  label.textContent = digits.format(amount) + " ریال";
+  return label;
+}
+function updateBalance() {
+  el("cash").replaceChildren(rials(cash));
+  el("task").replaceChildren(
+    "Reach " + stops[stage][0] + " for ",
+    rials(reward),
+  );
+}
+updateBalance();
 const goal = () => closest(stops[stage][1], stops[stage][2], true);
 function navigate(f: Actor) {
   const g = goal();
@@ -937,13 +958,13 @@ function navigate(f: Actor) {
     }
   }
   if (dist(g.x, g.z, f.x, f.z) < 19) {
-    cash += 500;
+    cash += reward;
     stage = (stage + 1) % stops.length;
     save();
-    message("+$500   •   Next stop   " + stops[stage][0]);
+    updateBalance();
+    message("Earned ", rials(reward), " • Next stop " + stops[stage][0]);
     sound(900);
   }
-  el("task").textContent = "Reach " + stops[stage][0] + " for $500";
   el("street").innerHTML = "";
   el("street").append(street, " ");
   const district = document.createElement("small");
@@ -1079,7 +1100,6 @@ function hud(f: Actor) {
   radar(f);
   if (t > msgUntil) el("message").textContent = "";
   stars.forEach((s, i) => s.classList.toggle("on", i < wanted));
-  el("cash").textContent = "$" + cash.toLocaleString("en-US");
   const km = Math.round(Math.abs(f.v) * 3.6),
     speed = String(km);
   el("speed").innerHTML = driver
