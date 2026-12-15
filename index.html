@@ -4,9 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
     <title>Grand Theft Avocado • Tehran</title>
-    <script type="module" crossorigin src="./assets/index-B1qvNbEB.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-B4RTzg3m.css">
   </head>
   <body>
     <canvas id="game"></canvas>
@@ -87,5 +86,13 @@
       </div>
     </dialog>
     <div id="load">LOADING TEHRAN…</div>
+    <script type="module">
+      import("./src/main.ts").catch((error) => {
+        const load = document.getElementById("load");
+        if (load)
+          load.textContent = "Could not load Tehran. Check WebGL 2 and reload.";
+        console.error(error);
+      });
+    </script>
   </body>
 </html>
