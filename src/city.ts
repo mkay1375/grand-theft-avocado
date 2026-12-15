@@ -1,7 +1,13 @@
 import { random } from "./art";
+import { heightField } from "./terrain";
 export type Road = [number, number, number, number, number, string, number];
 export const asphaltOverhang = 0.335;
-export const roads: Road[] = await (await fetch("./roads.json")).json();
+export const [roads, terrain] = await Promise.all([
+  fetch("./roads.json").then((r): Promise<Road[]> => r.json()),
+  fetch("./terrain.bin")
+    .then((r) => r.arrayBuffer())
+    .then(heightField),
+]);
 export const clamp = (n: number, a: number, b: number) =>
   Math.max(a, Math.min(b, n));
 export const dist = (x: number, z: number, u: number, v: number) =>
@@ -14,9 +20,12 @@ export function near(x: number, z: number, r: Road) {
   return dist(x, z, a + f * dx, b + f * dz);
 }
 export const bounds = [-1680, 875, -969, 1520];
+// The steepest lots drop almost nine metres from centre to corner.
+export const foundationDepth = 10;
 const rand = random(347);
 export type Thing = {
   x: number;
+  y: number;
   z: number;
   w: number;
   d: number;
@@ -55,7 +64,19 @@ function layout() {
     kind: string,
     hp: number,
   ) {
-    const item: Thing = { x, z, w, d, a, h, hp, kind, style: 0, drop: 0 };
+    const item: Thing = {
+      x,
+      y: terrain.height(x, z),
+      z,
+      w,
+      d,
+      a,
+      h,
+      hp,
+      kind,
+      style: 0,
+      drop: 0,
+    };
     things.push(item);
     return item;
   }

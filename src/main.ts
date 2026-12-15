@@ -17,11 +17,13 @@ import R from "@dimforge/rapier3d-compat";
 import { random } from "./art";
 import {
   asphaltOverhang,
+  foundationDepth,
   dist,
   roads,
   bounds,
   clamp,
   near,
+  terrain,
   things,
   type Thing,
 } from "./city";
@@ -92,7 +94,7 @@ function spawn(
   const auto = !!model.chassis;
   const rb = world.createRigidBody(
     R.RigidBodyDesc.dynamic()
-      .setTranslation(x, 0, z)
+      .setTranslation(x, terrain.height(x, z), z)
       .setRotation(up(a))
       .enabledTranslations(true, false, true)
       .lockRotations()
@@ -155,7 +157,7 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.wait = 0;
   o.panic = 0;
   o.age = 0;
-  o.rb.setTranslation(vec(x, z), true);
+  o.rb.setTranslation(vec(x, z, terrain.height(x, z)), true);
   o.rb.setRotation(up(a), true);
   o.rb.setLinvel(vec(0, 0), true);
   enable(o, true);
@@ -241,9 +243,10 @@ function loadPhysics(x: number, z: number) {
       colliders.has(t)
     )
       continue;
+    const depth = t.kind === "building" ? foundationDepth : 0;
     const c = world.createCollider(
-      R.ColliderDesc.cuboid(t.w / 2, t.h / 2, t.d / 2)
-        .setTranslation(t.x, t.h / 2, t.z)
+      R.ColliderDesc.cuboid(t.w / 2, (t.h + depth) / 2, t.d / 2)
+        .setTranslation(t.x, t.y + (t.h - depth) / 2, t.z)
         .setRotation(up(t.a)),
     );
     colliders.set(t, c);
@@ -258,7 +261,13 @@ const chip = new Shape().box("#ffffff", 0, 0, 0, 1, 1, 1),
   stone = surface("stone", "#827669"),
   spark = surface("spark", "#ffbe4e");
 spark.unlit = true;
-function burst(x: number, z: number, count: number, scale: number, y = 1) {
+function burst(
+  x: number,
+  z: number,
+  count: number,
+  scale: number,
+  y = terrain.height(x, z) + 1,
+) {
   for (let i = 0; i < count; i++) {
     const mesh = chip.mesh(i % 3 ? stone : spark, false);
     mesh.position.set(x, y, z);
@@ -282,12 +291,14 @@ function fragments(dt: number) {
   for (let i = wrecks.length - 1; i >= 0; i--) {
     const w = wrecks[i];
     w.age += dt;
+    const { x, z } = w.model.position;
+    const floor = terrain.height(x, z);
     if (w.vehicle) {
       w.model.rotation.z = Math.min(1.7, w.age * 3);
-      w.model.position.y = Math.min(1, w.age * 2);
+      w.model.position.y = floor + Math.min(1, w.age * 2);
     } else {
       w.model.rotation.x = -Math.min(1.57, w.age * 5);
-      w.model.position.y = Math.min(0.18, w.age);
+      w.model.position.y = floor + Math.min(0.18, w.age);
     }
     if (w.age > 4) w.model.position.y -= (w.age - 4) * 3;
     if (w.age > 5) {
@@ -303,8 +314,9 @@ function fragments(dt: number) {
     p.mesh.position.addInPlace(p.v.scale(dt));
     p.mesh.rotation.x += dt * 4;
     p.mesh.rotation.y += dt * 5;
-    if (p.mesh.position.y < 0.13) {
-      p.mesh.position.y = 0.13;
+    const floor = terrain.height(p.mesh.position.x, p.mesh.position.z) + 0.13;
+    if (p.mesh.position.y < floor) {
+      p.mesh.position.y = floor;
       p.v.scaleInPlace(0.5);
       p.v.y = Math.abs(p.v.y);
     }
@@ -430,7 +442,7 @@ function enter() {
         z = o.z - side * sin(o.a) * 1.78;
       if (
         world.intersectionWithShape(
-          vec(x, z, 0.9),
+          vec(x, z, terrain.height(x, z) + 0.9),
           up(0),
           new R.Capsule(0.56, 0.31),
         )
@@ -652,6 +664,10 @@ canvas.onpointermove = (e) => {
 const down = (key: string, button?: string) =>
   Number(keys.has(key) || (button !== undefined && touch.held(button)));
 const delta = (a: number) => Math.atan2(sin(a), cos(a));
+function hillResistance(o: Actor) {
+  const grade = terrain.grade(o.x, o.z, -sin(o.a), -cos(o.a));
+  return (9.81 * grade) / Math.hypot(1, grade);
+}
 function drive(o: Actor, dt: number) {
   const throttle = down("KeyW", "gas") - down("KeyS", "brake"),
     hand = down("Space", "handbrake"),
@@ -671,9 +687,14 @@ function drive(o: Actor, dt: number) {
   const resistance =
     0.23 + 0.0012 * speed * speed + (throttle ? 0 : 0.032 * speed);
   const decel = braking ? grip : hand ? grip * 0.65 : 0;
-  f = Math.sign(f) * Math.max(0, speed - (resistance + decel) * dt);
-  if (!braking && !hand)
-    f += throttle * thrust * (throttle < 0 ? 0.55 : 1) * dt;
+  // Gravity acts along the road even when coasting. Hold at zero when
+  // parked and keep braking from accidentally engaging reverse.
+  const hill = hillResistance(o);
+  const direction = speed > 0.001 ? Math.sign(f) : throttle;
+  const engine =
+    braking || hand || !throttle ? 0 : thrust * (throttle < 0 ? 0.55 : 1);
+  const acceleration = engine - resistance - decel - direction * hill;
+  f = direction * Math.max(0, speed + acceleration * dt);
   f = clamp(f, -10, 52);
 
   // Smooth the rack and reduce lock with speed to bound cornering force.
@@ -821,7 +842,8 @@ function autopilot(o: Actor, f: Actor, dt: number) {
     );
   const speed = o.police ? 14 + Math.ceil(wanted) * 2 : free ? 8.8 : 0;
   o.brake = speed < o.v - 0.1;
-  o.v += clamp(speed - o.v, -dt * 13, dt * 6);
+  const hill = hillResistance(o);
+  o.v += clamp(speed - o.v, -dt * (13 + hill), dt * (6 - hill));
   o.rb.setLinvel(vec(-sin(o.a) * o.v, -cos(o.a) * o.v), true);
   if (o.police && d < 5.5 && !failed) {
     damage(f, dt * 12);
@@ -896,7 +918,6 @@ function step(dt: number) {
         if (dist(x, z, p.x, p.z) > 0.16) {
           o.x = p.x;
           o.z = p.z;
-          o.rb.setTranslation(vec(o.x, o.z), true);
         }
       }
       if (
@@ -912,7 +933,16 @@ function step(dt: number) {
         look = o.a;
         message("District boundary");
       }
-      o.body.position.set(o.x, 0, o.z);
+      // Rapier resolves planar motion. Project the resulting position, even
+      // after a collision or sidewalk correction, onto the shared surface.
+      const y = terrain.height(o.x, o.z);
+      o.rb.setTranslation(vec(o.x, o.z, y), true);
+      o.body.position.set(o.x, y, o.z);
+      if (o.chassis) {
+        const slope = terrain.incline(o.x, o.z, o.a);
+        o.body.rotation.x = slope.pitch;
+        o.body.rotation.z = slope.roll;
+      }
       const distance = dist(o.x, o.z, f.x, f.z);
       if (o.fade) {
         o.age += dt;
@@ -1181,6 +1211,16 @@ function hud(f: Actor) {
     "--pct",
     (driver ? 8 + (km % 42) * 2 : 100) + "%",
   );
+  const grade = el("grade");
+  grade.hidden = !driver;
+  if (driver) {
+    const percent =
+      Math.round(Math.tan(f.body.rotation.x) * (f.v < -0.1 ? -1000 : 1000)) /
+      10;
+    grade.textContent = (percent > 0 ? "+" : "") + percent.toFixed(1) + "%";
+    grade.classList.toggle("downhill", percent < 0);
+    grade.classList.toggle("level", percent === 0);
+  }
   el("model").textContent = driver
     ? driver.model +
       "   /   " +
@@ -1202,7 +1242,7 @@ function hud(f: Actor) {
   const n = path.at(-1);
   if (n) {
     const p = Vector3.TransformCoordinates(
-        new Vector3(n.x, 2, n.z),
+        new Vector3(n.x, terrain.height(n.x, n.z) + 2, n.z),
         scene.getTransformMatrix(),
       ),
       m = dist(f.x, f.z, n.x, n.z);
@@ -1252,8 +1292,10 @@ function frame(now: number) {
     0,
     cos(look) * d - sin(look) * side,
   );
+  const y = terrain.height(f.x, f.z);
+  offset.y = terrain.height(f.x + offset.x, f.z + offset.z) - y;
   const collision = world.castRay(
-    new R.Ray(vec(f.x, f.z, h), offset),
+    new R.Ray(vec(f.x, f.z, y + h), offset),
     1 + 1.8 / d,
     true,
     undefined,
@@ -1269,20 +1311,24 @@ function frame(now: number) {
         : 0.22;
     offset.scaleInPlace(clamp(collision.timeOfImpact - clearance / d, 0.04, 1));
   }
-  camera.position.set(f.x + offset.x, h, f.z + offset.z);
+  camera.position.set(f.x + offset.x, y + h + offset.y, f.z + offset.z);
+  // Frame the actor along the actual line from the camera to the car.
+  // A sudden change in local grade at a grid line needn't snap the view.
+  const viewPitch =
+    pitch + Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
   camera.setTarget(
     camera.position.add(
       new Vector3(
-        -sin(look) * cos(pitch),
-        -sin(pitch),
-        -cos(look) * cos(pitch),
+        -sin(look) * cos(viewPitch),
+        -sin(viewPitch),
+        -cos(look) * cos(viewPitch),
       ),
     ),
   );
-  moveSun(f.x, f.z);
+  moveSun(f.x, y, f.z);
   stream(f.x, f.z, t, sceneryChanged);
   sceneryChanged = false;
-  draw(f.x, f.z);
+  draw(f.x, y, f.z);
   if (t >= lastHud) {
     hud(f);
     lastHud = t + 1 / 30;
@@ -1290,7 +1336,7 @@ function frame(now: number) {
 }
 step(1 / 60);
 stream(hero.x, hero.z, t, true);
-moveSun(hero.x, hero.z);
+moveSun(hero.x, hero.body.position.y, hero.z);
 await scene.whenReadyAsync();
 prev = performance.now();
 el("load").remove();

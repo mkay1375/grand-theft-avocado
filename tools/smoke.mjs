@@ -35,6 +35,7 @@ try {
   const press = (key) => page.keyboard.press(key);
   const wait = async (s) => page.waitForFunction(s, null, { timeout: 15000 });
   await page.screenshot({ path: "/tmp/avocado.png" });
+  assert.equal(await page.locator("#grade").innerText(), "+1.5%");
   await page.keyboard.down("w");
   await wait('parseInt(document.querySelector("#speed").innerText)>15');
   await page.keyboard.up("w");
@@ -42,6 +43,7 @@ try {
   await press("r");
   await press("f");
   await wait('document.querySelector("#model").innerText.includes("PULSE")');
+  assert(await page.locator("#grade").isHidden());
   await press("2");
   await wait('document.querySelector("#model").innerText.includes("NOVA")');
   await page.mouse.click(640, 400);

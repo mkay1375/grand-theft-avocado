@@ -46,6 +46,8 @@ Local storage keeps checkpoint progress, the rial balance and destroyed scenery 
 
 The HUD, checkpoint rewards and pause menu show Iranian rials with English digits and the IRR currency code. Existing saves automatically receive 1,000 game rials per old currency unit once, preserving the number of checkpoints earned.
 
+The green percentage under the speedometer shows the local grade in the direction of travel. Positive values indicate a climb. At rest it reads the slope ahead, and in reverse it reads the slope behind. A 6% climb gains 6 m per 100 horizontal metres. Gravity affects acceleration, coasting and braking. A stopped car holds its position.
+
 ## Build and test
 
 ```sh
@@ -77,7 +79,9 @@ Commit source changes from the project root and push to `main`. Generated files 
 
 ## World and limits
 
-The playable area measures roughly 2.55 × 2.49 km. Roads use 4,207 segments from OpenStreetMap in approximate local meters. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines a procedural layout and flat terrain with local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. Destruction uses damage thresholds, animated collapse and temporary debris. Roads, the ground and background stay intact.
+The playable area measures roughly 2.55 × 2.49 km. Roads use 4,207 segments from OpenStreetMap in approximate local meters. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines procedural scenery, elevation data and local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. Destruction uses damage thresholds, animated collapse and temporary debris. Roads, the ground and background stay intact.
+
+The terrain rises about 40 m from the starting car on Shariati Street to Tajrish Square. Streets, sidewalks, buildings and actors share one height field. The game uses the original elevations at real scale. It estimates grade from the height difference between points one metre ahead and behind the vehicle. The source measures terrain at roughly 25 × 31 m intervals here. Short ramps, bridges, tunnels and road camber are unresolved, and local terrain can be steeper than the paved road. Rapier resolves horizontal movement and the game sets each actor's elevation after each physics step.
 
 ## Rendering
 
@@ -96,7 +100,7 @@ Car paint uses a shared metallic flake texture under a clear coat. The HDR envir
 
 Each model has its own mass, power, grip and wheelbase. Steering lock decreases with speed. The inside front wheel turns more sharply and each tyre spins according to its own radius and path through a corner. The handbrake locks the rear wheels. Holding the opposite pedal brakes to a stop before changing direction.
 
-Vehicle contact shadows stay level as the chassis leans. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. On devices with a coarse primary pointer, it caps the drawing buffer at 800,000 pixels and uses a 1024 × 1024 shadow map. Portrait mode widens the camera view.
+Vehicle contact shadows follow the ground as the chassis leans. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. On devices with a coarse primary pointer, it caps the drawing buffer at 800,000 pixels and uses a 1024 × 1024 shadow map. Portrait mode widens the camera view.
 
 - `src/main.ts` runs the game loop, physics, input, AI, audio, HUD and saves. The scene fades in on arrival and recovery while controls stay active.
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
@@ -105,6 +109,7 @@ Vehicle contact shadows stay level as the chassis leans. The renderer aligns sun
 - `src/city.ts` generates the stable road and scenery layout. `src/districts.ts`, `src/batches.ts`, `src/buildings.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
 - `src/art.ts` draws Persian storefronts, the license plate atlas and paving.
 - `src/streets.ts` wraps a panoramic texture around the camera. `src/panorama.ts` shares the projection, sun direction and haze color with the offline renderer.
+- `src/terrain.ts` uses bilinear interpolation between the native elevation samples. The renderer streams 200 m tiles and splits pavement, roads and markings along the source grid lines.
 - `src/carPaint.ts` and `src/carTrim.ts` create vehicle finishes, lamps, badges and roof fittings.
 - `src/models.ts` instantiates the glTF assets, samples skeletal clips, and drives the steering, suspension, wheels, lights and passengers.
 - `src/portraits.ts` adds facial shading, hair detail, glasses and relaxed hands. `src/tailoring.ts` adjusts the shared clothing and hair meshes before the game creates individual characters.
@@ -120,6 +125,8 @@ The game-ready files are already in `public/art/`. The optional offline tools us
 The sky dome uses one 4096 × 1024 WebP. The view faces the Alborz range to the north, with a lower, hazier horizon to the south. The panorama stays fixed as you drive. To rebuild it, download the [N35E051 terrain tile](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz) and [Kloofendal 48d Partly Cloudy (Pure Sky) 4K HDR](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloofendal_48d_partly_cloudy_puresky_4k.hdr). With Chrome installed, run `node tools/alborz.mjs path/to/N35E051.hgt.gz path/to/kloofendal_48d_partly_cloudy_puresky_4k.hdr`. The renderer exaggerates relief slightly, shades snow and rock by slope and sunlight, and aligns the photographed sun with the game’s shadows.
 
 ## Credits and data
+
+The playable terrain uses the same [Mapzen Skadi N35E051 tile](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz) as the panorama. Rebuild `public/terrain.bin` with `node tools/terrain.mjs path/to/N35E051.hgt.gz`. The tool copies a 192 × 156 window starting at zero-based column 1450, row 632 and checks every elevation against the source. The crop retains the [Skadi format](https://github.com/tilezen/joerd/blob/master/docs/formats.md#skadi) of signed big-endian 16-bit metres on a one-arc-second grid, with no filtering or resampling. The game uses the road map's origin and scale and subtracts 1,600 m for local Y coordinates. Only the distant panorama uses exaggerated relief.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The derived street database in [public/roads.json](public/roads.json) is provided under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Each segment stores start X/Z, end X/Z, game road width, street label and a one-way flag. Rebuild with `node tools/roads.mjs path/to/map.json` using an OSM JSON extract with bounds 51.415,35.791,51.444,35.814. Reset stored damage when changing the map or procedural generation order.
 

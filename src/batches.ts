@@ -1,7 +1,7 @@
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { capture } from "./render";
-import type { Thing } from "./city";
+import { terrain, type Thing } from "./city";
 
 // Only the visible district occupies GPU instance buffers. Reuse the buffers
 // across changes of district, detail level and saved destruction.
@@ -36,9 +36,18 @@ export class Batch {
     m[at + 8] = s * sz;
     m[at + 10] = c * sz;
     m[at + 12] = o.x;
-    m[at + 13] = y - o.drop;
+    m[at + 13] = o.y + y - o.drop;
     m[at + 14] = o.z;
     m[at + 15] = 1;
+  }
+  // Shear flat details onto the tangent plane while keeping trunks upright.
+  addGround(o: Thing) {
+    this.add(o);
+    const at = (this.count - 1) * 16;
+    const c = Math.cos(o.a),
+      s = Math.sin(o.a);
+    this.matrices[at + 1] = terrain.grade(o.x, o.z, c, -s);
+    this.matrices[at + 9] = terrain.grade(o.x, o.z, s, c);
   }
   upload() {
     const m = this.mesh;

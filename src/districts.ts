@@ -1,6 +1,6 @@
 import { buildings } from "./buildings";
 import { paint, sign } from "./art";
-import { things, dist, type Thing } from "./city";
+import { things, dist, foundationDepth, type Thing } from "./city";
 import { Batch } from "./batches";
 import { Shape } from "./geometry";
 import { streets } from "./streets";
@@ -23,6 +23,13 @@ export async function districts() {
   };
   const neutral = surface("trim", "#ffffff", undefined, 0.64, 0.11);
   const building = buildings(batch, neutral);
+  // Level floors need a foundation on the downhill side of each lot.
+  const foundation = batch(
+    new Shape()
+      .box("#827d74", 0, -foundationDepth / 2, 0, 1, foundationDepth, 1)
+      .mesh(neutral, false),
+    true,
+  );
   const lamp = batch(
     new Shape()
       .box("#4c4a49", 0, 4.5, 0, 0.146, 9, 0.146)
@@ -104,10 +111,12 @@ export async function districts() {
             )
               continue;
             const lod = detail(distance);
-            if (o.landmark) landmark(o);
-            else if (o.kind === "building") building(o, lod);
-            else if (o.kind === "tree") {
-              if (lod < 2) grate.add(o);
+            if (o.kind === "building") {
+              foundation.add(o, o.w, 1, o.d);
+              if (o.landmark) landmark(o);
+              else building(o, lod);
+            } else if (o.kind === "tree") {
+              if (lod < 2) grate.addGround(o);
               vegetation.plant(o, lod);
             } else if (o.kind === "lamp" && lod < 3)
               lamp.add(o, 1, 1, 1, o.a + (o.style < 0 ? Math.PI : 0));
