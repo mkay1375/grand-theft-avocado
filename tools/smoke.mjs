@@ -30,7 +30,7 @@ try {
   await page.waitForSelector("#load", { state: "detached" });
   await page.waitForSelector("#model:not(:empty)");
   const balance = () => page.locator("#cash").textContent();
-  assert.equal(await balance(), "۱٬۲۵۰٬۰۰۰ ریال");
+  assert.equal(await balance(), "1,250,000 IRR");
   const press = (key) => page.keyboard.press(key);
   const wait = async (s) => page.waitForFunction(s, null, { timeout: 15000 });
   await page.screenshot({ path: "/tmp/avocado.png" });
@@ -51,7 +51,10 @@ try {
   await wait('document.querySelector("#model").innerText.includes("AZAR")');
   await press("h");
   await page.waitForSelector("#menu[open]");
-  assert.equal(await page.locator("#task bdi").textContent(), "۵۰۰٬۰۰۰ ریال");
+  assert.equal(
+    await page.locator("#task").textContent(),
+    "Reach Tajrish Square for 500,000 IRR",
+  );
   await page.screenshot({ path: "/tmp/overview.png" });
   await press("Escape");
   await page.waitForSelector("#menu", { state: "hidden" });
@@ -84,7 +87,7 @@ try {
   for (let i = 0; i < 2; i++) {
     await page.reload();
     await page.waitForSelector("#model:not(:empty)");
-    assert.equal(await balance(), "۱٬۷۵۰٬۰۰۰ ریال");
+    assert.equal(await balance(), "1,750,000 IRR");
     assert.deepEqual(await readSave(), { ...saved, cash: 1_750_000, stage: 1 });
   }
   console.log("Legacy rial migration and reload passed");
@@ -92,7 +95,7 @@ try {
   await page.locator("summary").click();
   await page.locator("#reset").click();
   await page.waitForSelector("#model:not(:empty)");
-  assert.equal(await balance(), "۱٬۲۵۰٬۰۰۰ ریال");
+  assert.equal(await balance(), "1,250,000 IRR");
   assert.equal(
     await page.evaluate(() => localStorage.getItem("avocado.tehran.v1")),
     null,

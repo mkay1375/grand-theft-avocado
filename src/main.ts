@@ -372,8 +372,8 @@ function sound(freq: number, duration = 0.18) {
   osc.start();
   osc.stop(now + duration);
 }
-function message(...content: (string | HTMLElement)[]) {
-  el("message").replaceChildren(...content);
+function message(s: string) {
+  el("message").textContent = s;
   msgUntil = t + 2.6;
 }
 function crime(n: number) {
@@ -928,20 +928,12 @@ el("reset").onclick = () => {
   } catch {}
   location.reload();
 };
-const digits = new Intl.NumberFormat("fa-IR");
 function rials(amount: number) {
-  const label = document.createElement("bdi");
-  label.lang = "fa";
-  label.dir = "rtl";
-  label.textContent = digits.format(amount) + " ریال";
-  return label;
+  return amount.toLocaleString("en-US") + " IRR";
 }
 function updateBalance() {
-  el("cash").replaceChildren(rials(cash));
-  el("task").replaceChildren(
-    "Reach " + stops[stage][0] + " for ",
-    rials(reward),
-  );
+  el("cash").textContent = rials(cash);
+  el("task").textContent = "Reach " + stops[stage][0] + " for " + rials(reward);
 }
 updateBalance();
 const goal = () => closest(stops[stage][1], stops[stage][2], true);
@@ -962,7 +954,7 @@ function navigate(f: Actor) {
     stage = (stage + 1) % stops.length;
     save();
     updateBalance();
-    message("Earned ", rials(reward), " • Next stop " + stops[stage][0]);
+    message("Earned " + rials(reward) + " • Next stop " + stops[stage][0]);
     sound(900);
   }
   el("street").innerHTML = "";

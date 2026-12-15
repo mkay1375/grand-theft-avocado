@@ -1,6 +1,6 @@
 # Grand Theft Avocado
 
-A desktop, single-player 3D driving sandbox set around Tajrish in northern Tehran. Start on Shariati Street with 1,250,000 rials and follow the yellow route to earn 500,000 rials at each checkpoint. The route loops through Tajrish Square, Valiasr Street, Darband Street and Shariati Street. Press H for the district map.
+A desktop, single-player 3D driving sandbox set around Tajrish in northern Tehran. Start on Shariati Street with 1,250,000 IRR and follow the yellow route to earn 500,000 IRR at each checkpoint. The route loops through Tajrish Square, Valiasr Street, Darband Street and Shariati Street. Press H for the district map.
 
 ## Run locally
 
@@ -29,7 +29,7 @@ Open the local URL printed by Vite. All gameplay runs in the browser. The static
 
 The lime bar shows player health and the blue bar shows vehicle condition while driving. Collisions and combat can raise the wanted level. Police pressure builds up to five stars. Stay clear of patrols and avoid new incidents to let stars decay. Local storage keeps checkpoint progress, the rial balance and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
 
-The HUD shows Persian digits and the rial label (ریال). Existing saves automatically receive 1,000 game rials per old currency unit once, preserving the number of checkpoints earned.
+The HUD, checkpoint rewards and pause menu show Iranian rials with English digits and the IRR currency code. Existing saves automatically receive 1,000 game rials per old currency unit once, preserving the number of checkpoints earned.
 
 ## Build and test
 

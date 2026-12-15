@@ -99,15 +99,10 @@ aside {
   fill: #ffce41;
   stroke: #ffce41;
 }
-bdi[lang="fa"] {
-  font:
-    700 1.1em/1.35 Vazirmatn,
-    sans-serif;
-  white-space: nowrap;
-}
 #cash {
   margin-top: 4px;
-  font-size: 25px;
+  font-size: 29px;
+  white-space: nowrap;
   color: var(--lime);
 }
 #radar {
