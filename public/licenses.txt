@@ -27,10 +27,12 @@ and the male-young, male-old and female-young Caucasian macrodetail targets.
 Original copyright (C) 2014 Manuel Bastioni and (C) 2020 Data Collection AB,
 Joel Palmius and Jonas Hauquier. These files were released under CC0 in 2020.
 
-Alborz panorama • Mapzen Terrain Tiles, Skadi N35E051
+Tajrish terrain and Alborz panorama • Mapzen Terrain Tiles, Skadi N35E051
 SRTM data courtesy of the U.S. Geological Survey
 https://registry.opendata.aws/terrain-tiles/
-The terrain was projected from Tajrish with enhanced relief, simulated snow,
+The playable district uses an unfiltered crop of the original elevation grid.
+https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz
+The panorama was projected from Tajrish with enhanced relief, simulated snow,
 rock shading and haze. The sky uses the Kloofendal HDR below.
 
 Poly Haven • CC0 • https://creativecommons.org/publicdomain/zero/1.0/

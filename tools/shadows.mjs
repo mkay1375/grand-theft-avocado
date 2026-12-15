@@ -16,7 +16,7 @@ const server = await createServer({
             import {shadow} from "./render";
             requestAnimationFrame(() => {
               paused = true;
-              window.sim = { Vector3, hero, step, keys, scene, moveSun,shadow };
+              window.sim = { Vector3, hero, step, keys, scene, moveSun, shadow, terrain };
             });`
           );
       },
@@ -35,7 +35,8 @@ try {
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => window.sim !== undefined);
   await page.evaluate(() => {
-    const { Vector3, hero, step, keys, scene, moveSun, shadow } = window.sim;
+    const { Vector3, hero, step, keys, scene, moveSun, shadow, terrain } =
+      window.sim;
     const plane = hero.body.getChildMeshes().find((m) => m.name === "contact");
     const corner = new Vector3();
     const texel = new Vector3();
@@ -57,6 +58,11 @@ try {
       )
         throw Error("Car did not lean outward through the turn");
       const vertices = plane.getVerticesData("position");
+      const normal = new Vector3(
+        -terrain.grade(hero.x, hero.z, 1, 0),
+        1,
+        -terrain.grade(hero.x, hero.z, 0, 1),
+      ).normalize();
       for (let i = 0; i < vertices.length; i += 3) {
         Vector3.TransformCoordinatesFromFloatsToRef(
           vertices[i],
@@ -65,16 +71,17 @@ try {
           world,
           corner,
         );
-        if (Math.abs(corner.y - 0.043) > 1e-5)
+        const offset = Vector3.Dot(corner.subtract(hero.body.position), normal);
+        if (Math.abs(offset - 0.043) > 0.0001)
           throw Error("Contact shadow tilted with the chassis");
       }
 
       // A stationary point must move by whole shadow-map pixels only.
-      moveSun(hero.x, hero.z);
+      moveSun(hero.x, hero.body.position.y, hero.z);
       scene.incrementRenderId();
       Vector3.TransformCoordinatesFromFloatsToRef(
         -22,
-        0,
+        terrain.height(-22, 523),
         523,
         shadow.getTransformMatrix(),
         texel,
