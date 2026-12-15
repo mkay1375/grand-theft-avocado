@@ -60,7 +60,7 @@ The build runs the TypeScript checker and creates a static site in `dist/`. The 
 
 The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
-The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, pedestrian animation, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. Use a physical phone for mobile performance measurements.
+The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. Use a physical phone for mobile performance measurements.
 
 ## GitHub Pages
 
@@ -82,7 +82,7 @@ The game loads the initial actor set first and fills the remaining traffic and p
 
 | Range | Typical detail |
 | --- | --- |
-| Under 30 m | Detailed vehicles with occupants and glazing, higher-detail human heads and hands, full crowns, recessed glazing, shelves, awnings and building fixtures |
+| Under 30 m | Detailed vehicles with occupants and glazing, detailed faces, eyewear and hands, full crowns, recessed glazing, shelves, awnings and building fixtures |
 | 30–80 m | Lower polygon vehicles, original pedestrian rigs with less frequent pose updates, reduced foliage and architectural trim |
 | 80–180 m | Simplified traffic, sparse tree clusters and textured facades with roofs. AI recycles by 145 m |
 | 180–390 m | Distant facades and light canopy meshes, then fog and the mountain panorama |
@@ -102,6 +102,7 @@ Vehicle contact shadows stay level as the chassis leans. The renderer aligns sun
 - `src/streets.ts` wraps a panoramic texture around the camera. `src/panorama.ts` shares the projection, sun direction and haze color with the offline renderer.
 - `src/carPaint.ts` and `src/carTrim.ts` create vehicle finishes, lamps, badges and roof fittings.
 - `src/models.ts` instantiates the glTF assets, samples skeletal clips, and drives the steering, suspension, wheels, lights and passengers.
+- `src/portraits.ts` adds facial shading, hair detail, glasses and relaxed hands. `src/tailoring.ts` adjusts the shared clothing and hair meshes before the game creates individual characters.
 - `src/routes.ts` builds the road graph and calculates routes.
 - `src/sidewalks.ts` finds walkable stretches beside the roads, excluding junctions and scenery. Pedestrians turn back at the ends of these stretches.
 

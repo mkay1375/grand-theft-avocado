@@ -19,6 +19,8 @@ import { carPaint, paintUVs } from "./carPaint";
 import { plate, contact } from "./art";
 import { detail } from "./districts";
 import { clamp } from "./city";
+import { preparePortraits, facialDetail, spectacles } from "./portraits";
+import { tailor, jacket } from "./tailoring";
 
 export type Pose = {
   v: number;
@@ -64,7 +66,12 @@ const assets = new Map<string, AssetContainer>();
 const files = [...new Set([...types.map((t) => t[0]), ...outfits])];
 export async function fetchActors(names: string[]) {
   await Promise.all(
-    names.map(async (name) => assets.set(name, await loadModel(name))),
+    names.map(async (name) => {
+      const asset = await loadModel(name);
+      if (name === "portraits") preparePortraits(asset);
+      if (outfits.includes(name)) tailor(asset, name);
+      assets.set(name, asset);
+    }),
   );
 }
 export const firstCast = [
@@ -83,16 +90,15 @@ export const restCast = files.filter((name) => !firstCast.includes(name));
 
 const contactMat = blend(surface("occlusion", "#ffffff", contact()));
 contactMat.unlit = true;
-function base(name: string, car: boolean, player = false) {
+const footMat = surface("foot shadow");
+footMat.albedoTexture = contactMat.albedoTexture;
+blend(footMat);
+footMat.unlit = true;
+footMat.alpha = 0.56;
+function vehicleBody(name: string) {
   const body = new TransformNode(name, scene);
   const shade = new Shape()
-    .flat(
-      0,
-      car ? 0.043 : player ? 0.018 : -0.017,
-      0,
-      car ? 3.61 : 0.9,
-      car ? 6.58 : 0.93,
-    )
+    .flat(0, 0.043, 0, 3.61, 6.58)
     .mesh(contactMat, false, false, "contact");
   shade.parent = body;
   return body;
@@ -147,7 +153,7 @@ function seated(parent: TransformNode, index: number) {
 let plates: ReturnType<typeof texture>;
 export function car(hex: string, index = 8, police = false): Visual {
   const [file, name, sx, sy, sz, mass, power, grip] = types[index];
-  const body = base(name, true),
+  const body = vehicleBody(name),
     chassis = new TransformNode("suspension", scene);
   chassis.parent = body;
   const { root } = instance(file, chassis);
@@ -290,25 +296,36 @@ export function car(hex: string, index = 8, police = false): Visual {
 function scarf(head: TransformNode, tint: string) {
   const wrap = new Shape();
   const rings = [
-    [-0.221, 0.189, 0.146, 0],
-    [-0.09, 0.148, 0.131, 0.18],
-    [0.006, 0.107, 0.135, 0.56],
-    [0.124, 0.101, 0.124, 0.87],
-    [0.18, 0.073, 0.078, 0.41],
+    [-0.191, 0.186, 0.185, 0],
+    [-0.165, 0.184, 0.181, 0.008],
+    [-0.13, 0.167, 0.169, 0.07],
+    [-0.09, 0.132, 0.148, 0.14],
+    [-0.03, 0.103, 0.13, 0.31],
+    [0.006, 0.098, 0.124, 0.41],
+    [0.065, 0.095, 0.124, 0.7],
+    [0.124, 0.096, 0.124, 0.62],
+    [0.158, 0.09, 0.109, 0.47],
+    [0.18, 0.073, 0.088, 0.29],
+    [0.201, 0.05, 0.059, 0.0],
+    [0.213, 0.025, 0.032, 0],
     [0.217, 0.003, 0.004, 0],
   ];
   const pt = (k: number, j: number): Point => {
     const [y, rx, rz, gap] = rings[k],
-      a = gap + ((Math.PI - gap) * j) / 12,
-      d = 1 + 0.037 * Math.sin(a * 8);
+      a = gap + ((Math.PI - gap) * j) / 24,
+      d =
+        1 +
+        (0.008 + 0.041 * Math.max(0, 1 - k / 6)) * Math.sin(10 * a + k * 0.34);
     return [
       rx * Math.sin(a) * d,
-      y - (k === 0 ? 0.074 * Math.cos(a) ** 6 : 0),
+      y -
+        Math.max(0, 1 - k / 5) *
+          (0.085 * Math.cos(a) ** 4 + 0.033 * Math.sin(a)),
       rz * Math.cos(a) * d - 0.014,
     ];
   };
   for (let k = 0; k < rings.length - 1; k++)
-    for (let j = 0; j < 24; j++)
+    for (let j = 0; j < 48; j++)
       wrap.quad(pt(k, j), pt(k, j + 1), pt(k + 1, j + 1), pt(k + 1, j), tint);
   const m = surface("scarf");
   m.backFaceCulling = false;
@@ -316,7 +333,12 @@ function scarf(head: TransformNode, tint: string) {
 }
 // Close-up anatomy shares geometry across the pool. At a distance the
 // source rig's lighter head and hands take over.
-function closeUp(root: TransformNode, file: string, older: boolean) {
+function closeUp(
+  root: TransformNode,
+  file: string,
+  older: boolean,
+  id: number,
+) {
   const female = file.endsWith("-woman");
   const parts = root.getChildMeshes();
   const skin = parts.find((m) => m.material?.name.startsWith("Skin_")) as Mesh;
@@ -334,13 +356,20 @@ function closeUp(root: TransformNode, file: string, older: boolean) {
     return mesh;
   };
   const portrait = attach(female ? "woman" : older ? "older" : "adult", head);
+  portrait.scaling.set(1.075, female ? 1.01 : 1.04, female ? 1.09 : 1.06);
+  portrait.position.z = female ? 0.003 : 0.008;
   const complexion = surface("complexion");
+  complexion.albedoTexture = facialDetail(
+    portrait,
+    !female && !older && (id < 0 || id % 3 === 1),
+  );
   complexion.albedoColor.set(
-    Math.min(1.34, pigment.r / 0.61),
-    Math.min(1.45, pigment.g / 0.32),
-    Math.min(1.56, pigment.b / 0.17),
+    pigment.r / 0.638,
+    pigment.g / 0.309,
+    pigment.b / 0.178,
   );
   portrait.material = complexion;
+  if (older || id % 7 === 5) spectacles(portrait);
   const arms = skin.clone("forearms", skin.parent, true)!;
   // The source wrist seam is perpendicular to the forearm in bind pose.
   const positions = skin.getVerticesData("position")!,
@@ -357,11 +386,14 @@ function closeUp(root: TransformNode, file: string, older: boolean) {
     const outside = [indices[i], indices[i + 1], indices[i + 2]].every((j) => {
       const x = Math.abs(positions[j * 3]),
         y = positions[j * 3 + 1];
-      return x > 0.38 && (x - local.x) * 0.643 - (y - local.y) * 0.766 > 0.001;
+      return x > 0.38 && (x - local.x) * 0.643 - (y - local.y) * 0.766 > -0.001;
     });
     // Remove the original ears as the high-detail head includes them.
-    if (!outside && positions[indices[i] * 3 + 1] < (female ? 1.51 : 1.581))
-      keep.push(indices[i], indices[i + 1], indices[i + 2]);
+    const j = indices[i] * 3;
+    const ear =
+      Math.abs(positions[j]) > 0.053 &&
+      positions[j + 1] > (female ? 1.49 : 1.57);
+    if (!outside && !ear) keep.push(indices[i], indices[i + 1], indices[i + 2]);
   }
   arms.makeGeometryUnique();
   arms.setIndices(keep);
@@ -373,7 +405,8 @@ function closeUp(root: TransformNode, file: string, older: boolean) {
     );
   for (const hand of [left, right]) {
     hand.material = skin.material;
-    hand.scaling.setAll(female ? 0.86 : 0.98);
+    hand.scaling.setAll(female ? 0.91 : 1.02);
+    hand.position.set((hand === left ? 1 : -1) * 0.003, 0.012, 0);
   }
   return (on: boolean) => {
     for (const mesh of [portrait, left, right, arms]) mesh.setEnabled(on);
@@ -385,43 +418,90 @@ function closeUp(root: TransformNode, file: string, older: boolean) {
 export function person(hex: string, id = -1): Visual {
   const file =
     id < 0 ? "casual-man" : outfits[id < 18 ? id % 6 : id % outfits.length];
-  const body = base(file, false, id < 0);
+  const body = new TransformNode(file, scene);
   const { root, model } = instance(file, body);
   const older = id >= 0 && !file.endsWith("-woman") && id % 5 === 1;
   const width = id < 0 ? 1 : 0.94 + ((id * 7) % 9) * 0.034;
   root.scaling.set(width, id < 0 ? 1 : 0.935 + ((id * 5) % 8) * 0.016, width);
+  const suit = ["#3f4959", "#484c53", "#293349", "#514d44"][Math.abs(id) % 4];
+  const complexion = [
+    "#e0ad8e",
+    "#cf9270",
+    "#be8261",
+    "#8f563e",
+    "#ba7957",
+    "#d69c78",
+    "#a96f51",
+  ][id < 0 ? 1 : id % 7];
+  const hairColor = older
+    ? "#938984"
+    : ["#281b16", "#34261e", "#171411", "#39251c", "#562e22"][
+        id < 0 ? 2 : id % 5
+      ];
   const meshes = root.getChildMeshes();
   const head = root.getChildTransformNodes().find((n) => n.name === "Head")!;
+  head.position.y -= file.endsWith("-woman") ? 0.026 : 0.019;
   const covered = file.endsWith("-woman") && id % 4 !== 1;
+  const skin = meshes.find((m) => m.material?.name.startsWith("Skin_"))!
+    .material as PBRMaterial;
+  const tint = color(complexion);
   for (const m of meshes) {
     const mat = m.material as PBRMaterial | null;
     if (!mat) continue;
-    const top = /Tee|Knit|Suit/.test(mat.name);
-    const hair = /Hair/.test(mat.name);
-    if (covered && hair) m.setEnabled(false);
-    if (top || (hair && older)) {
+    const hair = mat.name.startsWith("Hair_");
+    if ((covered && hair) || mat.name.startsWith("Tie_")) {
+      m.setEnabled(false);
+    } else if (file === "business-man" && mat.name === "Shirt_White") {
+      m.material = jacket(
+        suit,
+        ["#5a3553", "#782935", "#324568", "#533032"][id % 4],
+      );
+    } else if (mat === skin || mat.name.startsWith("Face_")) {
+      // The distant face already has the source skin colour baked in.
+      const copy = mat.clone(mat.name);
+      if (mat === skin) copy.albedoColor = tint;
+      else {
+        const original = skin.albedoColor;
+        copy.albedoColor.set(
+          tint.r / original.r,
+          tint.g / original.g,
+          tint.b / original.b,
+        );
+      }
+      m.material = copy;
+    } else if (
+      (hair && mat.name !== "Hair_Tie") ||
+      /^(Tee|Knit|Suit)/.test(mat.name)
+    ) {
       const copy = mat.clone(mat.name);
       copy.albedoColor = color(
-        hair
-          ? "#bcb9b3"
-          : mat.name.startsWith("Suit")
-            ? ["#3f4959", "#484c53", "#293349", "#514d44"][id % 4]
-            : hex,
+        hair ? hairColor : mat.name.startsWith("Suit") ? suit : hex,
       );
+      if (hair) copy.roughness = 0.79;
       m.material = copy;
     }
   }
   if (covered)
     scarf(head, ["#3b3d56", "#7e3842", "#203637", "#bd9363"][id % 4]);
-  const close = closeUp(root, file, older);
+  const close = closeUp(root, file, older, id);
   const groups = model.animationGroups;
   const clips = ["Idle", "Walk", "Run"].map((key) =>
     groups.find((a) => a.name === key)!,
   );
   const trim = meshes.filter((m) =>
-    /Strap|^Tie|Steel|Sole|Reflective/.test(m.material?.name || ""),
+    /Strap|Steel|Sole|Reflective/.test(m.material?.name || ""),
   );
+  // Idle has no knee or ankle tracks, so bring them back to bind pose
+  // explicitly. Otherwise a raised foot stays frozen when the actor stops.
+  const shins = root
+    .getChildTransformNodes()
+    .filter((n) => /^(Foot|LowerLeg)_/.test(n.name));
+  const ground = footContact(root, id < 0 ? 0 : -0.04);
+  const rest = Quaternion.Identity();
+  const hips = Vector3.Zero();
   let phase = 0.37 * (id + 1),
+    previousClip = -1,
+    transition = 0,
     lastTime = -1,
     heading = 0,
     turn = 0;
@@ -430,22 +510,46 @@ export function person(hex: string, id = -1): Visual {
     model: file,
     animate({ v, a, distance, time, dt }) {
       const lod = detail(distance);
-      const angle = Math.atan2(Math.sin(a - heading), Math.cos(a - heading));
+      const angle =
+        lastTime < 0
+          ? 0
+          : Math.atan2(Math.sin(a - heading), Math.cos(a - heading));
       heading = a;
       turn += (clamp(angle / dt, -5, 5) - turn) * dt * 10;
       const moving = Math.abs(v);
       const which =
-        moving > 3.9 ? 2 : moving > 0.15 || Math.abs(turn) > 0.72 ? 1 : 0;
+        moving > 2.55 ? 2 : moving > 0.15 || Math.abs(turn) > 0.72 ? 1 : 0;
+      // One cycle covers two steps. Taller actors cover more ground.
+      const speed = moving / root.scaling.y;
       phase +=
         dt *
         (which === 0
-          ? 0.61
+          ? 0.25
           : which === 1
-            ? clamp(moving / 1.26, 0.88, 1.65)
-            : clamp(moving / 4.4, 0.91, 1.38));
+            ? clamp(speed / 1.48, 0.64, 1.45)
+            : clamp(speed / 3.05, 1.04, 2.1));
       if (time - lastTime < (lod === 0 ? 0 : lod === 1 ? 0.041 : 0.099)) return;
-      const mix = lastTime < 0 ? 1 : Math.min(1, (time - lastTime) * 12);
+      // Blend only during clip changes. Constant smoothing shortens the
+      // stride and makes planted feet slide at higher speeds.
+      if (previousClip !== which) {
+        transition = lastTime < 0 ? 0 : 0.16;
+        previousClip = which;
+      }
+      const elapsed = time - lastTime;
+      const mix = transition > 0 ? Math.min(1, elapsed / transition) : 1;
+      transition = Math.max(0, transition - elapsed);
       lastTime = time;
+      if (which === 0) {
+        for (const node of shins) {
+          if (node.rotationQuaternion)
+            Quaternion.SlerpToRef(
+              node.rotationQuaternion,
+              rest,
+              mix,
+              node.rotationQuaternion,
+            );
+        }
+      }
       close(lod === 0);
       for (const m of trim) m.setEnabled(lod === 0);
       const clip = clips[which];
@@ -456,14 +560,24 @@ export function person(hex: string, id = -1): Visual {
         const value = track.animation.evaluate(frame);
         if (key === "rotationQuaternion") {
           let target = value as Quaternion;
-          if (node.name === "Head") {
+          if (
+            which === 1 &&
+            /^(UpperLeg|LowerLeg|Foot)_/.test(node.name) &&
+            speed < 1.12
+          ) {
+            target = Quaternion.Slerp(
+              rest,
+              target,
+              Math.max(0.32, speed / 1.12),
+            );
+          } else if (node.name === "Head") {
             const glance =
-              0.26 *
+              (which === 2 ? 0.035 : 0.26) *
               Math.sin(1.48 * time + id) *
               Math.max(0, Math.sin(time * 0.64 + id));
             target = target.multiply(
               Quaternion.FromEulerAngles(
-                older ? 0.08 : 0,
+                older ? -0.035 : 0,
                 glance + turn * 0.088,
                 0,
               ),
@@ -473,7 +587,7 @@ export function person(hex: string, id = -1): Visual {
               Quaternion.FromEulerAngles(
                 older ? 0.1 : 0,
                 turn * 0.051,
-                0.028 * Math.sin(time * 2.6 + id),
+                0.016 * Math.sin(time * 1.8 + id) - turn * 0.013,
               ),
             );
           }
@@ -484,9 +598,67 @@ export function person(hex: string, id = -1): Visual {
             mix,
             node.rotationQuaternion,
           );
-        } else if (key === "position")
-          Vector3.LerpToRef(node.position, value, mix, node.position);
+        } else if (key === "position") {
+          // Shift weight onto the supporting leg, or settle to one side at rest.
+          const shift =
+            which === 0
+              ? 0.016 * Math.sin(time * 1.12 + id)
+              : (which === 1 ? 0.022 : 0.011) * -Math.cos(phase * 2 * Math.PI);
+          hips.copyFrom(value);
+          hips.x += shift;
+          Vector3.LerpToRef(node.position, hips, mix, node.position);
+        }
       }
+      ground(which === 2);
     },
+  };
+}
+
+// Sample heel and toe through each leg in local space. Only lift a
+// running pose out of the ground, preserving the airborne part of a stride.
+function footContact(root: TransformNode, floor: number) {
+  const feet = root
+    .getChildTransformNodes()
+    .filter((n) => n.name.startsWith("Foot_"));
+  const point = Vector3.Zero();
+  const soles = feet.map((foot) => {
+    const chain: TransformNode[] = [];
+    let ankle = 0;
+    for (let n = foot; n !== root; n = n.parent as TransformNode) {
+      chain.push(n);
+      ankle += n.position.y;
+    }
+    const shade = new Shape()
+      .flat(0, 0, 0, 0.36, 0.55)
+      .mesh(footMat, false, false, "contact");
+    shade.parent = root.parent;
+    return { ankle, chain, shade, height: 0 };
+  });
+  return (running: boolean) => {
+    let lowest = running ? 0 : Infinity;
+    for (const sole of soles) {
+      const { ankle, chain, shade } = sole;
+      sole.height = Infinity;
+      shade.position.set(0, floor + 0.018, 0);
+      for (const z of [-0.078, 0.195]) {
+        point.set(0, -ankle, z);
+        for (const node of chain) {
+          if (node.rotationQuaternion)
+            point.applyRotationQuaternionInPlace(node.rotationQuaternion);
+          point.addInPlace(node.position);
+        }
+        sole.height = Math.min(sole.height, point.y);
+        // The glTF root faces back along the actor's local Z axis.
+        shade.position.x -= point.x * 0.5 * root.scaling.x;
+        shade.position.z -= point.z * 0.5 * root.scaling.z;
+      }
+      lowest = Math.min(lowest, sole.height);
+    }
+    root.position.y = floor - lowest * root.scaling.y;
+    for (const { height, shade } of soles) {
+      const strength = 1 - (height - lowest) * 5;
+      shade.setEnabled(strength > 0);
+      shade.scaling.setAll(Math.max(0.01, strength));
+    }
   };
 }

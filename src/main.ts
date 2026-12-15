@@ -435,6 +435,7 @@ function enter() {
         continue;
       o.steer = 0;
       place(player, x, z, o.a);
+      player.body.rotation.y = o.a;
       driver = null;
       look = o.a;
       pitch = 0.09;
@@ -915,13 +916,26 @@ function step(dt: number) {
         );
         o.fade(o.ai ? visibility : 1);
       }
-      o.body.rotation.y = o.a;
+      // Face the direction of travel without rotating the camera or
+      // changing input. A blocked player should settle back to idle.
+      let pace = o.v;
+      if (o === player) {
+        const velocity = o.rb.linvel();
+        pace = Math.min(pace, Math.hypot(velocity.x, velocity.z));
+        const heading =
+          pace > 0.15 ? Math.atan2(-velocity.x, -velocity.z) : o.a;
+        o.body.rotation.y += clamp(
+          delta(heading - o.body.rotation.y),
+          -dt * 12,
+          dt * 12,
+        );
+      } else o.body.rotation.y = o.a;
       o.animate({
         time: t,
         dt,
         occupied: o.ai || o === driver,
-        a: o.a,
-        v: o.v,
+        a: o.body.rotation.y,
+        v: pace,
         steer: o.steer,
         brake: o.brake,
         handbrake: o === driver && !!down("Space", "handbrake"),
