@@ -231,7 +231,6 @@ export function car(hex: string, index = 8, police = false): Visual {
   if (index === 0) taxiTrim(chassis);
   if (index === 8 && stop) coupeTrim(chassis, stop);
   let previous = 0,
-    travel = 0,
     pitchLoad = 0,
     lastLevel = -2;
   return {
@@ -239,7 +238,7 @@ export function car(hex: string, index = 8, police = false): Visual {
     chassis,
     handling: { mass, power: police ? 196 : power, grip, wheelbase },
     resetSuspension() {
-      previous = travel = pitchLoad = 0;
+      previous = pitchLoad = 0;
       chassis.rotation.setAll(0);
       chassis.position.y = 0;
     },
@@ -255,11 +254,8 @@ export function car(hex: string, index = 8, police = false): Visual {
       }
       const accel = clamp((v - previous) / dt, -21, 14);
       previous = v;
-      travel += Math.abs(v) * dt;
-      const bounce =
-        Math.min(1, Math.abs(v) * 0.12) * Math.sin(travel * 1.82) * 0.008;
       pitchLoad += (accel - pitchLoad) * dt * 8;
-      chassis.position.y = bounce - Math.abs(pitchLoad) * 0.0009;
+      chassis.position.y = -Math.abs(pitchLoad) * 0.0009;
       chassis.rotation.x = clamp(pitchLoad * 0.00155, -0.032, 0.025);
       const curvature = Math.tan(steer) / wheelbase;
       const lateral = clamp(v * v * curvature, -grip, grip);

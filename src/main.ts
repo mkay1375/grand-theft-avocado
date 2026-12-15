@@ -1,4 +1,3 @@
-import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import {
@@ -80,6 +79,7 @@ type Actor = Visual & {
   fade?: ReturnType<typeof actorFade>;
 };
 const actors: Actor[] = [],
+  wrecks = new Set<Actor>(),
   hits = new Map<number, Actor | Thing>();
 function spawn(
   x: number,
@@ -145,6 +145,8 @@ function enable(o: Actor, on: boolean) {
 }
 enable(player, false);
 function place(o: Actor, x: number, z: number, a: number) {
+  // Recovery can reclaim the original car before its wreck has sunk.
+  if (wrecks.has(o)) clearWreck(o);
   o.x = x;
   o.z = z;
   o.a = a;
@@ -252,7 +254,17 @@ function loadPhysics(x: number, z: number) {
 }
 const falling: { item: Thing; age: number }[] = [];
 let sceneryChanged = true;
-const wrecks: { model: TransformNode; age: number; vehicle: boolean }[] = [];
+function contactShadows(o: Actor, on: boolean) {
+  for (const mesh of o.body.getChildMeshes(true))
+    if (mesh.name === "contact") mesh.setEnabled(on);
+}
+function clearWreck(o: Actor) {
+  wrecks.delete(o);
+  o.body.setEnabled(false);
+  o.body.rotation.x = o.body.rotation.z = 0;
+  o.body.position.y = 0;
+  contactShadows(o, true);
+}
 const debris: { mesh: Mesh; v: Vector3; ttl: number }[] = [];
 const chip = new Shape().box("#ffffff", 0, 0, 0, 1, 1, 1),
   stone = surface("stone", "#827669"),
@@ -279,21 +291,17 @@ function fragments(dt: number) {
     f.item.drop = Math.min(f.item.h + 4, 10 * f.age * f.age);
     if (f.item.drop >= f.item.h + 4) falling.splice(i, 1);
   }
-  for (let i = wrecks.length - 1; i >= 0; i--) {
-    const w = wrecks[i];
+  for (const w of wrecks) {
     w.age += dt;
-    if (w.vehicle) {
-      w.model.rotation.z = Math.min(1.7, w.age * 3);
-      w.model.position.y = Math.min(1, w.age * 2);
+    if (w.chassis) {
+      w.body.rotation.z = Math.min(1.7, w.age * 3);
+      w.body.position.y = Math.min(1, w.age * 2);
     } else {
-      w.model.rotation.x = -Math.min(1.57, w.age * 5);
-      w.model.position.y = Math.min(0.18, w.age);
+      w.body.rotation.x = -Math.min(1.57, w.age * 5);
+      w.body.position.y = Math.min(0.18, w.age);
     }
-    if (w.age > 4) w.model.position.y -= (w.age - 4) * 3;
-    if (w.age > 5) {
-      w.model.dispose();
-      wrecks.splice(i, 1);
-    }
+    if (w.age > 4) w.body.position.y -= (w.age - 4) * 3;
+    if (w.age > 5) clearWreck(w);
   }
 
   for (let i = debris.length - 1; i >= 0; i--) {
@@ -328,12 +336,26 @@ let t = 0,
   paused = false,
   muted = false,
   failed = 0;
+// Opening the audio device can block for hundreds of milliseconds. Do it
+// while loading, but wait for a gesture to start any sound. Some browsers
+// also require a gesture for construction, so allow a retry there.
+function openAudio() {
+  try {
+    return new AudioContext();
+  } catch {
+    return undefined;
+  }
+}
+const output = openAudio();
 let context: AudioContext | undefined,
   motor: OscillatorNode | undefined,
   gain: GainNode | undefined;
 function audio() {
-  if (context || muted) return;
-  context = new AudioContext();
+  if (muted) return;
+  context ??= output ?? openAudio();
+  if (!context) return;
+  if (context.state === "suspended") void context.resume();
+  if (motor) return;
   motor = context.createOscillator();
   gain = context.createGain();
   gain.gain.value = 0;
@@ -404,7 +426,8 @@ function recover() {
     enable(driver, false);
   }
   for (const o of actors.slice(2))
-    if (o.police || dist(o.x, o.z, -22, 523) < 8) enable(o, false);
+    if (o.active && (o.police || dist(o.x, o.z, -22, 523) < 8))
+      enable(o, false);
   place(hero, -22, 523, -0.05);
   hero.ai = false;
   driver = hero;
@@ -482,15 +505,16 @@ function damage(o: Actor | Thing, amount: number) {
     message(o === driver ? "Wrecked" : "Down");
     burst(o.x, o.z, 24, 0.4);
   } else {
-    // Wrecks outlive their source actor and must not inherit its next fade.
+    // The five-second wreck fits inside the nine-second respawn delay.
+    // Keep its model in place instead of cloning the whole rig on impact.
     o.fade?.(1);
-    const model = o.body.clone("wreck", null)!;
-    for (const mesh of model.getChildMeshes())
-      if (mesh.name.endsWith("contact")) mesh.setEnabled(false);
-    wrecks.push({ model, age: 0, vehicle: !!o.chassis });
-    if (o.chassis) burst(o.x, o.z, 18, 0.38);
+    contactShadows(o, false);
+    o.active = false;
+    o.rb.setEnabled(false);
+    o.age = 0;
     o.wait = 9;
-    enable(o, false);
+    wrecks.add(o);
+    if (o.chassis) burst(o.x, o.z, 18, 0.38);
   }
 }
 const blaster = new Shape()
@@ -719,7 +743,7 @@ function populate(f: Actor) {
     return dist(p.x, p.z, f.x, f.z) < 118;
   });
   for (const o of actors.slice(2)) {
-    if (o === driver) continue;
+    if (o === driver || o.wait > 0) continue;
     if (!o.ai && dist(o.x, o.z, f.x, f.z) > 150) o.ai = true;
     if (!o.ai) continue;
     if (o.police && cops.indexOf(o) >= Math.ceil(wanted)) {
@@ -728,7 +752,6 @@ function populate(f: Actor) {
     }
     if (o.active && dist(o.x, o.z, f.x, f.z) < recycleDistance) continue;
     enable(o, false);
-    if (o.wait > 0) continue;
     if (!o.chassis) {
       for (let i = 0; i < 8 && !o.active && nearby.length; i++) {
         const path = nearby[Math.floor(rand() * nearby.length)];
@@ -1291,15 +1314,18 @@ el("load").remove();
 requestAnimationFrame(frame);
 
 // The first block and its actors are playable before the rest of the fleet
-// arrives. Add bodies to the pool only after their meshes are usable.
+// arrives. Spread model instantiation over frames so it can't block input
+// and rendering for the entire batch.
 void fetchActors(restCast)
-  .then(() => {
+  .then(async () => {
     for (let i = cars.length; i < 14; i++) {
+      await new Promise(requestAnimationFrame);
       const o = makeCar(i);
       enable(o, false);
       cars.push(o);
     }
     for (let i = people.length; i < 25; i++) {
+      await new Promise(requestAnimationFrame);
       const o = makePerson(i);
       enable(o, false);
       people.push(o);

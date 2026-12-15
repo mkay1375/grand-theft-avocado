@@ -15,9 +15,9 @@ const server = await createServer({
             source +
             `
       import {Ray} from "@babylonjs/core/Culling/ray";
-      import {shadow} from "./render";
+      import {shadow, probe} from "./render";
       import {detail} from "./districts";
-      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
+      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,draw,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
     `
           );
       },
@@ -38,7 +38,9 @@ try {
     if (m.type() === "error") errors.push(m.text());
   });
   await page.goto(server.resolvedUrls.local[0]);
-  await page.waitForFunction(() => window.sim?.cars.length === 14);
+  await page.waitForFunction(
+    () => window.sim?.cars.length === 14 && window.sim.people.length === 25,
+  );
   const report = await page.evaluate(() => {
     const {
       Ray,
@@ -48,6 +50,8 @@ try {
       cops,
       people,
       scene,
+      probe,
+      draw,
       step,
       player,
       keys,
@@ -69,6 +73,20 @@ try {
       scene.useRightHandedSystem && scene.environmentTexture.isReady(),
       "Missing HDR lighting",
     );
+    // Cross a reflection boundary. The capture should run once without
+    // invalidating every material in the scene, even on a slow test GPU.
+    let captures = 0,
+      changes = 0;
+    const refreshed = probe.cubeTexture.onAfterUnbindObservable;
+    const settings = scene.imageProcessingConfiguration.onUpdateParameters;
+    const capture = refreshed.add(() => captures++);
+    const changed = settings.add(() => changes++);
+    draw(hero.x + 13, hero.z);
+    draw(hero.x + 14, hero.z);
+    refreshed.remove(capture);
+    settings.remove(changed);
+    check(captures === 1, "Unexpected street reflection refresh count");
+    check(changes === 0, "Reflection changed scene image processing");
     const sky = scene.getMeshByName("Alborz");
     check(sky?.material.albedoTexture?.isReady(), "Missing Alborz panorama");
     // A tall phone looking up used to see past the top of the backdrop.
@@ -161,6 +179,18 @@ try {
       steer: 0.27,
       occupied: true,
     };
+    // Let the initial acceleration settle, then cruise across several
+    // wheel revolutions on a flat street.
+    const cruise = { ...options, distance: 0, steer: 0, v: 23 };
+    for (let i = 0; i < 120; i++) {
+      hero.animate(cruise);
+      if (i >= 60)
+        check(
+          Math.abs(hero.chassis.position.y) < 0.00001,
+          "Suspension bounced at constant speed",
+        );
+    }
+    hero.resetSuspension();
     for (const c of cars) {
       c.body.setEnabled(true);
       for (const [lod, distance] of [5, 47, 105].entries()) {
@@ -197,7 +227,10 @@ try {
       .getChildMeshes()
       .find((m) => m.material?.name === "brake lights").material;
     const dark = lamp.emissiveColor.r;
-    check(hero.chassis.position.y !== 0, "No suspension travel");
+    check(
+      hero.chassis.position.y < 0 && hero.chassis.rotation.x > 0,
+      "No suspension load under acceleration",
+    );
     keys.clear();
     keys.add("KeyS");
     tick();
