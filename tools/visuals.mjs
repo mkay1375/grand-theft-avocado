@@ -17,7 +17,7 @@ const server = await createServer({
       import {Ray} from "@babylonjs/core/Culling/ray";
       import {shadow, probe} from "./render";
       import {detail} from "./districts";
-      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,draw,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
+      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,draw,step,player,keys,enter,detail,things,stream,damage,terrain,place,recover,enable,stop(){paused=true;}};
     `
           );
       },
@@ -59,6 +59,10 @@ try {
       detail,
       things,
       stream,
+      terrain,
+      place,
+      recover,
+      enable,
       damage,
       stop,
     } = window.sim;
@@ -81,8 +85,8 @@ try {
     const settings = scene.imageProcessingConfiguration.onUpdateParameters;
     const capture = refreshed.add(() => captures++);
     const changed = settings.add(() => changes++);
-    draw(hero.x + 13, hero.z);
-    draw(hero.x + 14, hero.z);
+    draw(hero.x + 13, terrain.height(hero.x + 13, hero.z), hero.z);
+    draw(hero.x + 14, terrain.height(hero.x + 14, hero.z), hero.z);
     refreshed.remove(capture);
     settings.remove(changed);
     check(captures === 1, "Unexpected street reflection refresh count");
@@ -290,9 +294,13 @@ try {
       .filter((m) => m.name === "contact");
     check(
       contacts.length === 2 &&
-        contacts.every(
-          (m) => m.isEnabled() && Math.abs(m.position.y - 0.018) < 1e-5,
-        ) &&
+        contacts.every((m) => {
+          m.computeWorldMatrix(true);
+          const { x, y, z } = m.getAbsolutePosition();
+          return (
+            m.isEnabled() && Math.abs(y - terrain.height(x, z) - 0.018) < 0.001
+          );
+        }) &&
         contacts[0].position.x * contacts[1].position.x < 0,
       "Feet did not settle on separate contact shadows",
     );
@@ -353,7 +361,69 @@ try {
       );
     }
     nearby.body.setEnabled(enabled);
+    const start = terrain.height(-22, 523);
+    const rise = terrain.height(-450, -201) - start;
+    check(
+      Math.abs(start + 1600 - 1571.4978) < 0.001 &&
+        Math.abs(rise - 40.0211) < 0.001,
+      "Incorrect elevation change to Tajrish Square",
+    );
+    // The Skadi row at Z=0 lies exactly on a boundary between pavement tiles.
+    for (const m of scene.meshes) {
+      if (!["pavement", "asphalt_02", "road markings"].includes(m.name))
+        continue;
+      check(
+        m.getVerticesData("position").every(Number.isFinite),
+        "Invalid terrain vertex in " + m.name,
+      );
+    }
+    const down = new Ray(
+      new Vector3(-22, start + 1, 523),
+      new Vector3(0, -1, 0),
+      2,
+    );
+    for (const [surface, depth] of [
+      ["asphalt_02", 1],
+      ["pavement", 1.04],
+    ]) {
+      const meshes = scene.meshes.filter((m) => m.name === surface);
+      const hit = down.intersectsMeshes(meshes)[0];
+      check(
+        hit && Math.abs(hit.distance - depth) < 0.005,
+        "Misaligned " + surface,
+      );
+    }
+    function launch(heading) {
+      recover();
+      // Clear passing traffic so both runs have the same empty lane.
+      for (const actor of [...cars, ...cops, ...people]) enable(actor, false);
+      place(hero, -22, 523, heading);
+      for (let i = 0; i < 12; i++) tick();
+      check(hero.v === 0, "Parked car moved on a slope");
+      keys.add("KeyW");
+      for (let i = 0; i < 60; i++) tick();
+      keys.clear();
+      const floor = terrain.height(hero.x, hero.z);
+      check(
+        Math.abs(hero.body.position.y - floor) < 0.001 &&
+          Math.abs(hero.rb.translation().y - floor) < 0.001,
+        "Car or collider left the road",
+      );
+      return { speed: hero.v, rise: floor - start };
+    }
+    const uphill = launch(-0.05),
+      downhill = launch(Math.PI - 0.05);
+    check(
+      uphill.rise > 0.05 && downhill.rise < -0.05,
+      "Incorrect grade " + JSON.stringify({ uphill, downhill }),
+    );
+    check(
+      downhill.speed > uphill.speed + 0.25,
+      "Grade did not affect acceleration",
+    );
     return {
+      uphill,
+      downhill,
       fleet: [...fleet],
       people: people.length,
       landmarks: things.filter((o) => o.landmark).length,

@@ -107,8 +107,8 @@ shadow.transparencyShadow = true;
 shadow.enableSoftTransparentShadow = true;
 const right = Vector3.Cross(Vector3.Up(), sunlight).normalize();
 const vertical = Vector3.Cross(sunlight, right).normalize();
-export function moveSun(x: number, z: number) {
-  const center = new Vector3(x, 0, z);
+export function moveSun(x: number, y: number, z: number) {
+  const center = new Vector3(x, y, z);
   for (const axis of [right, vertical]) {
     const offset = Vector3.Dot(center, axis);
     center.addInPlace(axis.scale(Math.round(offset / texel) * texel - offset));
@@ -152,11 +152,11 @@ if (probe) {
 }
 let lastX = Infinity,
   lastZ = Infinity;
-export function draw(x: number, z: number) {
+export function draw(x: number, y: number, z: number) {
   if (probe && Math.hypot(lastX - x, lastZ - z) > 12) {
     lastX = x;
     lastZ = z;
-    probe.position.set(x, 1.3, z);
+    probe.position.set(x, y + 1.3, z);
     probe.cubeTexture.resetRefreshCounter();
   }
   engine.beginFrame();

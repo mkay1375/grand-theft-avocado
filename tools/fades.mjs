@@ -13,7 +13,7 @@ const server = await createServer({
         if (id.endsWith("/src/main.ts"))
           return (
             source.replace("requestAnimationFrame(frame);", "") +
-            `\nimport {shadow} from "./render"; window.sim = {shadow,
+            `\nimport {shadow} from "./render"; window.sim = {shadow, terrain,
               hero, people, cars, cops, place, crime, recover, damage, enter,
               advance(ticks) {
                 for (let i = 0; i < ticks; i++) step(1 / 60);
@@ -61,7 +61,7 @@ try {
     const meshes = surfaces(car),
       originals = meshes.map((m) => m.material);
     const coverage = (m) => m.visibility;
-    const { shadow } = window.sim;
+    const { shadow, terrain } = window.sim;
     if (
       !shadow.enableSoftTransparentShadow ||
       !shadow.transparencyShadow ||
@@ -99,6 +99,8 @@ try {
     if (
       contact.isEnabled() ||
       !car.body.rotation.z ||
+      Math.abs(car.body.position.y - terrain.height(car.x, car.z) - 1) >
+        0.001 ||
       !pedestrian.body.rotation.x
     )
       throw Error("Wreck pose or shadow incorrect");
@@ -124,7 +126,13 @@ try {
     if (!hero.body.rotation.z) throw Error("Expected an overturned car");
     recover();
     const recovery = [advance(0), advance(18), advance(24)];
-    if (hero.body.rotation.z || hero.body.position.y || !hero.active)
+    if (
+      Math.abs(
+        hero.body.rotation.z - terrain.incline(hero.x, hero.z, hero.a).roll,
+      ) > 0.001 ||
+      Math.abs(hero.body.position.y - terrain.height(hero.x, hero.z)) > 0.001 ||
+      !hero.active
+    )
       throw Error("Recovered car retained wreck pose");
     damage(hero, 100);
     const respawn = [advance(83), advance(14), advance(42)];

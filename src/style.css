@@ -184,9 +184,34 @@ aside {
     linear-gradient(90deg, var(--lime) var(--pct), #ffffff59 var(--pct));
   min-width: 190px;
 }
-#model {
+#readings {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  justify-content: flex-end;
   font-size: 17px;
   letter-spacing: 1.3px;
+}
+#grade {
+  margin-right: auto;
+  color: var(--lime);
+  text-shadow: 0 1px 3px #10141a;
+  letter-spacing: 0.5px;
+}
+#grade::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 0.6em;
+  margin-right: 0.25em;
+  background: currentColor;
+  clip-path: polygon(0 90%, 100% 0, 100% 100%, 0 100%);
+}
+#grade.downhill::before {
+  transform: scaleX(-1);
+}
+#grade.level::before {
+  clip-path: inset(45% 0 35%);
 }
 #controls,
 #message {
@@ -558,8 +583,9 @@ dialog[open] {
   height: 5px;
   margin: 4px 0;
 }
-.touch #model {
+.touch #readings {
   font-size: 13px;
+  letter-spacing: 0.5px;
 }
 .touch #message {
   top: auto;

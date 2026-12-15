@@ -18,7 +18,7 @@ import { coupeTrim, reverseLights, patrolTrim, taxiTrim } from "./carTrim";
 import { carPaint, paintUVs } from "./carPaint";
 import { plate, contact } from "./art";
 import { detail } from "./districts";
-import { clamp } from "./city";
+import { clamp, terrain } from "./city";
 import { preparePortraits, facialDetail, spectacles } from "./portraits";
 import { tailor, jacket } from "./tailoring";
 
@@ -492,7 +492,7 @@ export function person(hex: string, id = -1): Visual {
   const shins = root
     .getChildTransformNodes()
     .filter((n) => /^(Foot|LowerLeg)_/.test(n.name));
-  const ground = footContact(root, id < 0 ? 0 : -0.04);
+  const ground = footContact(body, root, id < 0 ? 0 : -0.04);
   const rest = Quaternion.Identity();
   const hips = Vector3.Zero();
   let phase = 0.37 * (id + 1),
@@ -612,7 +612,7 @@ export function person(hex: string, id = -1): Visual {
 
 // Sample heel and toe through each leg in local space. Only lift a
 // running pose out of the ground, preserving the airborne part of a stride.
-function footContact(root: TransformNode, floor: number) {
+function footContact(body: TransformNode, root: TransformNode, floor: number) {
   const feet = root
     .getChildTransformNodes()
     .filter((n) => n.name.startsWith("Foot_"));
@@ -631,6 +631,8 @@ function footContact(root: TransformNode, floor: number) {
     return { ankle, chain, shade, height: 0 };
   });
   return (running: boolean) => {
+    const { x, z } = body.position;
+    const slope = terrain.incline(x, z, body.rotation.y);
     let lowest = running ? 0 : Infinity;
     for (const sole of soles) {
       const { ankle, chain, shade } = sole;
@@ -643,14 +645,19 @@ function footContact(root: TransformNode, floor: number) {
             point.applyRotationQuaternionInPlace(node.rotationQuaternion);
           point.addInPlace(node.position);
         }
-        sole.height = Math.min(sole.height, point.y);
         // The glTF root faces back along the actor's local Z axis.
-        shade.position.x -= point.x * 0.5 * root.scaling.x;
-        shade.position.z -= point.z * 0.5 * root.scaling.z;
+        const side = -point.x * root.scaling.x;
+        const forward = point.z * root.scaling.z;
+        const rise = slope.right * side + slope.forward * forward;
+        sole.height = Math.min(sole.height, point.y * root.scaling.y - rise);
+        shade.position.x += side * 0.5;
+        shade.position.z -= forward * 0.5;
+        shade.position.y += rise * 0.5;
       }
+      shade.rotation.set(slope.pitch, 0, slope.roll);
       lowest = Math.min(lowest, sole.height);
     }
-    root.position.y = floor - lowest * root.scaling.y;
+    root.position.y = floor - lowest;
     for (const { height, shade } of soles) {
       const strength = 1 - (height - lowest) * 5;
       shade.setEnabled(strength > 0);
