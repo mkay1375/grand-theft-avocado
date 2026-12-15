@@ -60,7 +60,7 @@ The build runs the TypeScript checker and creates a static site in `dist/`. The 
 
 The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
-The visuals test checks sky coverage from the horizon to overhead, eight traffic variants, wheel and brake response, the seated driver, pedestrian animation, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. Use a physical phone for mobile performance measurements.
+The visuals test checks sky coverage from the horizon to overhead, eight traffic variants, wheel and brake response, the seated driver, pedestrian animation, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. Use a physical phone for mobile performance measurements.
 
 ## GitHub Pages
 
@@ -93,7 +93,7 @@ Vehicle contact shadows stay level as the chassis leans. The renderer aligns sun
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
 - `src/fades.ts` fades pedestrians, traffic, patrols and their shadows in at spawn and out as they move into the distance.
 - `src/render.ts` sets up Babylon.js, the camera, shadows, HDR environment and reflections.
-- `src/city.ts` generates the stable road and scenery layout. `src/districts.ts`, `src/batches.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
+- `src/city.ts` generates the stable road and scenery layout. `src/districts.ts`, `src/batches.ts`, `src/buildings.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
 - `src/art.ts` draws Persian storefronts, the license plate atlas and paving.
 - `src/streets.ts` wraps a panoramic texture around the camera. `src/panorama.ts` shares the projection, sun direction and haze color with the offline renderer.
 - `src/models.ts` instantiates the glTF assets, samples skeletal clips, and drives the steering, suspension, wheels, lights and passengers.
@@ -102,7 +102,7 @@ Vehicle contact shadows stay level as the chassis leans. The renderer aligns sun
 
 ## Asset workflow and scope
 
-The eight regular traffic variants are the Sepehr taxi, Shabnam hatchback, Arya older sedan, Darvan S sports sedan, Saba compact, Nilou pickup, Alborz SUV and Sepehr saloon. The Azar GT and patrol vehicles remain available. These are fictional interpretations with simplified physics. The Tajrish Bazaar and Imamzadeh Saleh facades are individually modeled approximations on existing lots. Shop displays combine real geometry and illustrated interiors behind glass. Buildings are exterior sets. The Valiasr plane trees use reshaped oak crowns and scanned sycamore bark.
+The eight regular traffic variants are the Sepehr taxi, Shabnam hatchback, Arya older sedan, Darvan S sports sedan, Saba compact, Nilou pickup, Alborz SUV and Sepehr saloon. The Azar GT and patrol vehicles remain available. These are fictional interpretations with simplified physics. The Tajrish Bazaar and Imamzadeh Saleh facades are individually modeled approximations on existing lots. Brick apartments, limestone facades, timber-screened terraces and glass offices share window layouts between their textures and 3D trim. Street-facing shops combine real geometry and illustrated interiors behind glass. Side entrances, rooftop stairwells, coolers and parapets vary by building style. Buildings are exterior sets. The Valiasr plane trees use reshaped oak crowns and scanned sycamore bark.
 
 The game-ready files are already in `public/art/`. The optional offline tools use Three.js as a development dependency. To regenerate traffic, run `node tools/fleet.mjs <directory>` with the original vinish.dev `executive-sedan.glb`, `sport-sedan.glb`, `hot-hatchback.glb` and `luxury-suv.glb` in that directory. To regenerate close-up anatomy, run `node tools/portraits.mjs <directory>` with MakeHuman's `base.obj` and the three `caucasian-{male-young,male-old,female-young}.target` files in that directory.
 
