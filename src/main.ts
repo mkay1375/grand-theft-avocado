@@ -4,6 +4,7 @@ import R from "@dimforge/rapier3d-compat";
 import { random, sky } from "./art";
 import {
   city,
+  asphaltOverhang,
   dist,
   roads,
   bounds,
@@ -13,6 +14,7 @@ import {
   type Thing,
 } from "./city";
 import { car, person } from "./models";
+import { along, point, sidewalks, type Sidewalk } from "./sidewalks";
 import { closest, network, route, type Node } from "./routes";
 const el = (s: string) => document.getElementById(s)!;
 const canvas = el("game") as HTMLCanvasElement;
@@ -88,6 +90,7 @@ type Actor = {
   ai: boolean;
   goal: Node;
   prev: Node;
+  walk?: { path: Sidewalk; dir: number };
   panic: number;
   wait: number;
 };
@@ -187,7 +190,7 @@ function assign(o: Actor, x: number, z: number, a: number) {
   place(o, x, z, a);
   o.hp = 100;
   o.ai = true;
-  let n = closest(x - 19 * sin(a), z - 19 * cos(a), !!o.tires);
+  let n = closest(x - 19 * sin(a), z - 19 * cos(a), true);
   const dx = n.x - x,
     dz = n.z - z;
   if (-dx * sin(a) - dz * cos(a) < 2 && n.next.length) {
@@ -197,7 +200,7 @@ function assign(o: Actor, x: number, z: number, a: number) {
         ? p
         : best,
     );
-  } else o.prev = closest(x + 14 * sin(a), z + 14 * cos(a), !!o.tires);
+  } else o.prev = closest(x + 14 * sin(a), z + 14 * cos(a), true);
   o.goal = n;
 }
 assign(cars[0], -17.3, 501, -0.05);
@@ -205,13 +208,30 @@ cars[0].goal = closest(-20, 471);
 assign(cars[1], -30, 493, 3.09);
 assign(cars[2], -24, 465, -0.05);
 assign(cars[3], -34, 462, 3.09);
-for (let i = 0; i < 8; i++)
-  assign(
-    people[i],
-    i % 2 ? -40 + 1.1 * rand() : -14 + rand() * 1.8,
-    515 - i * 5 - rand() * 3,
-    i % 3 ? 0 : Math.PI,
-  );
+const paths = sidewalks(roads, asphaltOverhang, things);
+function placePedestrian(o: Actor, path: Sidewalk, distance: number) {
+  const { x, z } = point(path, distance);
+  if (actors.some((b) => b.active && dist(b.x, b.z, x, z) < 3)) return;
+  const dir = rand() < 0.5 ? -1 : 1;
+  place(o, x, z, Math.atan2(-dir * path.dx, -dir * path.dz));
+  o.walk = { path, dir };
+  o.hp = 100;
+}
+// Seed both sidewalks ahead of the starting car.
+for (let i = 0; i < 8; i++) {
+  const target = { x: i % 2 ? -40 : -14, z: 515 - i * 5 - rand() * 3 };
+  let best = 5;
+  let nearest: Sidewalk | undefined;
+  for (const path of paths) {
+    const p = point(path, along(path, target));
+    const d = dist(p.x, p.z, target.x, target.z);
+    if (d < best) {
+      nearest = path;
+      best = d;
+    }
+  }
+  if (nearest) placePedestrian(people[i], nearest, along(nearest, target));
+}
 const colliders = new Map<Thing, R.Collider>();
 function loadPhysics(x: number, z: number) {
   for (const [t, c] of colliders)
@@ -649,6 +669,10 @@ function populate(f: Actor) {
     const d = dist(f.x, f.z, n.x, n.z);
     return d > 42 && d < 118;
   });
+  const nearby = paths.filter((path) => {
+    const p = point(path, along(path, f));
+    return dist(p.x, p.z, f.x, f.z) < 118;
+  });
   for (const o of actors.slice(2)) {
     if (o === driver) continue;
     if (!o.ai && dist(o.x, o.z, f.x, f.z) > 150) o.ai = true;
@@ -660,34 +684,58 @@ function populate(f: Actor) {
     if (o.active && dist(o.x, o.z, f.x, f.z) < 145) continue;
     enable(o, false);
     if (o.wait > 0) continue;
-    const valid = pool.filter((n) => !o.tires || n.main);
+    if (!o.tires) {
+      for (let i = 0; i < 8 && !o.active && nearby.length; i++) {
+        const path = nearby[Math.floor(rand() * nearby.length)];
+        const distance = rand() * path.length;
+        const { x, z } = point(path, distance);
+        const d = dist(x, z, f.x, f.z);
+        if (d > 42 && d < 118) placePedestrian(o, path, distance);
+      }
+      continue;
+    }
+    const valid = pool.filter((n) => n.main);
     const n = (valid.length ? valid : pool)[
       Math.floor(rand() * (valid.length || pool.length))
     ];
     if (!n) continue;
-    const exits = o.tires && n.traffic.length ? n.traffic : n.next;
+    const exits = n.traffic.length ? n.traffic : n.next;
     const m = o.police
         ? (route(n, closest(f.x, f.z))[1] ?? exits[0])
         : (exits.find((p) => p.main) ?? exits[0]),
-      a = Math.atan2(n.x - m.x, n.z - m.z),
-      offset = o.tires ? 0 : n.main ? 7 : 4.7;
-    const x = n.x + cos(a) * offset,
-      z = n.z - sin(a) * offset;
-    if (
-      actors.some((b) => b.active && dist(b.x, b.z, x, z) < (o.tires ? 6 : 1.6))
-    )
-      continue;
-    assign(o, x, z, a);
+      a = Math.atan2(n.x - m.x, n.z - m.z);
+    if (actors.some((b) => b.active && dist(b.x, b.z, n.x, n.z) < 6)) continue;
+    assign(o, n.x, n.z, a);
     o.prev = n;
     o.goal = m;
   }
 }
+function pedestrian(o: Actor, f: Actor, dt: number) {
+  const walk = o.walk!,
+    path = walk.path;
+  const distance = along(path, o);
+  const fleeing = o.panic > 0 && dist(o.x, o.z, f.x, f.z) < 20;
+  if (fleeing) {
+    const away = (o.x - f.x) * path.dx + (o.z - f.z) * path.dz;
+    if (Math.abs(away) > 0.01) walk.dir = Math.sign(away);
+  } else if (distance < 0.15) walk.dir = 1;
+  else if (distance > path.length - 0.15) walk.dir = -1;
+  o.panic -= dt;
+  const angle = Math.atan2(-walk.dir * path.dx, -walk.dir * path.dz);
+  o.a += clamp(delta(angle - o.a), -dt * 7, dt * 7);
+  const remaining = walk.dir > 0 ? path.length - distance : distance;
+  const speed = Math.abs(delta(angle - o.a)) > 1 ? 0 : fleeing ? 4 : 1.25;
+  o.v = Math.min(speed, remaining / dt);
+  const next = point(path, distance + walk.dir * o.v * dt);
+  o.rb.setLinvel(vec((next.x - o.x) / dt, (next.z - o.z) / dt), true);
+}
 function autopilot(o: Actor, f: Actor, dt: number) {
+  if (o.walk) return pedestrian(o, f, dt);
   const d = dist(o.x, o.z, f.x, f.z);
   let g = o.goal;
   const chase = o.police && d < 50;
-  if (dist(o.x, o.z, g.x, g.z) < (o.tires ? 5 : 8.5)) {
-    const exits = o.tires && g.traffic.length ? g.traffic : g.next;
+  if (dist(o.x, o.z, g.x, g.z) < 5) {
+    const exits = g.traffic.length ? g.traffic : g.next;
     const next = exits.filter((n) => n !== o.prev);
     o.prev = g;
     if (o.police && !chase)
@@ -697,27 +745,16 @@ function autopilot(o: Actor, f: Actor, dt: number) {
       o.goal = options.reduce((best, n) => {
         const cost = (p: Node) =>
           Math.abs(delta(Math.atan2(g.x - p.x, g.z - p.z) - o.a)) +
-          (o.tires && !p.main ? 2 : 0);
+          (!p.main ? 2 : 0);
         return cost(n) < cost(best) ? n : best;
       });
     }
     g = o.goal;
   }
-  const a = Math.atan2(o.prev.x - g.x, o.prev.z - g.z),
-    offset = o.tires ? 0 : g.main ? 7 : 4.6;
-  const x = chase ? f.x : g.x + cos(a) * offset,
-    z = chase ? f.z : g.z - sin(a) * offset;
-  const fleeing = o.panic > 0 && d < 20;
-  const goalAngle = fleeing
-    ? Math.atan2(f.x - o.x, f.z - o.z)
-    : Math.atan2(o.x - x, o.z - z);
-  o.a += clamp(
-    delta(goalAngle - o.a),
-    -dt * (o.tires ? 2.45 : 5),
-    dt * (o.tires ? 2.45 : 5),
-  );
+  const target = chase ? f : g;
+  const goalAngle = Math.atan2(o.x - target.x, o.z - target.z);
+  o.a += clamp(delta(goalAngle - o.a), -dt * 2.45, dt * 2.45);
   const free =
-    !o.tires ||
     o.police ||
     !actors.some(
       (b) =>
@@ -725,18 +762,9 @@ function autopilot(o: Actor, f: Actor, dt: number) {
         b.active &&
         dist(o.x - 4.8 * sin(o.a), o.z - 4.8 * cos(o.a), b.x, b.z) < 3,
     );
-  const speed = o.police
-    ? 14 + Math.ceil(wanted) * 2
-    : o.tires
-      ? free
-        ? 8.8
-        : 0
-      : fleeing
-        ? 4
-        : 1.25;
+  const speed = o.police ? 14 + Math.ceil(wanted) * 2 : free ? 8.8 : 0;
   o.v += clamp(speed - o.v, -dt * 13, dt * 6);
   o.rb.setLinvel(vec(-sin(o.a) * o.v, -cos(o.a) * o.v), true);
-  o.panic -= dt;
   if (o.police && d < 5.5 && !failed) {
     damage(f, dt * 12);
     lastCrime = t;
@@ -772,6 +800,11 @@ function step(dt: number) {
     const p = hits.get(a),
       q = hits.get(b),
       other = p === f ? q : q === f ? p : null;
+    // Separate pedestrians meeting head-on before they get stuck together.
+    if (p && q && "walk" in p && "walk" in q && p.walk && q.walk) {
+      p.walk.dir *= -1;
+      q.walk.dir *= -1;
+    }
     if (!other || failed) return;
     if (Math.abs(f.v) < 1 && !("police" in other && other.police)) return;
     const impact =
@@ -794,6 +827,16 @@ function step(dt: number) {
       const { x, z } = o.rb.translation();
       o.x = x;
       o.z = z;
+      if (o.walk) {
+        // A vehicle can push a dynamic body off its sidewalk in one step.
+        const path = o.walk.path;
+        const p = point(path, along(path, o));
+        if (dist(x, z, p.x, p.z) > 0.16) {
+          o.x = p.x;
+          o.z = p.z;
+          o.rb.setTranslation(vec(o.x, o.z), true);
+        }
+      }
       if (
         o === f &&
         (x < bounds[0] || x > bounds[1] || z < bounds[2] || z > bounds[3])
