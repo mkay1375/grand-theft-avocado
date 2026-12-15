@@ -19,6 +19,7 @@ import { along, point, sidewalks, type Sidewalk } from "./sidewalks";
 import { closest, network, route, type Node } from "./routes";
 const el = (s: string) => document.getElementById(s)!;
 const canvas = el("game") as HTMLCanvasElement;
+const touchScreen = matchMedia("(pointer: coarse)").matches;
 const renderer = new T.WebGLRenderer({
   canvas,
   antialias: true,
@@ -29,28 +30,47 @@ renderer.shadowMap.type = T.PCFShadowMap;
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(59, 1, 0.08, 1700);
 function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+  const maxRatio = touchScreen
+    ? Math.min(1.5, Math.sqrt(800_000 / (innerWidth * innerHeight)))
+    : 1.5;
+  const ratio = Math.min(maxRatio, devicePixelRatio);
+  renderer.setDrawingBufferSize(innerWidth, innerHeight, ratio);
   camera.aspect = innerWidth / innerHeight;
+  // Give the chase camera room to look around a car in portrait.
+  camera.fov = 59 + 21 * clamp((0.85 - camera.aspect) / 0.4, 0, 1);
   camera.updateProjectionMatrix();
 }
 resize();
 window.addEventListener("resize", resize);
-scene.background = new T.Color("#accfe1");
 scene.fog = new T.FogExp2("#e9d8bd", 0.0048);
 const sun = new T.DirectionalLight("#ffdfaa", 3.74);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.setScalar(touchScreen ? 1024 : 2048);
 Object.assign(sun.shadow.camera, {
   left: -57,
   right: 57,
   top: 57,
   bottom: -57,
   near: 1,
-  far: 240,
+  far: 320,
 });
 sun.shadow.normalBias = 0.035;
 sun.shadow.bias = -0.00015;
+// Quantize in the light's image plane so static scenery always lands on
+// the same shadow texels, even when the chase camera swings around.
+const sunlight = new T.Vector3(-68, 51, -55).multiplyScalar(2);
+const lightRight = new T.Vector3().crossVectors(sun.up, sunlight).normalize();
+const lightUp = new T.Vector3().crossVectors(sunlight, lightRight).normalize();
+const texel =
+  (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+function moveSun(x: number, z: number) {
+  const center = sun.target.position.set(x, 0, z);
+  for (const axis of [lightRight, lightUp]) {
+    const offset = axis.dot(center);
+    center.addScaledVector(axis, Math.round(offset / texel) * texel - offset);
+  }
+  sun.position.addVectors(center, sunlight);
+}
 scene.add(sun, sun.target, new T.HemisphereLight("#c0d8ff", "#b4a694", 1.19));
 const pmrem = new T.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -86,6 +106,7 @@ type Actor = {
   a: number;
   v: number;
   hp: number;
+  chassis?: T.Group;
   tires?: T.Group[];
   limbs?: T.Group[];
   police: boolean;
@@ -166,6 +187,7 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.z = z;
   o.a = a;
   o.v = 0;
+  if (o.chassis) o.chassis.rotation.set(0, 0, 0);
   o.wait = 0;
   o.panic = 0;
   o.age = 0;
@@ -456,7 +478,7 @@ function enter() {
         )
       )
         continue;
-      o.body.rotation.x = o.body.rotation.z = 0;
+      o.chassis!.rotation.set(0, 0, 0);
       place(player, x, z, o.a);
       driver = null;
       look = o.a;
@@ -515,6 +537,7 @@ function damage(o: Actor | Thing, amount: number) {
     // Wrecks outlive their source actor and must not inherit its next fade.
     o.fade?.(1);
     const model = o.body.clone();
+    model.getObjectByName("contact")!.visible = false;
     scene.add(model);
     wrecks.push({ model, age: 0, vehicle: !!o.tires });
     if (o.tires) burst(o.x, o.z, 18, 0.38);
@@ -697,9 +720,11 @@ function drive(o: Actor, dt: number) {
     (1 + 0.024 * Math.abs(f));
   side = (side + f * turn) * Math.exp(-dt * (hand ? 2.3 : 11));
   o.a += turn;
-  o.body.rotation.order = "YXZ";
-  o.body.rotation.z = turn * f * 0.099;
-  o.body.rotation.x = clamp((f - o.v) * 0.08, -0.033, 0.033);
+  o.chassis!.rotation.set(
+    clamp((f - o.v) * 0.08, -0.033, 0.033),
+    0,
+    turn * f * 0.099,
+  );
   o.tires?.forEach((w) => (w.rotation.order = "YXZ"));
   if (o.tires) for (const i of [0, 2]) o.tires[i].rotation.y = steer * 0.36;
   o.v = f;
@@ -927,7 +952,7 @@ function step(dt: number) {
       }
       o.body.rotation.y = o.a;
       if (o.police)
-        for (const lamp of o.body.children)
+        for (const lamp of o.chassis!.children)
           if (lamp.name === "red" || lamp.name === "blue")
             lamp.visible = (lamp.name === "red") === sin(t * 16) > 0;
       o.tires?.forEach((w) => (w.rotation.x -= (o.v * dt) / 0.36));
@@ -1259,8 +1284,7 @@ function frame(now: number) {
   camera.position.set(f.x + offset.x, h, f.z + offset.z);
   camera.rotation.order = "YXZ";
   camera.rotation.set(-pitch, look, 0);
-  sun.position.set(f.x - 68, 51, f.z - 55);
-  sun.target.position.set(f.x, 0, f.z);
+  moveSun(f.x, f.z);
   backdrop.position.x = f.x;
   backdrop.position.z = f.z;
   stream(f.x, f.z);

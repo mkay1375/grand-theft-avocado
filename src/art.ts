@@ -261,6 +261,9 @@ export function bark() {
   });
 }
 export function sky(scene: T.Scene) {
+  // Match the top of the panorama when looking upward at wide portrait FOVs.
+  const zenith = "#2d6ca8";
+  scene.background = new T.Color(zenith);
   const hash = (i: number, j: number) => {
     let a = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453;
     return a - Math.floor(a);
@@ -277,7 +280,7 @@ export function sky(scene: T.Scene) {
   }
   const t = paint(4096, 1024, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 735);
-    g.addColorStop(0, "#2d6ca8");
+    g.addColorStop(0, zenith);
     g.addColorStop(0.54, "#77b6e0");
     g.addColorStop(0.86, "#ffe2ba");
     g.addColorStop(1, "#ffdea8");
@@ -299,7 +302,7 @@ export function sky(scene: T.Scene) {
         64 * (1 - north) -
         48 * noise(x / 117, 9) -
         10 * noise(x / 13, 6);
-      for (let y = 220; y < 750; y++) {
+      for (let y = 140; y < 750; y++) {
         const p = (y * 4096 + x) * 4;
         if (y > peak) {
           const close = y > ridge,
@@ -337,7 +340,9 @@ export function sky(scene: T.Scene) {
                 noise(x / 97, y / 22) * 0.28 +
                 noise(x / 22, y / 8) * 0.17 -
                 0.52,
-            ) * 2.1;
+            ) *
+            2.1 *
+            T.MathUtils.smoothstep(y, 140, 240);
           for (let j = 0; j < 3; j++)
             img.data[p + j] += (255 - img.data[p + j]) * cloud;
         }

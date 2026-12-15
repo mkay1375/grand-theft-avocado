@@ -121,6 +121,7 @@ const shade = new T.MeshBasicMaterial({
 });
 function contact(g: T.Group, w: number, d: number) {
   const s = add(g, shade, 0, 0.043, 0, w, d, 1, new T.PlaneGeometry());
+  s.name = "contact";
   s.rotation.x = -Math.PI / 2;
   s.castShadow = s.receiveShadow = false;
 }
@@ -160,8 +161,12 @@ const glass = new T.MeshStandardMaterial({
   roughness: 0.084,
 });
 export function car(color: string, police = false, detail = true) {
-  const body = new T.Group(),
+  // Only the sprung chassis pitches and rolls. The tires and contact
+  // shadow follow the car's heading but stay level with the road.
+  const root = new T.Group(),
+    body = new T.Group(),
     tires: T.Group[] = [];
+  root.add(body);
   const paintwork = new T.MeshPhysicalMaterial({
     color,
     envMap: street,
@@ -407,7 +412,7 @@ export function car(color: string, police = false, detail = true) {
         Math.PI / 2;
       const wheel = new T.Group();
       wheel.position.set(i * 0.927, 0.358, j * 1.427);
-      body.add(wheel);
+      root.add(wheel);
       tires.push(wheel);
       const disk = (rad: number, len: number, m: string, off: number) => {
         add(
@@ -461,8 +466,8 @@ export function car(color: string, police = false, detail = true) {
     ).name = "blue";
     box(glow, -0.3, 1.55, 0.15, 0.56, 0.16, 0.24).name = "red";
   }
-  contact(body, 3.8, 7.3);
-  return { body, tires, paintwork };
+  contact(root, 3.8, 7.3);
+  return { body: root, chassis: body, tires, paintwork };
 }
 const oval = new T.SphereGeometry(0.5, 12, 8);
 // Profiles run from the bottom to the top of each garment. One mesh for
