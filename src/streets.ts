@@ -1,35 +1,54 @@
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { roads, dist, asphaltOverhang, near } from "./city";
 import { Shape, type Point } from "./geometry";
-import { capture, mapped, surface } from "./render";
-import { mountains, paving } from "./art";
+import { capture, mapped, scene, surface } from "./render";
+import { paving } from "./art";
+import { azimuth, elevation, skyIntensity } from "./panorama";
+
+function skyDome() {
+  const dome = new Shape();
+  const radius = 700,
+    columns = 128,
+    rows = 32;
+  function point(i: number, j: number): Point {
+    const a = azimuth(i / columns),
+      b = j > rows ? -Math.PI / 6 : elevation(j / rows);
+    const ring = radius * Math.cos(b);
+    return [ring * Math.sin(a), radius * Math.sin(b), -ring * Math.cos(a)];
+  }
+  for (let i = 0; i < columns; i++) {
+    // Stretch the last row of haze below the horizon to meet the ground.
+    for (let j = 0; j <= rows; j++) {
+      dome.quad(
+        point(i, j + 1),
+        point(i + 1, j + 1),
+        point(i + 1, j),
+        point(i, j),
+        "#ffffff",
+        1 / columns,
+        j === rows ? 0 : 1 / rows,
+        i / columns,
+        j / rows,
+      );
+    }
+  }
+  const material = surface("Alborz");
+  material.unlit = true;
+  const map = new Texture("./art/alborz.webp", scene, false, false);
+  map.wrapV = Texture.CLAMP_ADDRESSMODE;
+  map.level = skyIntensity;
+  material.albedoTexture = map;
+  const sky = dome.mesh(material, false, false);
+  sky.applyFog = false;
+  sky.infiniteDistance = true;
+  return sky;
+}
 
 export function streets() {
-  const sky = new Shape();
-  for (let i = 0; i < 128; i++) {
-    const p = (j: number, y: number): Point => [
-      Math.sin(((j - 32) * Math.PI) / 64) * 550,
-      y,
-      -Math.cos(((j - 32) * Math.PI) / 64) * 550,
-    ];
-    sky.quad(
-      p(i, -220),
-      p(i + 1, -220),
-      p(i + 1, 455),
-      p(i, 455),
-      "#ffffff",
-      1 / 128,
-      1,
-      i / 128,
-    );
-  }
-  const skyMat = surface("Alborz", "#ffffff", mountains());
-  skyMat.unlit = true;
-  const backdrop = sky.mesh(skyMat, false, false);
-  backdrop.applyFog = false;
   const ground = new Shape()
     .flat(0, -0.04, 0, 4600, 4600, "#ffffff", 1100, 1100)
     .mesh(surface("pavement", "#ffffff", paving()), false);
-  capture.push(backdrop, ground);
+  capture.push(skyDome(), ground);
   const roadMat = mapped("asphalt_02"),
     trim = surface("road markings");
   const tiles = new Map<
@@ -146,7 +165,6 @@ export function streets() {
   let prevX = Infinity,
     prevZ = Infinity;
   return (x: number, z: number) => {
-    backdrop.position.set(x, 0, z);
     if (dist(x, z, prevX, prevZ) < 20) return;
     prevX = x;
     prevZ = z;
