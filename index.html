@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./src/style.css" />
     <title>Grand Theft Avocado • Tehran</title>
@@ -48,6 +51,30 @@
       <div id="message"></div>
       <div id="cross">⊕</div>
     </div>
+    <div id="touch">
+      <button id="pause" aria-label="Pause and show map">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 4v16M16 4v16" stroke="currentColor" stroke-width="4" />
+        </svg>
+      </button>
+      <div id="stick" aria-label="Steer or move">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <path d="M16 43l-7 7 7 7m68-14 7 7-7 7" />
+          <path class="foot" d="M43 16l7-7 7 7m-14 68 7 7 7-7" />
+        </svg>
+        <i></i>
+      </div>
+      <div id="actions">
+        <button id="interact">Exit</button>
+        <button id="handbrake" class="car" aria-label="Handbrake">Drift</button>
+        <button id="swap" class="foot">Swap</button>
+        <button id="brake" class="car" aria-label="Brake and reverse">
+          Brake
+        </button>
+        <button id="gas" class="car">Gas</button>
+        <button id="fire" class="foot">Fire</button>
+      </div>
+    </div>
     <dialog id="menu">
       <canvas
         id="overview"
@@ -64,6 +91,15 @@
           Sprint<b>F</b>Enter or exit car<b>Right drag</b>Look around<b>1 / 2</b
           >Switch blasters on foot<b>Click</b>Fire on foot<b>R</b>Recover at
           Shariati<b>M</b>Sound on / off<b>Esc / H</b>Pause or resume
+        </div>
+        <div class="touch-help">
+          Drag the stick to steer or walk. Push to the edge to sprint. Hold
+          Brake to reverse. Swipe to look around or drag Fire to aim while
+          firing.
+          <div>
+            <button id="recover">Recover car</button>
+            <button id="sound">Sound on</button>
+          </div>
         </div>
         <button id="resume">Resume</button>
         <details>

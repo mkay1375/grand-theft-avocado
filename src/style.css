@@ -226,6 +226,8 @@ kbd:first-child {
   display: none;
 }
 #objective {
+  left: var(--target-x);
+  top: var(--target-y);
   transform: translate(-50%, -100%);
   text-align: center;
   font: var(--sport);
@@ -369,5 +371,311 @@ dialog[open] {
   }
   dialog {
     width: min(420px, 96vw);
+  }
+}
+#touch,
+.touch-help {
+  display: none;
+}
+#game,
+#touch {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.touch {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  --left: calc(12px + env(safe-area-inset-left));
+  --right: calc(12px + env(safe-area-inset-right));
+  --top: calc(10px + env(safe-area-inset-top));
+  --bottom: calc(14px + env(safe-area-inset-bottom));
+  --pad: clamp(48px, 15vmin, 66px);
+  --map-width: clamp(100px, 30vmin, 154px);
+}
+.touch header,
+.touch #controls,
+.touch .keys,
+.touch #street small,
+#touch.walking .car,
+#touch:not(.walking) .foot {
+  display: none;
+}
+.touch #touch {
+  display: block;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#touch button,
+#stick {
+  pointer-events: auto;
+  background: #10171fd4;
+  border: 1.5px solid #fff9;
+  box-shadow:
+    inset 0 0 0 3px #ffffff12,
+    0 2px 6px #0003;
+  color: white;
+  border-radius: 50%;
+  font: var(--sport);
+  font-size: clamp(16px, 4.8vmin, 20px);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  padding: 0;
+  margin: 0;
+}
+#pause {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: var(--top);
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+#pause svg {
+  width: 23px;
+}
+#actions {
+  position: absolute;
+  bottom: var(--bottom);
+  right: var(--right);
+  display: grid;
+  grid-template: var(--pad) calc(var(--pad) * 1.22) / var(--pad) calc(
+      var(--pad) * 1.22
+    );
+  justify-items: center;
+  align-items: center;
+  gap: 8px;
+}
+#actions button {
+  width: var(--pad);
+  height: var(--pad);
+}
+#actions #gas,
+#actions #fire {
+  grid-area: 2 / 2;
+  width: 100%;
+  height: 100%;
+  background: var(--lime);
+  color: #141d25;
+  border-color: #e3ffa3;
+  font-size: clamp(22px, 6vmin, 28px);
+}
+#touch button:active,
+#touch button.held,
+#actions #gas.held,
+#actions #fire.held {
+  background: white;
+  color: #141d25;
+  scale: 0.94;
+}
+#stick {
+  position: absolute;
+  left: var(--left);
+  bottom: var(--bottom);
+  width: calc(2.22 * var(--pad));
+  height: calc(2.22 * var(--pad));
+  display: grid;
+  place-items: center;
+  background: #141d257a;
+}
+#stick svg {
+  position: absolute;
+  width: 100%;
+  fill: none;
+  stroke: white;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#stick i {
+  width: 44%;
+  height: 44%;
+  border-radius: 50%;
+  background: #f8fff2da;
+  box-shadow: 0 2px 8px #0005;
+  border: 2px solid white;
+}
+#stick.held i {
+  background: var(--lime);
+}
+.touch #radar,
+.touch aside,
+.touch #vehicle {
+  top: var(--top);
+  bottom: auto;
+  transform: none;
+}
+.touch #radar {
+  left: var(--left);
+  width: var(--map-width);
+}
+.touch #map {
+  border-radius: 10px;
+  border-width: 2px;
+}
+.touch #bars {
+  gap: 3px;
+  margin: 3px 0;
+}
+.touch #bars span {
+  padding: 2px;
+  height: 12px;
+  font-size: 9px;
+}
+.touch #street {
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.touch aside,
+.touch #vehicle {
+  right: var(--right);
+}
+.touch #stars svg {
+  width: 17px;
+}
+.touch #cash {
+  font-size: 20px;
+  margin: 0;
+}
+.touch #vehicle {
+  top: calc(var(--top) + 48px);
+}
+.touch #speed {
+  font-size: 36px;
+  letter-spacing: 0;
+}
+.touch #speed small {
+  margin-left: 5px;
+  font-size: 12px;
+}
+.touch #rev {
+  min-width: 90px;
+  height: 5px;
+  margin: 4px 0;
+}
+.touch #model {
+  font-size: 13px;
+}
+.touch #message {
+  top: auto;
+  bottom: var(--bottom);
+  max-width: calc(
+    100vw - 4.44 * var(--pad) - var(--left) - var(--right) - 26px
+  );
+  width: max-content;
+  white-space: normal;
+  text-align: center;
+  font-size: 12px;
+  padding: 6px 9px;
+}
+.touch #objective {
+  font-size: 15px;
+  top: max(calc(var(--top) + 94px), var(--target-y));
+  left: clamp(
+    var(--left) + var(--map-width) + 24px,
+    var(--target-x),
+    100% - var(--right) - 126px
+  );
+  white-space: nowrap;
+}
+.touch #diamond {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+  margin-bottom: 4px;
+}
+.touch #diamond b {
+  font-size: 12px;
+  line-height: 14px;
+}
+.touch .touch-help {
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #ced3d7;
+}
+.touch .touch-help div {
+  display: flex;
+  gap: 8px;
+}
+.touch .touch-help button {
+  background: #36404b;
+  color: white;
+  margin: 12px 0 0;
+}
+.touch dialog {
+  padding: 18px;
+  max-width: calc(100% - var(--left) - var(--right));
+  max-height: calc(100% - var(--top) - var(--bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.touch dialog[open] {
+  gap: 14px;
+}
+.touch dialog button {
+  min-height: 44px;
+  margin: 8px 0 14px;
+  color: #15191f;
+}
+.touch h1 {
+  font-size: 32px;
+  margin-bottom: 0;
+}
+.touch #task {
+  margin: 6px 0;
+}
+@media (max-width: 780px) {
+  .touch dialog[open] {
+    flex-direction: column;
+  }
+  .touch #overview {
+    order: 1;
+  }
+}
+@media (orientation: portrait) {
+  .touch #message {
+    top: calc(var(--top) + 62px);
+    bottom: auto;
+    max-width: calc(
+      100% - var(--left) - var(--right) - var(--map-width) - 124px
+    );
+  }
+  .touch #objective {
+    left: clamp(
+      var(--left) + 15px,
+      var(--target-x),
+      100% - var(--right) - 15px
+    );
+    top: max(
+      calc(var(--top) + 0.65 * var(--map-width) + 90px),
+      var(--target-y)
+    );
+  }
+}
+@media (orientation: portrait) and (max-width: 540px) {
+  .touch #message {
+    top: calc(var(--top) + 0.65 * var(--map-width) + 54px);
+    max-width: 90%;
+  }
+}
+@media (orientation: landscape) and (min-width: 580px) {
+  .touch dialog[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(50%, 335px);
+    width: min(840px, 96vw);
+    align-items: start;
+  }
+  .touch #overview {
+    order: 0;
+    position: sticky;
+    top: 0;
+    max-width: calc(100dvh - var(--top) - var(--bottom) - 42px);
+    justify-self: center;
   }
 }

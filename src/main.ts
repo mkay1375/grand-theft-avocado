@@ -14,6 +14,7 @@ import {
   type Thing,
 } from "./city";
 import { car, person } from "./models";
+import { touchControls } from "./mobile";
 import { along, point, sidewalks, type Sidewalk } from "./sidewalks";
 import { closest, network, route, type Node } from "./routes";
 const el = (s: string) => document.getElementById(s)!;
@@ -566,10 +567,37 @@ function fire() {
   }
 }
 const menu = el("menu") as HTMLDialogElement;
+const touch = touchControls({
+  pause,
+  interact: () => {
+    if (!failed) enter();
+  },
+  swap: () => {
+    if (!failed) gun = 1 - gun;
+  },
+  fire,
+  look: turnCamera,
+  audio,
+});
+let lookPointer: number | undefined,
+  lastX = 0,
+  lastY = 0;
+function releaseInput() {
+  keys.clear();
+  touch.clear();
+  lookPointer = undefined;
+  drag = false;
+}
+function toggleSound() {
+  muted = !muted;
+  if (!muted) audio();
+  const label = muted ? "Sound off" : "Sound on";
+  el("sound").textContent = label;
+  message(label);
+}
 function pause() {
   paused = !paused;
-  keys.clear();
-  drag = false;
+  releaseInput();
   if (paused) {
     overview();
     menu.showModal();
@@ -585,6 +613,11 @@ menu.oncancel = (e) => {
   pause();
 };
 el("resume").onclick = pause;
+el("recover").onclick = () => {
+  pause();
+  recover();
+};
+el("sound").onclick = toggleSound;
 window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "Escape" || e.code === "KeyH") {
@@ -595,10 +628,7 @@ window.addEventListener("keydown", (e) => {
   if (paused) return;
   audio();
   keys.add(e.code);
-  if (e.code === "KeyM") {
-    muted = !muted;
-    message(muted ? "Sound off" : "Sound on");
-  }
+  if (e.code === "KeyM") toggleSound();
   if (e.code === "KeyR") recover();
   if (failed) return;
   if (e.code === "KeyF") enter();
@@ -606,30 +636,52 @@ window.addEventListener("keydown", (e) => {
     gun = Number(e.code === "Digit2");
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
-window.addEventListener("blur", () => {
-  keys.clear();
-  drag = false;
+window.addEventListener("blur", releaseInput);
+window.addEventListener("resize", releaseInput);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && !paused) pause();
 });
+// Touch browsers may grant audio activation only on release.
+window.addEventListener("pointerup", () => {
+  if (context?.state === "suspended") void context.resume();
+});
+function turnCamera(dx: number, dy: number) {
+  look -= dx * 0.005;
+  pitch = clamp(pitch + dy * 0.003, -0.42, 0.51);
+}
 canvas.onpointerdown = (e) => {
+  if (drag || paused) return;
   audio();
   canvas.setPointerCapture(e.pointerId);
+  lookPointer = e.pointerId;
+  lastX = e.clientX;
+  lastY = e.clientY;
   drag = true;
-  if (!driver && e.button === 0) fire();
+  if (!driver && e.pointerType === "mouse" && e.button === 0) fire();
 };
 canvas.oncontextmenu = (e) => e.preventDefault();
-canvas.onpointerup = () => (drag = false);
+canvas.onpointerup =
+  canvas.onpointercancel =
+  canvas.onlostpointercapture =
+    (e) => {
+      if (e.pointerId === lookPointer) {
+        lookPointer = undefined;
+        drag = false;
+      }
+    };
 canvas.onpointermove = (e) => {
-  if (drag && !paused) {
-    look -= e.movementX * 0.005;
-    pitch = clamp(pitch + e.movementY * 0.003, -0.42, 0.51);
-  }
+  if (lookPointer !== e.pointerId || paused) return;
+  turnCamera(e.clientX - lastX, e.clientY - lastY);
+  lastX = e.clientX;
+  lastY = e.clientY;
 };
-const down = (key: string) => Number(keys.has(key));
+const down = (key: string, button?: string) =>
+  Number(keys.has(key) || (button !== undefined && touch.held(button)));
 const delta = (a: number) => Math.atan2(sin(a), cos(a));
 function drive(o: Actor, dt: number) {
-  const throttle = down("KeyW") - down("KeyS"),
-    hand = down("Space"),
-    steer = down("KeyA") - down("KeyD");
+  const throttle = down("KeyW", "gas") - down("KeyS", "brake"),
+    hand = down("Space", "handbrake"),
+    steer = clamp(down("KeyA") - down("KeyD") - touch.x, -1, 1);
   const v = o.rb.linvel();
   let f = -v.x * sin(o.a) - v.z * cos(o.a),
     side = v.x * cos(o.a) - v.z * sin(o.a);
@@ -661,10 +713,11 @@ function drive(o: Actor, dt: number) {
   }
 }
 function walk(o: Actor) {
-  const forward = down("KeyW") - down("KeyS"),
-    side = down("KeyD") - down("KeyA"),
-    speed =
-      (down("ShiftLeft") ? 7 : 3.7) / Math.max(1, Math.hypot(forward, side));
+  if (touch.held("fire")) fire();
+  const forward = down("KeyW") - down("KeyS") - touch.y,
+    side = down("KeyD") - down("KeyA") + touch.x,
+    sprint = down("ShiftLeft") || Math.hypot(touch.x, touch.y) > 0.95,
+    speed = (sprint ? 7 : 3.7) / Math.max(1, Math.hypot(forward, side));
   o.a = look;
   o.v = speed * Math.hypot(forward, side);
   o.rb.setLinvel(
@@ -1136,6 +1189,7 @@ function hud(f: Actor) {
   el("armor").style.transform =
     "scaleX(" + (driver ? driver.hp / 100 : 1) + ")";
   if (el("controls").dataset.mode !== String(!!driver)) {
+    touch.setDriving(!!driver);
     el("controls").dataset.mode = String(!!driver);
     el("controls").innerHTML = driver
       ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
@@ -1148,9 +1202,12 @@ function hud(f: Actor) {
       m = dist(f.x, f.z, n.x, n.z);
     const x =
       p.z > 1 ? (p.x > 0 ? 0.06 : 0.94) : clamp(0.5 + p.x * 0.5, 0.06, 0.94);
-    el("objective").style.left = x * 100 + "%";
-    el("objective").style.top =
-      clamp(0.5 - p.y * 0.5 - 0.045, 0.23, 0.55) * 100 + "%";
+    const marker = el("objective").style;
+    marker.setProperty("--target-x", x * 100 + "%");
+    marker.setProperty(
+      "--target-y",
+      clamp(0.5 - p.y * 0.5 - 0.045, 0.23, 0.55) * 100 + "%",
+    );
     el("meters").textContent =
       m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m";
   }
