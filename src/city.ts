@@ -2,6 +2,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { facade, tree, paint, random, asphalt } from "./art";
 export type Road = [number, number, number, number, number, string, number];
+export const asphaltOverhang = 0.335;
 export const roads: Road[] = await (await fetch("./roads.json")).json();
 export const clamp = (n: number, a: number, b: number) =>
   Math.max(a, Math.min(b, n));
@@ -125,7 +126,7 @@ export function city(scene: T.Scene) {
       Z = (v + z) / 2,
       s = Math.sin(a),
       c = Math.cos(a);
-    strip(X, Z, w, l + w * 0.67, a, 0, "asphalt");
+    strip(X, Z, w, l + 2 * asphaltOverhang * w, a, 0, "asphalt");
     for (let j = -w / 2 - 1; j < w / 2 + 2; j++)
       for (let i = -1; i < l + 2; i++)
         occ.add(id(x + s * i + c * j, z + c * i - s * j));
