@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Grand Theft Avocado • Tehran</title>
+    <script type="module" crossorigin src="./assets/index-B1qvNbEB.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B4RTzg3m.css">
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud">
+      <header>
+        <svg viewBox="0 0 52 60" width="50">
+          <path
+            fill="#ccfc54"
+            d="M37 1C22-1 20 14 8 25-9 42 5 61 24 58 47 56 46 37 48 22 51 9 47 2 37 1"
+          />
+          <path
+            fill="#25402a"
+            d="M36 8C27 7 26 19 14 30 3 42 13 54 26 51 41 47 38 35 42 20 44 12 41 9 36 8"
+          />
+          <circle fill="#ccfc54" cx="24" cy="37" r="10" />
+        </svg>
+        <div><small>GRAND THEFT</small>AVOCADO</div>
+      </header>
+      <aside>
+        <div id="stars"></div>
+        <div id="cash"></div>
+      </aside>
+      <div id="objective">
+        <div id="diamond"><b>◆</b></div>
+        <strong id="meters"></strong>
+      </div>
+      <section id="radar">
+        <canvas width="460" height="300" id="map"></canvas>
+        <div id="bars">
+          <span>✚<i id="life"></i></span><span>⬟<i id="armor"></i></span>
+        </div>
+        <div id="street"></div>
+      </section>
+      <div id="vehicle">
+        <div id="speed"></div>
+        <div id="rev"></div>
+        <div id="model"></div>
+      </div>
+      <div id="controls"></div>
+      <div id="message"></div>
+      <div id="cross">⊕</div>
+    </div>
+    <dialog id="menu">
+      <canvas
+        id="overview"
+        width="1000"
+        height="1000"
+        aria-label="District map with current route"
+      ></canvas>
+      <div>
+        <div class="over">GRAND THEFT AVOCADO &nbsp; / &nbsp; TEHRAN</div>
+        <h1>Paused</h1>
+        <p id="task"></p>
+        <div class="keys">
+          <b>W A S D</b>Drive or walk<b>Space / Shift</b>Handbrake /
+          Sprint<b>F</b>Enter or exit car<b>Right drag</b>Look around<b>1 / 2</b
+          >Switch blasters on foot<b>Click</b>Fire on foot<b>R</b>Recover at
+          Shariati<b>M</b>Sound on / off<b>Esc / H</b>Pause or resume
+        </div>
+        <button id="resume">Resume</button>
+        <details>
+          <summary>Save data</summary>
+          <button id="reset">Reset route, cash and city damage</button>
+        </details>
+        <footer>
+          Map data ©
+          <a href="https://www.openstreetmap.org/copyright" target="_blank"
+            >OpenStreetMap contributors</a
+          >
+          · <a href="./roads.json" download>Street data</a> under
+          <a
+            href="https://opendatacommons.org/licenses/odbl/1-0/"
+            target="_blank"
+            >ODbL</a
+          >
+          · <a href="./licenses.txt" target="_blank">Licenses</a>
+        </footer>
+      </div>
+    </dialog>
+    <div id="load">LOADING TEHRAN…</div>
+  </body>
+</html>
