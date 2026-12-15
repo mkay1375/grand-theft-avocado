@@ -15,7 +15,7 @@ const server = await createServer({
             `
       import {shadow} from "./render";
       import {detail} from "./districts";
-      window.sim={hero,cars,people,scene,shadow,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
+      window.sim={hero,cars,cops,people,scene,shadow,step,player,keys,enter,detail,things,stream,damage,stop(){paused=true;}};
     `
           );
       },
@@ -41,6 +41,7 @@ try {
     const {
       hero,
       cars,
+      cops,
       people,
       scene,
       step,
@@ -75,6 +76,30 @@ try {
     );
     const fleet = new Set(cars.map((c) => c.model));
     check(fleet.size === 8, "Missing body style");
+    const paint = (actor) =>
+      actor.body
+        .getChildMeshes()
+        .filter((m) => m.material?.name === "body paint");
+    const flakes = paint(hero)[0].material.metallicTexture;
+    check(flakes?.isReady(), "Missing metallic flake map");
+    for (const car of [hero, ...cars, ...cops]) {
+      const panels = paint(car);
+      check(
+        panels.length === (car === hero ? 1 : 3) &&
+          panels.every(
+            (m) =>
+              m.isVerticesDataPresent("uv") &&
+              m.material.metallicTexture === flakes &&
+              m.material.clearCoat.isEnabled &&
+              !m.material.reflectionTexture,
+          ),
+        "Incorrect metallic finish on " + car.model,
+      );
+      check(
+        Math.abs(car.c.mass() - car.handling.mass) < 1,
+        "Vehicle mass " + car.model,
+      );
+    }
     const options = {
       time: 1,
       dt: 1 / 60,
@@ -96,11 +121,20 @@ try {
           visible.length === 1 && visible[0].name === "Detail" + lod,
           "Vehicle LOD " + c.model,
         );
+        const axles = nodes.filter((n) => n.name === "axle" && n.isEnabled());
         check(
-          nodes.filter(
-            (n) => n.name === "axle" && n.isEnabled() && n.rotation.x,
-          ).length === 4,
+          axles.length === 4 && axles.every((n) => n.rotation.x),
           "Wheel rotation " + c.model,
+        );
+        const [inside, outside] = axles
+          .filter((n) => n.position.z < 0)
+          .sort((a, b) => a.position.x - b.position.x);
+        check(
+          inside.rotation.y > options.steer &&
+            outside.rotation.y < options.steer &&
+            outside.rotation.y > 0 &&
+            axles.filter((n) => n.position.z > 0).every((n) => !n.rotation.y),
+          "Incorrect inner and outer steering angles " + c.model,
         );
       }
       c.body.setEnabled(c.active);
@@ -116,6 +150,33 @@ try {
     keys.add("KeyS");
     tick();
     check(lamp.emissiveColor.r > dark, "No braking response");
+    const reverse = hero.body
+      .getChildMeshes()
+      .find((m) => m.name === "reverse lights");
+    check(!reverse.isEnabled(), "Reverse lamps came on during forward braking");
+    for (let i = 0; i < 30 && hero.v > 0; i++) tick();
+    check(hero.v === 0, "Changed direction without stopping");
+    for (let i = 0; i < 12; i++) tick();
+    check(
+      hero.v < 0 && reverse.isEnabled() && lamp.emissiveColor.r === dark,
+      "Reverse acceleration should light only the reversing lamps",
+    );
+    const axles = hero.body
+      .getChildTransformNodes()
+      .filter((n) => n.name === "axle");
+    const spin = axles.map((n) => n.rotation.x);
+    keys.clear();
+    keys.add("Space");
+    tick();
+    check(
+      axles.length === 4 &&
+        axles.every((n, i) =>
+          n.position.z > 0
+            ? spin[i] === n.rotation.x
+            : spin[i] !== n.rotation.x,
+        ),
+      "Handbrake must lock only the rear wheels",
+    );
     keys.clear();
     enter();
     tick();

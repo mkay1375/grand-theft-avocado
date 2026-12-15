@@ -97,12 +97,14 @@ shadow.filteringQuality = mobile
   ? ShadowGenerator.QUALITY_LOW
   : ShadowGenerator.QUALITY_MEDIUM;
 shadow.bias = 0.00017;
-shadow.normalBias = 0.036;
+// Offset grazing surfaces by the filter radius to keep diagonal shadow bands
+// off curved body panels. The low quality mobile filter uses a smaller kernel.
+const texel = sun.shadowFrustumSize / resolution;
+shadow.normalBias = texel * (mobile ? 0.75 : 1.5);
 shadow.transparencyShadow = true;
 shadow.enableSoftTransparentShadow = true;
 const right = Vector3.Cross(Vector3.Up(), sunlight).normalize();
 const vertical = Vector3.Cross(sunlight, right).normalize();
-const texel = sun.shadowFrustumSize / resolution;
 export function moveSun(x: number, z: number) {
   const center = new Vector3(x, 0, z);
   for (const axis of [right, vertical]) {
@@ -129,7 +131,7 @@ if (
   ao.base = 0.08;
   ao.expensiveBlur = false;
 }
-// The car reflects a local capture of the actual block. Refresh on travel,
+// Glass and mirrors reflect a local capture of the actual block. Refresh on travel,
 // excluding moving actors and small details from the six extra views.
 export const capture: AbstractMesh[] = [];
 export const probe = mobile

@@ -49,8 +49,13 @@ try {
       }
       step(1 / 60);
       const world = plane.computeWorldMatrix(true);
-      if (tick >= 60 && hero.chassis.rotation.z * (tick < 80 ? 1 : -1) < 0.01)
-        throw Error("Car did not lean through the turn");
+      // Allow the steering rack and springs to load up after each input.
+      // Left turns compress the right side (+X), so body roll is negative.
+      if (
+        (tick === 79 && hero.chassis.rotation.z > -0.01) ||
+        (tick === 99 && hero.chassis.rotation.z < 0.01)
+      )
+        throw Error("Car did not lean outward through the turn");
       const vertices = plane.getVerticesData("position");
       for (let i = 0; i < vertices.length; i += 3) {
         Vector3.TransformCoordinatesFromFloatsToRef(
