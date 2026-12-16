@@ -1,12 +1,12 @@
 import { bounds, parks, roads, terrain } from "./city";
-import { stops, type Node } from "./routes";
+import { stops } from "./routes";
 
 // Draw the full street network only while paused. Keep metres square
 // and leave a margin for the player at any edge of the district.
 export function overview(
   canvas: HTMLCanvasElement,
   player: { x: number; z: number; a: number },
-  route: Node[],
+  route: { x: number; z: number }[],
   stage: number,
 ) {
   const c = canvas.getContext("2d")!;
@@ -105,6 +105,7 @@ export function overview(
   // Separate the cluster of four central stops, labelling the two
   // street-level markers there only when they are the destination.
   for (const [i, { node: n, label }] of stops.entries()) {
+    if (!("id" in n)) continue;
     const x = dx + n.x * scale,
       z = dz + n.z * scale;
     const active = i === stage;

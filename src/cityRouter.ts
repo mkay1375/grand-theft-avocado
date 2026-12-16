@@ -1,3 +1,4 @@
+import { edition } from "./atlas";
 type Point = { x: number; z: number };
 let worker: Worker | undefined;
 let active: Promise<Point[]> | undefined;
@@ -39,7 +40,8 @@ export async function cityRoute(
     };
     router.onmessageerror = () =>
       reject(Error("Invalid Tehran router response"));
-    const url = new URL("./tehran/routes.bin", document.baseURI).href;
+    const url = new URL("./tehran/routes.bin?v=" + edition, document.baseURI)
+      .href;
     router.postMessage({ url, x, z, u, v });
   });
   try {
