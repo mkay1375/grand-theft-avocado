@@ -38,7 +38,7 @@ function lettering() {
   );
   // Keep the ink above its frame at the far ends of the city grid.
   material.zOffset = -1;
-  material.zOffsetUnits = -128;
+  material.zOffsetUnits = -640;
   return material;
 }
 function plaque(i: number) {
