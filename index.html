@@ -14,16 +14,18 @@
     <canvas id="game"></canvas>
     <div id="hud">
       <header>
-        <svg viewBox="0 0 52 60" width="50">
-          <path
-            fill="#ccfc54"
-            d="M37 1C22-1 20 14 8 25-9 42 5 61 24 58 47 56 46 37 48 22 51 9 47 2 37 1"
-          />
-          <path
-            fill="#25402a"
-            d="M36 8C27 7 26 19 14 30 3 42 13 54 26 51 41 47 38 35 42 20 44 12 41 9 36 8"
-          />
-          <circle fill="#ccfc54" cx="24" cy="37" r="10" />
+        <svg viewBox="0 0 52 60" width="50" aria-hidden="true">
+          <g id="avocado-mark">
+            <path
+              fill="#ccfc54"
+              d="M37 1C22-1 20 14 8 25-9 42 5 61 24 58 47 56 46 37 48 22 51 9 47 2 37 1"
+            />
+            <path
+              fill="#25402a"
+              d="M36 8C27 7 26 19 14 30 3 42 13 54 26 51 41 47 38 35 42 20 44 12 41 9 36 8"
+            />
+            <circle fill="#ccfc54" cx="24" cy="37" r="10" />
+          </g>
         </svg>
         <div><small>GRAND THEFT</small>AVOCADO</div>
       </header>
@@ -81,8 +83,8 @@
     <dialog id="menu">
       <canvas
         id="overview"
-        width="1000"
-        height="1000"
+        width="1600"
+        height="1040"
         aria-label="District map with current route"
       ></canvas>
       <div>
@@ -114,7 +116,8 @@
           <a href="https://www.openstreetmap.org/copyright" target="_blank"
             >OpenStreetMap contributors</a
           >
-          · <a href="./roads.json" download>Street data</a> under
+          · <a href="./roads.json" download>Tajrish</a> ·
+          <a href="./north.json" download>North Tehran</a> under
           <a
             href="https://opendatacommons.org/licenses/odbl/1-0/"
             target="_blank"
@@ -124,12 +127,33 @@
         </footer>
       </div>
     </dialog>
-    <div id="load">LOADING TEHRAN…</div>
+    <div id="load">
+      <div class="load-brand" aria-label="Grand Theft Avocado">
+        <svg viewBox="0 0 52 60" aria-hidden="true">
+          <use href="#avocado-mark" />
+        </svg>
+        <div><small>GRAND THEFT</small>AVOCADO</div>
+      </div>
+      <div class="load-meter">
+        <div class="load-status">
+          <span id="load-stage" role="status">Starting the engine</span>
+          <span id="load-percent" aria-hidden="true"></span>
+        </div>
+        <progress
+          id="load-progress"
+          max="100"
+          aria-label="Loading Tehran"
+        ></progress>
+      </div>
+    </div>
     <script type="module">
       import("./src/main.ts").catch((error) => {
         const load = document.getElementById("load");
-        if (load)
-          load.textContent = "Could not load Tehran. Check WebGL 2 and reload.";
+        if (load) {
+          load.setAttribute("role", "alert");
+          load.querySelector(".load-meter").textContent =
+            "Could not load Tehran. Check your connection and WebGL 2, then reload.";
+        }
         console.error(error);
       });
     </script>

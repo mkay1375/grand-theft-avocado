@@ -10,6 +10,9 @@ import {
   surface,
 } from "./render";
 import { Shape } from "./geometry";
+import { Motion } from "./motion";
+import { phase, progress } from "./loading";
+import { overview } from "./overview";
 import { districts } from "./districts";
 import { actorFade, smoothstep } from "./fades";
 import R from "@dimforge/rapier3d-compat";
@@ -36,15 +39,35 @@ import {
 } from "./models";
 import { touchControls } from "./mobile";
 import { along, point, sidewalks, type Sidewalk } from "./sidewalks";
-import { closest, network, route, type Node } from "./routes";
+import {
+  closest,
+  closestConnected,
+  nearbyNodes,
+  stops,
+  route,
+  type Node,
+} from "./routes";
+import { broken, destroy, restoreDamage, roadsNear, thingsNear } from "./world";
 const el = (s: string) => document.getElementById(s)!;
-const cast = fetchActors(firstCast);
-await Promise.all([
+const assetReady = phase(
+  "Loading vehicles and scenery",
+  28,
+  78,
+  firstCast.length + 3,
+);
+const cast = fetchActors(firstCast, assetReady);
+const setup = Promise.all([
   R.init(),
   document.fonts.load("700 36px Vazirmatn", "سلام"),
   document.fonts.load("600 18px Inter"),
-]);
-const [stream] = await Promise.all([districts(), daylight, cast]);
+]).then(async () => {
+  assetReady();
+  const stream = await districts();
+  assetReady();
+  return stream;
+});
+const [stream] = await Promise.all([setup, daylight.then(assetReady), cast]);
+progress(81, "Building the streets");
 let arrived = 0;
 const rand = random(72);
 const world = new R.World({ x: 0, y: 0, z: 0 }),
@@ -60,6 +83,7 @@ const vec = (x: number, z: number, y = 0) => ({ x, y, z });
 const sin = Math.sin,
   cos = Math.cos;
 type Actor = Visual & {
+  motion: Motion;
   steer: number;
   brake: boolean;
   rb: R.RigidBody;
@@ -114,6 +138,7 @@ function spawn(
   const goal = closest(x, z);
   const actor: Actor = {
     ...model,
+    motion: new Motion(),
     steer: 0,
     brake: false,
     rb,
@@ -159,7 +184,17 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.wait = 0;
   o.panic = 0;
   o.age = 0;
-  o.rb.setTranslation(vec(x, z, terrain.height(x, z)), true);
+  // Teleports, recovery and recycling must not blend across the map.
+  const y = terrain.height(x, z);
+  o.body.position.set(x, y, z);
+  o.body.rotation.y = a;
+  if (o.chassis) {
+    const slope = terrain.incline(x, z, a);
+    o.body.rotation.x = slope.pitch;
+    o.body.rotation.z = slope.roll;
+  }
+  o.motion.remember(o.body);
+  o.rb.setTranslation(vec(x, z, y), true);
   o.rb.setRotation(up(a), true);
   o.rb.setLinvel(vec(0, 0), true);
   enable(o, true);
@@ -205,7 +240,25 @@ cars[0].goal = closest(-20, 471);
 assign(cars[1], -30, 493, 3.09);
 assign(cars[2], -24, 465, -0.05);
 assign(cars[3], -34, 462, 3.09);
-const paths = sidewalks(roads, asphaltOverhang, things);
+let paths: Sidewalk[] = [],
+  pathX = Infinity,
+  pathZ = Infinity;
+function localPaths(x: number, z: number) {
+  if (dist(pathX, pathZ, x, z) > 65) {
+    pathX = x;
+    pathZ = z;
+    // Spawn within 118 m. Keep a margin for movement between updates
+    // and include obstacles beyond the ends of the walkable sections.
+    paths = sidewalks(
+      roadsNear(x, z, 245),
+      asphaltOverhang,
+      thingsNear(x, z, 245),
+      { x, z },
+      210,
+    );
+  }
+  return paths;
+}
 function placePedestrian(o: Actor, path: Sidewalk, distance: number) {
   const { x, z } = point(path, distance);
   if (actors.some((b) => b.active && dist(b.x, b.z, x, z) < 3)) return;
@@ -219,7 +272,7 @@ for (let i = 0; i < 8; i++) {
   const target = { x: i % 2 ? -40 : -14, z: 515 - i * 5 - rand() * 3 };
   let best = 5;
   let nearest: Sidewalk | undefined;
-  for (const path of paths) {
+  for (const path of localPaths(hero.x, hero.z)) {
     const p = point(path, along(path, target));
     const d = dist(p.x, p.z, target.x, target.z);
     if (d < best) {
@@ -231,20 +284,18 @@ for (let i = 0; i < 8; i++) {
 }
 const colliders = new Map<Thing, R.Collider>();
 function loadPhysics(x: number, z: number) {
+  // Keep the entire inner square, including its corners. Removing the
+  // corners by radius made Rapier recreate the same colliders every update.
+  const local = (o: Thing) =>
+    Math.abs(o.x - x) <= 148 && Math.abs(o.z - z) <= 148;
   for (const [t, c] of colliders)
-    if (t.hp <= 0 || dist(t.x, t.z, x, z) > 165) {
+    if (t.hp <= 0 || (!local(t) && dist(t.x, t.z, x, z) > 165)) {
       hits.delete(c.handle);
       world.removeCollider(c, true);
       colliders.delete(t);
     }
-  for (const t of things) {
-    if (
-      t.hp <= 0 ||
-      Math.abs(t.x - x) > 148 ||
-      Math.abs(t.z - z) > 148 ||
-      colliders.has(t)
-    )
-      continue;
+  for (const t of thingsNear(x, z, 148)) {
+    if (t.hp <= 0 || !local(t) || colliders.has(t)) continue;
     const depth = t.kind === "building" ? foundationDepth : 0;
     const c = world.createCollider(
       R.ColliderDesc.cuboid(t.w / 2, (t.h + depth) / 2, t.d / 2)
@@ -344,6 +395,8 @@ let t = 0,
   cool = 0,
   look = -0.05,
   pitch = 0.146,
+  followYaw = 0,
+  followPitch = 0,
   drag = false,
   paused = false,
   muted = false,
@@ -429,6 +482,7 @@ function patrolAudio(f: Actor) {
 }
 const keys = new Set<string>();
 function recover() {
+  followYaw = followPitch = 0;
   arrived = t;
   enable(player, false);
   player.hp = 100;
@@ -453,6 +507,7 @@ function recover() {
   message("Shariati Street");
 }
 function enter() {
+  followYaw = followPitch = 0;
   if (driver) {
     const o = driver;
     if (Math.abs(o.v) > 9) {
@@ -512,6 +567,7 @@ function damage(o: Actor | Thing, amount: number) {
   if ("kind" in o) {
     updateAt = 0;
     falling.push({ item: o, age: 0 });
+    destroy(o);
     save();
     burst(o.x, o.z, 30, o.kind === "building" ? 2 : 0.6);
   } else if (o === player || o === driver) {
@@ -608,14 +664,22 @@ function pause() {
   paused = !paused;
   releaseInput();
   if (paused) {
-    overview();
+    overview(
+      el("overview") as HTMLCanvasElement,
+      driver ?? player,
+      path,
+      stage,
+    );
     menu.showModal();
     if (gain) gain.gain.value = 0;
     if (sirenGain)
       sirenGain.gain
         .cancelScheduledValues(0)
         .setValueAtTime(0, context!.currentTime);
-  } else menu.close();
+  } else {
+    prev = performance.now();
+    menu.close();
+  }
 }
 menu.oncancel = (e) => {
   e.preventDefault();
@@ -655,6 +719,7 @@ window.addEventListener("pointerup", () => {
   if (context?.state === "suspended") void context.resume();
 });
 function turnCamera(dx: number, dy: number) {
+  followYaw = followPitch = 0;
   look -= dx * 0.005;
   pitch = clamp(pitch + dy * 0.003, -0.42, 0.51);
 }
@@ -736,8 +801,10 @@ function drive(o: Actor, dt: number) {
     true,
   );
   if (!drag) {
-    look += delta(o.a - look) * dt * 6;
-    pitch += (0.146 - pitch) * dt * 4;
+    followYaw = delta(o.a - look) * dt * 6;
+    followPitch = (0.146 - pitch) * dt * 4;
+    look += followYaw;
+    pitch += followPitch;
   }
 }
 function walk(o: Actor) {
@@ -757,14 +824,15 @@ function walk(o: Actor) {
   );
 }
 function populate(f: Actor) {
-  const pool = network.filter((n) => {
+  const pool = nearbyNodes(f.x, f.z, 118).filter((n) => {
     const d = dist(f.x, f.z, n.x, n.z);
     return d > 42 && d < 118;
   });
-  const nearby = paths.filter((path) => {
+  const nearby = localPaths(f.x, f.z).filter((path) => {
     const p = point(path, along(path, f));
     return dist(p.x, p.z, f.x, f.z) < 118;
   });
+  const valid = pool.filter((n) => n.main);
   for (const o of actors.slice(2)) {
     if (o === driver || o.wait > 0) continue;
     if (!o.ai && dist(o.x, o.z, f.x, f.z) > 150) o.ai = true;
@@ -787,7 +855,7 @@ function populate(f: Actor) {
       }
       continue;
     }
-    const valid = pool.filter((n) => n.main);
+
     const n = (valid.length ? valid : pool)[
       Math.floor(rand() * (valid.length || pool.length))
     ];
@@ -877,6 +945,7 @@ const recycleDistance = 145;
 let updateAt = 0;
 function step(dt: number) {
   t += dt;
+  followYaw = followPitch = 0;
   if (failed && t > failed) recover();
   const f = driver ?? player;
   if (wanted > 0 && t >= policeTrackUntil && t - lastPoliceContact > 9) {
@@ -891,6 +960,7 @@ function step(dt: number) {
   for (const o of actors) {
     o.wait -= dt;
     if (!o.active) continue;
+    o.motion.remember(o.body);
     if (o === f && !failed) {
       if (driver) drive(o, dt);
       else walk(o);
@@ -954,6 +1024,7 @@ function step(dt: number) {
           o.a + Math.PI,
         );
         look = o.a;
+        followYaw = followPitch = 0;
         message("District boundary");
       }
       // Rapier resolves planar motion. Project the resulting position, even
@@ -1003,12 +1074,6 @@ function step(dt: number) {
     }
   fragments(dt);
 }
-const stops: [string, number, number][] = [
-  ["Tajrish Square", -450, -201],
-  ["Valiasr Street", -969, -113],
-  ["Darband Street", -40, -368],
-  ["Shariati Street", -22, 523],
-];
 let stage = 0,
   path: Node[] = [],
   nextRoute = 0,
@@ -1022,7 +1087,7 @@ function save() {
         cash,
         currency: "IRR",
         stage,
-        broken: things.flatMap((o, i) => (o.hp <= 0 ? [i] : [])),
+        broken: [...broken],
       }),
     );
   } catch {
@@ -1041,11 +1106,7 @@ try {
     // Older saves used 1,250 starting units and a 500-unit reward.
     const legacy = progress.currency === undefined;
     cash = legacy ? progress.cash * 1000 : progress.cash;
-    for (const i of progress.broken) {
-      const o = things[i];
-      if (!o) continue;
-      o.hp = 0;
-    }
+    restoreDamage(progress.broken);
     if (legacy) save();
   }
 } catch {
@@ -1062,16 +1123,16 @@ function rials(amount: number) {
 }
 function updateBalance() {
   el("cash").textContent = rials(cash);
-  el("task").textContent = "Reach " + stops[stage][0] + " for " + rials(reward);
+  el("task").textContent =
+    "Reach " + stops[stage].name + " for " + rials(reward);
 }
 updateBalance();
-const goal = () => closest(stops[stage][1], stops[stage][2], true);
+const goal = () => stops[stage].node;
 function navigate(f: Actor) {
   const g = goal();
-  path = route(closest(f.x, f.z), g);
   let min = Infinity;
-  for (const r of roads) {
-    if (Math.abs(r[0] - f.x) > 210 || Math.abs(r[1] - f.z) > 210) continue;
+  street = "North Tehran";
+  for (const r of roadsNear(f.x, f.z, 210)) {
     const d = near(f.x, f.z, r);
     if (d < min && r[5]) {
       street = r[5];
@@ -1083,9 +1144,10 @@ function navigate(f: Actor) {
     stage = (stage + 1) % stops.length;
     save();
     updateBalance();
-    message("Earned " + rials(reward) + " • Next stop " + stops[stage][0]);
+    message("Earned " + rials(reward) + " • Next stop " + stops[stage].name);
     sound(900);
   }
+  path = route(closestConnected(f.x, f.z), goal());
   el("street").innerHTML = "";
   el("street").append(street, " ");
   const district = document.createElement("small");
@@ -1095,7 +1157,24 @@ function navigate(f: Actor) {
 }
 const map = el("map") as HTMLCanvasElement,
   ctx = map.getContext("2d")!;
+let radarX = Infinity,
+  radarZ = Infinity;
+const lanes = [7, 10, 12].map((width) => ({ width, lines: new Path2D() }));
 function radar(f: Actor) {
+  // The radar's furthest corner is 201 m from the centre of the car.
+  if (dist(f.x, f.z, radarX, radarZ) > 80) {
+    radarX = f.x;
+    radarZ = f.z;
+    const local = roadsNear(f.x, f.z, 295);
+    for (const lane of lanes) {
+      lane.lines = new Path2D();
+      for (const [x, z, u, v, w] of local)
+        if (w === lane.width) {
+          lane.lines.moveTo(x, z);
+          lane.lines.lineTo(u, v);
+        }
+    }
+  }
   const c = ctx;
   c.fillStyle = "#192025eb";
   c.fillRect(0, 0, 460, 300);
@@ -1105,21 +1184,17 @@ function radar(f: Actor) {
   c.rotate(look);
   c.translate(-f.x, -f.z);
   c.lineJoin = c.lineCap = "round";
-  for (const w of [7, 10, 12]) {
-    c.beginPath();
-    for (const [x, z, u, v, width] of roads) {
-      if (width !== w || Math.abs(x - f.x) > 350 || Math.abs(z - f.z) > 350)
-        continue;
-      c.moveTo(x, z);
-      c.lineTo(u, v);
-    }
-    c.strokeStyle = w === 7 ? "#596368" : "#889398";
-    c.lineWidth = w * 0.85;
-    c.stroke();
+  for (const { width, lines } of lanes) {
+    c.strokeStyle = width === 7 ? "#596368" : "#889398";
+    c.lineWidth = width * 0.85;
+    c.stroke(lines);
   }
   c.beginPath();
   c.moveTo(f.x, f.z);
-  for (const n of path) c.lineTo(n.x, n.z);
+  for (const n of path) {
+    c.lineTo(n.x, n.z);
+    if (Math.abs(n.x - f.x) > 210 || Math.abs(n.z - f.z) > 210) break;
+  }
   c.lineWidth = 5;
   c.strokeStyle = "#ffcb32";
   c.stroke();
@@ -1157,57 +1232,6 @@ function radar(f: Actor) {
   c.fillStyle = "white";
   c.textAlign = "center";
   c.fillText("N", nx, nz + 8);
-}
-function overview() {
-  const c = (el("overview") as HTMLCanvasElement).getContext("2d")!;
-  const f = driver ?? player;
-  c.fillStyle = "#192025";
-  c.fillRect(0, 0, 1000, 1000);
-  c.save();
-  c.translate(655, 397);
-  c.scale(0.37, 0.37);
-  c.lineJoin = c.lineCap = "round";
-  for (const w of [7, 10, 12]) {
-    c.beginPath();
-    for (const [x, z, u, v, width] of roads)
-      if (width === w) {
-        c.moveTo(x, z);
-        c.lineTo(u, v);
-      }
-    c.lineWidth = w === 7 ? 4 : 9;
-    c.strokeStyle = w === 7 ? "#495256" : "#7b898c";
-    c.stroke();
-  }
-  c.lineWidth = 17;
-  c.strokeStyle = "#ffcb32";
-  c.beginPath();
-  c.moveTo(f.x, f.z);
-  for (const n of path) c.lineTo(n.x, n.z);
-  c.stroke();
-  c.font = "600 44px Inter";
-  c.lineWidth = 15;
-  c.strokeStyle = "#12161c";
-  for (const [i, [name, x, z]] of stops.entries()) {
-    const n = closest(x, z, true);
-    c.fillStyle = i === stage ? "#ffcb32" : "#f3f5f8";
-    c.beginPath();
-    c.arc(n.x, n.z, 22, 0, 7);
-    c.fill();
-    c.strokeText(name, n.x + 34, n.z - 30);
-    c.fillText(name, n.x + 34, n.z - 30);
-  }
-  c.translate(f.x, f.z);
-  c.rotate(-f.a);
-  c.fillStyle = "#ccfc54";
-  c.beginPath();
-  c.moveTo(0, -46);
-  c.lineTo(30, 34);
-  c.lineTo(0, 22);
-  c.lineTo(-30, 34);
-  c.closePath();
-  c.stroke();
-  c.fill();
-  c.restore();
 }
 const stars = Array.from({ length: 5 }, () => {
   el("stars").insertAdjacentHTML(
@@ -1282,18 +1306,22 @@ function hud(f: Actor) {
   }
 }
 let prev = performance.now(),
-  acc = 0,
+  lead = 0,
   lastHud = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - prev) / 1000);
+  const dt = clamp((now - prev) / 1000, 0, 0.1);
   prev = now;
   if (paused) return;
-  acc += dt;
-  while (acc >= 1 / 60) {
+  // Integrate up to the first tick at or beyond the display time.
+  // A fractional frame uses both bounding poses, without waiting an
+  // extra tick for input or predicting motion through an obstacle.
+  lead -= dt;
+  while (lead < -1e-9) {
     step(1 / 60);
-    acc -= 1 / 60;
+    lead += 1 / 60;
   }
+  const back = Math.max(0, lead * 60);
   // Fade the world under the HUD. Controls and physics remain live.
   const reveal = Math.min(
     smoothstep(t - arrived, 0, 0.65),
@@ -1307,18 +1335,22 @@ function frame(now: number) {
     gain.gain.value = driver && !muted ? 0.065 : 0;
     motor.frequency.value = 44 + Math.abs(f.v) * 4;
   }
+  if (back)
+    for (const o of actors)
+      if (o.active) o.motion.present(o.body, !!o.chassis, back);
+  const { x, y, z } = f.body.position;
+  const yaw = look - followYaw * back;
   const d = driver ? 6.96 : 3.85,
     h = driver ? 2.73 : 2.08;
   const side = driver ? 0 : 0.63;
   const offset = new Vector3(
-    sin(look) * d + cos(look) * side,
+    sin(yaw) * d + cos(yaw) * side,
     0,
-    cos(look) * d - sin(look) * side,
+    cos(yaw) * d - sin(yaw) * side,
   );
-  const y = terrain.height(f.x, f.z);
-  offset.y = terrain.height(f.x + offset.x, f.z + offset.z) - y;
+  offset.y = terrain.height(x + offset.x, z + offset.z) - y;
   const collision = world.castRay(
-    new R.Ray(vec(f.x, f.z, y + h), offset),
+    new R.Ray(vec(x, z, y + h), offset),
     1 + 1.8 / d,
     true,
     undefined,
@@ -1334,24 +1366,27 @@ function frame(now: number) {
         : 0.22;
     offset.scaleInPlace(clamp(collision.timeOfImpact - clearance / d, 0.04, 1));
   }
-  camera.position.set(f.x + offset.x, y + h + offset.y, f.z + offset.z);
+  camera.position.set(x + offset.x, y + h + offset.y, z + offset.z);
   // Frame the actor along the actual line from the camera to the car.
   // A sudden change in local grade at a grid line needn't snap the view.
   const viewPitch =
-    pitch + Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
+    pitch -
+    followPitch * back +
+    Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
   camera.setTarget(
     camera.position.add(
       new Vector3(
-        -sin(look) * cos(viewPitch),
+        -sin(yaw) * cos(viewPitch),
         -sin(viewPitch),
-        -cos(look) * cos(viewPitch),
+        -cos(yaw) * cos(viewPitch),
       ),
     ),
   );
-  moveSun(f.x, y, f.z);
-  stream(f.x, f.z, t, sceneryChanged);
+  moveSun(x, y, z);
+  stream(x, z, t, sceneryChanged);
   sceneryChanged = false;
-  draw(f.x, y, f.z);
+  draw(x, y, z);
+  if (back) for (const o of actors) if (o.active) o.motion.restore(o.body);
   if (t >= lastHud) {
     hud(f);
     lastHud = t + 1 / 30;
@@ -1360,7 +1395,12 @@ function frame(now: number) {
 step(1 / 60);
 stream(hero.x, hero.z, t, true);
 moveSun(hero.x, hero.body.position.y, hero.z);
+progress(92, "Preparing graphics");
 await scene.whenReadyAsync();
+// Paint the completed bar for one frame before revealing the game.
+await new Promise(requestAnimationFrame);
+progress(100, "Ready");
+await new Promise(requestAnimationFrame);
 prev = performance.now();
 el("load").remove();
 requestAnimationFrame(frame);

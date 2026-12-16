@@ -1,6 +1,6 @@
 # Grand Theft Avocado
 
-A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set around Tajrish in northern Tehran. Start on Shariati Street with 1,250,000 IRR and follow the yellow route to earn 500,000 IRR at each checkpoint. The route loops through Tajrish Square, Valiasr Street, Darband Street and Shariati Street. Press H or tap Pause for the district map.
+A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set in northern Tehran from the Sadr Expressway corridor to the Alborz foothills. Start on Shariati Street with 1,250,000 IRR and follow the yellow route to earn 500,000 IRR at each checkpoint. The first four stops are Tajrish Square, Valiasr Street, Darband Street and Shariati Street. The circuit continues through Sadr, Imam Ali, Ajudaniyeh, Jamshidieh, Qeytarieh, Darband Square, Velenjak, Evin and Parkway. Press H or tap Pause for the district map.
 
 ## Run locally
 
@@ -53,6 +53,12 @@ The green percentage under the speedometer shows the local grade in the directio
 ```sh
 npm run build
 npm test
+node tools/loading.mjs
+node tools/pacing.mjs
+node tools/network.mjs
+node tools/blocks.mjs
+node tools/routing.mjs
+node tools/districts.mjs
 node tools/mobile.mjs
 node tools/police.mjs
 node tools/pedestrians.mjs
@@ -65,9 +71,15 @@ npm run preview
 
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
 
+The pacing test feeds the game uneven display intervals and verifies that the camera follows the rendered car without repeated poses between 60 Hz simulation ticks. It checks the first frame after recovery as well.
+
+The loading test delays required files and simulates a failed download before a reload. The progress bar reflects completed map, model, physics and rendering work. It reaches 100% when the scene is playable. Additional traffic downloads in the background.
+
 The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
-The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. Use a physical phone for mobile performance measurements.
+The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. To compare against an earlier production build on the same GPU, run `node tools/drive.mjs --compare path/to/previous/dist`. It alternates the starting order over three pairs and reports medians for loading time, FPS, frame intervals, long frames and V8 heap usage. Heap usage excludes GPU and native allocations. Use a physical phone for mobile performance measurements.
+
+The network, blocks and routing tests check the shipped OSM network, park coverage, lot clearance, route search and graph connectivity. The district test samples elevations and grades along five roads, checks the rendered asphalt and nearby collisions, and verifies that destroyed buildings stay gone after leaving an area and reloading.
 
 ## GitHub Pages
 
@@ -79,15 +91,15 @@ Commit source changes from the project root and push to `main`. Generated files 
 
 ## World and limits
 
-The playable area measures roughly 2.55 × 2.49 km. Roads use 4,207 segments from OpenStreetMap in approximate local meters. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines procedural scenery, elevation data and local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. Destruction uses damage thresholds, animated collapse and temporary debris. Roads, the ground and background stay intact.
+The playable area measures 10.75 × 6.55 km (about 70.4 km²). It includes the Sadr corridor and its approaches, the north toward Darband and Jamshidieh, Evin in the west and the Imam Ali interchange in the east. Roads use 28,694 segments from OpenStreetMap in approximate local metres. The game has one road surface, with the lower carriageways of Sadr. The import omits its upper deck and underground tunnels. Road widths are assigned by street class. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines procedural scenery, elevation data and local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. Destruction uses damage thresholds, animated collapse and temporary debris. Roads, the ground and background stay intact.
 
 The terrain rises about 40 m from the starting car on Shariati Street to Tajrish Square. Streets, sidewalks, buildings and actors share one height field. The game uses the original elevations at real scale. It estimates grade from the height difference between points one metre ahead and behind the vehicle. The source measures terrain at roughly 25 × 31 m intervals here. Short ramps, bridges, tunnels and road camber are unresolved, and local terrain can be steeper than the paved road. Rapier resolves horizontal movement and the game sets each actor's elevation after each physics step.
 
 ## Rendering
 
-Babylon.js runs the entire playable scene. Rapier and the controls, routing, economy and saves stay in the original simulation. Materials use HDR image-based lighting, a directional sun, filtered shadow maps, atmospheric fog and ACES tone mapping. Compatible desktop GPUs also use screen-space ambient occlusion and a local cubemap of the surrounding buildings, pavement and trees. The cubemap updates every 12 metres of travel. Coarse-pointer devices use the HDR environment for reflections and skip the additional screen-space pass.
+Babylon.js runs the entire playable scene. Rapier and the controls, routing, economy and saves stay in the original simulation. Materials use HDR image-based lighting, a directional sun, filtered shadow maps, atmospheric fog and ACES tone mapping. Compatible desktop GPUs also use screen-space ambient occlusion and a local cubemap of the surrounding buildings, pavement and trees. The cubemap updates every 12 metres of travel and includes only nearby pavement. Coarse-pointer devices use the HDR environment for reflections and skip the additional screen-space pass.
 
-The game loads the initial actor set first and fills the remaining traffic and pedestrian slots in the background. Geometry and materials are shared. Static meshes are grouped into districts and rendered with Babylon thin instances. Distance is measured from the controlled actor and scenery updates every 2.5 metres or during a collapse.
+The game loads the initial actor set first and fills the remaining traffic and pedestrian slots in the background. Geometry and materials are shared. Static meshes are grouped into districts and rendered with Babylon thin instances. Distance is measured from the controlled actor and scenery updates every 2.5 metres or during a collapse. The game prepares distant road meshes in small batches, with a target of 1.5 ms of work per frame. At rendering time it interpolates actors and camera between physics ticks and samples the actual terrain at the displayed position.
 
 | Range | Typical detail |
 | --- | --- |
@@ -106,14 +118,14 @@ Vehicle contact shadows follow the ground as the chassis leans. The renderer ali
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
 - `src/fades.ts` fades pedestrians, traffic, patrols and their shadows in at spawn and out as they move into the distance.
 - `src/render.ts` sets up Babylon.js, the camera, shadows, HDR environment and reflections.
-- `src/city.ts` generates the stable road and scenery layout. `src/districts.ts`, `src/batches.ts`, `src/buildings.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
+- `src/city.ts` preserves the original scenery order. `src/world.ts` indexes roads, parks and scenery. `src/blocks.ts` generates the new neighbourhoods in reproducible 200 m cells near the player. `src/districts.ts`, `src/batches.ts`, `src/buildings.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
 - `src/art.ts` draws Persian storefronts, the license plate atlas and paving.
 - `src/streets.ts` wraps a panoramic texture around the camera. `src/panorama.ts` shares the projection, sun direction and haze color with the offline renderer.
 - `src/terrain.ts` uses bilinear interpolation between the native elevation samples. The renderer streams 200 m tiles and splits pavement, roads and markings along the source grid lines.
 - `src/carPaint.ts` and `src/carTrim.ts` create vehicle finishes, lamps, badges and roof fittings.
 - `src/models.ts` instantiates the glTF assets, samples skeletal clips, and drives the steering, suspension, wheels, lights and passengers.
 - `src/portraits.ts` adds facial shading, hair detail, glasses and relaxed hands. `src/tailoring.ts` adjusts the shared clothing and hair meshes before the game creates individual characters.
-- `src/routes.ts` builds the road graph and calculates routes.
+- `src/routes.ts` defines the stops. `src/roadGraph.ts` indexes junctions and uses A* to find connected routes. `src/overview.ts` draws the full street network only on pause.
 - `src/sidewalks.ts` finds walkable stretches beside the roads, excluding junctions and scenery. Pedestrians turn back at the ends of these stretches.
 
 ## Asset workflow and scope
@@ -126,8 +138,10 @@ The sky dome uses one 4096 × 1024 WebP. The view faces the Alborz range to the 
 
 ## Credits and data
 
-The playable terrain uses the same [Mapzen Skadi N35E051 tile](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz) as the panorama. Rebuild `public/terrain.bin` with `node tools/terrain.mjs path/to/N35E051.hgt.gz`. The tool copies a 192 × 156 window starting at zero-based column 1450, row 632 and checks every elevation against the source. The crop retains the [Skadi format](https://github.com/tilezen/joerd/blob/master/docs/formats.md#skadi) of signed big-endian 16-bit metres on a one-arc-second grid, with no filtering or resampling. The game uses the road map's origin and scale and subtracts 1,600 m for local Y coordinates. Only the distant panorama uses exaggerated relief.
+The playable terrain uses the same [Mapzen Skadi N35E051 tile](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz) as the panorama. Rebuild `public/terrain.bin` with `node tools/terrain.mjs path/to/N35E051.hgt.gz`. The tool copies a 540 × 310 window starting at zero-based column 1320, row 550 and checks every elevation against the source. The crop retains the [Skadi format](https://github.com/tilezen/joerd/blob/master/docs/formats.md#skadi) of signed big-endian 16-bit metres on a one-arc-second grid, with no filtering or resampling. The game uses the road map's origin and scale and subtracts 1,600 m for local Y coordinates. Only the distant panorama uses exaggerated relief.
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The derived street database in [public/roads.json](public/roads.json) is provided under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Each segment stores start X/Z, end X/Z, game road width, street label and a one-way flag. Rebuild with `node tools/roads.mjs path/to/map.json` using an OSM JSON extract with bounds 51.415,35.791,51.444,35.814. Reset stored damage when changing the map or procedural generation order.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The derived street and park database in [public/roads.json](public/roads.json) and [public/north.json](public/north.json) is provided under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Each segment stores start X/Z, end X/Z, game road width, street label and a one-way flag. The original 4,207 sections in `roads.json` retain their ordering for saved damage. They were built with `node tools/roads.mjs path/to/map.json` using an OSM extract with bounds 51.415,35.791,51.444,35.814.
+
+The extension adds 24,487 sections and 124 park and garden polygons. Its source is an Overpass snapshot from 2026-12-15 UTC. To refresh, run the query in [tools/north.mjs](tools/north.mjs), save the JSON response and run `node tools/north.mjs path/to/overpass.json` followed by `node tools/network.mjs path/to/overpass.json`. The importer clips ways, removes duplicate sections and aligns the added streets with the original coordinate system. Changing the source or generation order can change object IDs in affected cells.
 
 Model attribution, material sources, and software and font licenses are in [public/licenses.txt](public/licenses.txt).

@@ -1,68 +1,27 @@
-import { roads, dist, bounds } from "./city";
-export type Node = {
-  x: number;
-  z: number;
-  next: Node[];
-  traffic: Node[];
-  main: boolean;
-};
-const nodes = new Map<number, Node>();
-function node(x: number, z: number, w: number) {
-  const k = x * 10000 + z;
-  if (!nodes.has(k)) nodes.set(k, { x, z, next: [], traffic: [], main: false });
-  const n = nodes.get(k)!;
-  n.main ||= w >= 10;
-  return n;
+import { roads, bounds } from "./city";
+import { roadGraph } from "./roadGraph";
+
+export type { Node } from "./roadGraph";
+export const { network, closest, closestConnected, nearbyNodes, route } =
+  roadGraph(roads, bounds);
+
+function stop(name: string, x: number, z: number, label = name) {
+  return { name, label, node: closestConnected(x, z) };
 }
-for (const [x, z, u, v, w, , oneWay] of roads) {
-  const a = node(x, z, w),
-    b = node(u, v, w);
-  a.next.push(b);
-  b.next.push(a);
-  a.traffic.push(b);
-  if (!oneWay) b.traffic.push(a);
-}
-export const network = [...nodes.values()].filter(
-  (n) =>
-    n.x >= bounds[0] &&
-    n.x <= bounds[1] &&
-    n.z >= bounds[2] &&
-    n.z <= bounds[3],
-);
-export function closest(x: number, z: number, main = false) {
-  let best = Infinity,
-    at = network[0];
-  for (const n of network) {
-    if (main && !n.main) continue;
-    const d = (n.x - x) ** 2 + (n.z - z) ** 2;
-    if (d < best) {
-      best = d;
-      at = n;
-    }
-  }
-  return at;
-}
-export function route(start: Node, end: Node) {
-  const frontier = [start],
-    score = new Map([[start, 0]]),
-    prev = new Map<Node, Node>();
-  while (frontier.length) {
-    frontier.sort((a, b) => score.get(b)! - score.get(a)!);
-    const n = frontier.pop()!;
-    if (n === end) {
-      const path = [n];
-      while (path[0] !== start) path.unshift(prev.get(path[0])!);
-      return path;
-    }
-    for (const v of n.next) {
-      const cost =
-        score.get(n)! + dist(v.x, v.z, n.x, n.z) * (v.main ? 1 : 1.75);
-      if (cost < (score.get(v) ?? Infinity)) {
-        prev.set(v, n);
-        score.set(v, cost);
-        if (!frontier.includes(v)) frontier.push(v);
-      }
-    }
-  }
-  return [start, end];
-}
+
+// Keep the first four indices stable for existing checkpoint saves.
+export const stops = [
+  stop("Tajrish Square", -450, -201, "Tajrish"),
+  stop("Valiasr Street", -969, -113, "Valiasr"),
+  stop("Darband Street", -40, -368, "Darband St"),
+  stop("Shariati Street", -22, 523, "Shariati"),
+  stop("Sadr Expressway", 1096, 2081, "Sadr Expy"),
+  stop("Imam Ali Expressway", 5185, 1518, "Imam Ali"),
+  stop("Ajudaniyeh", 4755, -814),
+  stop("Jamshidieh Park", 2859, -2125, "Jamshidieh"),
+  stop("Qeytarieh", 1517, 1235),
+  stop("Darband Square", -729, -1697, "Darband"),
+  stop("Velenjak", -3200, -896),
+  stop("Evin", -4254, 1365),
+  stop("Parkway", -1749, 1535),
+];

@@ -89,8 +89,15 @@ try {
     // to the left. Only a patrol tracking the player will turn.
     function tracks(o, distance) {
       place(o, hero.x + distance, hero.z, 0);
-      const straight = { x: o.x, z: o.z - 20, next: [] };
+      // Use real node IDs and component membership for the indexed router.
+      const straight = {
+        ...closest(o.x, o.z - 20),
+        x: o.x,
+        z: o.z - 20,
+        next: [],
+      };
       o.goal = {
+        ...closest(o.x, o.z),
         x: o.x,
         z: o.z,
         traffic: [straight],

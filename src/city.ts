@@ -1,13 +1,27 @@
+import { phase } from "./loading";
 import { random } from "./art";
 import { heightField } from "./terrain";
-export type Road = [number, number, number, number, number, string, number];
+import type { Road, North } from "./region";
+export { bounds } from "./region";
+export type { Road } from "./region";
 export const asphaltOverhang = 0.335;
-export const [roads, terrain] = await Promise.all([
-  fetch("./roads.json").then((r): Promise<Road[]> => r.json()),
-  fetch("./terrain.bin")
-    .then((r) => r.arrayBuffer())
-    .then(heightField),
+const mapReady = phase("Loading the map", 10, 25, 3);
+async function download<T>(url: string, decode: (r: Response) => Promise<T>) {
+  const response = await fetch(url);
+  if (!response.ok) throw Error("Failed to load " + url);
+  const result = await decode(response);
+  mapReady();
+  return result;
+}
+const [central, field, north] = await Promise.all([
+  download<Road[]>("./roads.json", (r) => r.json()),
+  download("./terrain.bin", (r) => r.arrayBuffer().then(heightField)),
+  download<North>("./north.json", (r) => r.json()),
 ]);
+export const terrain = field,
+  roads = central.concat(north.roads),
+  parks = north.parks;
+export const centralCount = central.length;
 export const clamp = (n: number, a: number, b: number) =>
   Math.max(a, Math.min(b, n));
 export const dist = (x: number, z: number, u: number, v: number) =>
@@ -19,7 +33,6 @@ export function near(x: number, z: number, r: Road) {
     f = clamp(((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz), 0, 1);
   return dist(x, z, a + f * dx, b + f * dz);
 }
-export const bounds = [-1680, 875, -969, 1520];
 // The steepest lots drop almost nine metres from centre to corner.
 export const foundationDepth = 10;
 const rand = random(347);
@@ -40,11 +53,10 @@ export type Thing = {
 export const things: Thing[] = [];
 const occ = new Set<number>(),
   id = (x: number, z: number) => Math.round(x / 2) * 5000 + Math.round(z / 2);
-export const areas = roads
-  .filter((r) => r[4] >= 10)
-  .sort((a, b) => b[4] - a[4]);
+// Keep the original seed and input order for saved damage indices.
+const areas = central.filter((r) => r[4] >= 10).sort((a, b) => b[4] - a[4]);
 function layout() {
-  for (const [x, z, u, v, w] of roads) {
+  for (const [x, z, u, v, w] of central) {
     const a = Math.atan2(u - x, v - z),
       l = dist(x, z, u, v),
       s = Math.sin(a),
@@ -125,7 +137,7 @@ function layout() {
   }
   for (const [x, z, u, v, w, street] of [
     ...areas,
-    ...roads.filter((r) => r[4] < 10),
+    ...central.filter((r) => r[4] < 10),
   ]) {
     const a = Math.atan2(u - x, v - z),
       s = Math.sin(a),
@@ -161,6 +173,7 @@ function layout() {
   place(-12.2, 488, 0.28, 0.28, 0, 6.6, "sign", 20);
 }
 layout();
+occ.clear();
 // Adapt existing lots so indexes in pre-upgrade destruction saves stay stable.
 for (const o of things)
   if (o.kind === "building") {

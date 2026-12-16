@@ -1,14 +1,15 @@
 // A byte-for-byte crop of N35E051. HGT rows run north to south.
 // Invert the local projection in tools/roads.mjs at 51.434 E, 35.805 N.
-const col = 1450,
-  row = 632;
+// Include the full 1,100 m rendering margin around the playable area.
+const col = 1320,
+  row = 550;
 const dx = 90200 / 3600,
   dz = 111000 / 3600;
 export const grid = {
   col,
   row,
-  width: 192,
-  height: 156,
+  width: 540,
+  height: 310,
   dx,
   dz,
   x: (col - 0.434 * 3600) * dx,

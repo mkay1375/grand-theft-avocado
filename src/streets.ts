@@ -1,7 +1,9 @@
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { roads, dist, asphaltOverhang, near, terrain, type Road } from "./city";
 import { Shape, type Point } from "./geometry";
 import { grid } from "./terrain";
+import { inPark, roadsNear } from "./world";
 import { capture, mapped, scene, surface } from "./render";
 import { paving } from "./art";
 import { azimuth, elevation, skyIntensity } from "./panorama";
@@ -48,9 +50,9 @@ function skyDome() {
 // A triangle spanning two DEM cells would cut across a crest or fill a dip.
 // Split its edges at each grid line before lifting the vertices. All input
 // triangles are smaller than a cell, so each axis needs at most one cut.
-function drape(shape: Shape) {
+function* drape(shape: Shape) {
   const { pos, normal, indices, uv, colors } = shape;
-  function cut(axis: number, origin: number, spacing: number) {
+  function* cut(axis: number, origin: number, spacing: number) {
     function edge(a: number, b: number, line: number) {
       const start = pos[3 * a + axis];
       const t = (line - start) / (pos[3 * b + axis] - start);
@@ -71,6 +73,7 @@ function drape(shape: Shape) {
     }
     const end = indices.length;
     for (let k = 0; k < end; k += 3) {
+      if (k % (3 * 2048) === 0) yield;
       let a = indices[k],
         b = indices[k + 1],
         c = indices[k + 2];
@@ -96,9 +99,10 @@ function drape(shape: Shape) {
       if (q !== c) indices.push(p, c, q);
     }
   }
-  cut(0, grid.x, grid.dx);
-  cut(2, grid.z, grid.dz);
+  yield* cut(0, grid.x, grid.dx);
+  yield* cut(2, grid.z, grid.dz);
   for (let i = 0; i < pos.length; i += 3) {
+    if (i % (3 * 1024) === 0) yield;
     const x = pos[i],
       z = pos[i + 2];
     pos[i + 1] += terrain.height(x, z);
@@ -110,11 +114,89 @@ function drape(shape: Shape) {
     normal[i + 1] = ny;
     normal[i + 2] = -dz * ny;
   }
+}
+
+// Build the pavement on the elevation grid directly. Subdivide each span
+// evenly to at most 2.5 m, keeping identical coordinates on adjacent edges.
+function samples(start: number, origin: number, spacing: number) {
+  const points = [start];
+  const end = start + 200;
+  function span(to: number) {
+    const from = points.at(-1)!;
+    const n = Math.ceil((to - from) / 2.5);
+    for (let i = 1; i < n; i++) points.push(from + ((to - from) * i) / n);
+    points.push(to);
+  }
+  for (let i = Math.floor((start - origin) / spacing) + 1; ; i++) {
+    const line = origin + i * spacing;
+    if (line >= end - 1e-8) break;
+    if (line > start + 1e-8) span(line);
+  }
+  span(end);
+  return points;
+}
+
+function* pavementTile(left: number, top: number) {
+  const xs = samples(left, grid.x, grid.dx);
+  const zs = samples(top, grid.z, grid.dz).reverse();
+  const shape = new Shape();
+  const { pos, normal, uv, colors, indices } = shape;
+  const repeat = 1100 / 4600;
+  for (let j = 0; j < zs.length; j++) {
+    if (j % 4 === 0) yield;
+    const z = zs[j];
+    for (let i = 0; i < xs.length; i++) {
+      const x = xs[i],
+        y = terrain.height(x, z);
+      const dx = terrain.grade(x, z, 1, 0),
+        dz = terrain.grade(x, z, 0, 1);
+      const ny = 1 / Math.sqrt(1 + dx * dx + dz * dz);
+      pos.push(x, y - 0.04, z);
+      normal.push(-dx * ny, ny, -dz * ny);
+      uv.push(x * repeat, z * repeat);
+
+      // Leave the original district paved. Outside it, blend into park
+      // greens and muted olive slopes as the foothills gain elevation.
+      const outside = Math.max(-1710 - x, x - 900, -990 - z, z - 1550);
+      const vegetation = outside <= 0 ? 0 : Math.min(1, outside / 20);
+      if (vegetation && inPark(x, z)) {
+        colors.push(
+          1 - 0.66 * vegetation,
+          1 - 0.2 * vegetation,
+          1 - 0.78 * vegetation,
+          1,
+        );
+      } else {
+        const hill =
+          vegetation * Math.max(0, Math.min(1, (y + grid.datum - 1750) / 120));
+        colors.push(
+          1 - 0.51 * hill,
+          1 - (0.67 - 0.41 * ny) * hill,
+          1 - 0.72 * hill,
+          1,
+        );
+      }
+
+      if (i && j) {
+        const n = pos.length / 3 - 1;
+        const a = n - xs.length - 1;
+        // The lower diagonal keeps a twisted patch below the road surface.
+        const diagonal = pos[3 * a + 1] + pos[3 * n + 1];
+        const other = pos[3 * (a + 1) + 1] + pos[3 * (n - 1) + 1];
+        if (diagonal <= other) indices.push(a, a + 1, n, a, n, n - 1);
+        else indices.push(a, a + 1, n - 1, a + 1, n, n - 1);
+      }
+    }
+  }
   return shape;
 }
 
 // Indexed rows keep the long street segments close to the same curved
 // surface as the pavement. Shared world UVs also line up at intersections.
+const laneShade = Array.from({ length: 10 }, (_, i) => {
+  const wear = Math.abs(i / 10 - 0.5);
+  return 0.97 - 0.21 * Math.exp(-62 * (wear - 0.22) ** 2);
+});
 function patch(
   shape: Shape,
   x: number,
@@ -123,11 +205,10 @@ function patch(
   c: number,
   width: number,
   length: number,
-  lanes = 0,
+  lanes: number,
 ) {
-  const columns = lanes ? lanes * 10 : Math.ceil(width / 2.5);
-  const rows = Math.ceil(length / (lanes ? 2 : 2.5));
-  const repeat = lanes ? 1 / 6 : 1100 / 4600;
+  const columns = lanes * 10;
+  const rows = Math.ceil(length / 2);
   for (let j = 0; j <= rows; j++) {
     const along = length * (1 - j / rows);
     for (let i = 0; i <= columns; i++) {
@@ -135,17 +216,10 @@ function patch(
       const u = x + s * along + c * across,
         v = z + c * along - s * across;
       const n = shape.pos.length / 3;
-      shape.pos.push(u, lanes ? 0 : -0.04, v);
+      shape.pos.push(u, 0, v);
       shape.normal.push(0, 1, 0);
-      shape.uv.push(u * repeat, v * repeat);
-      let shade = 1;
-      if (lanes) {
-        const wear = Math.abs(((i / 10) % 1) - 0.5);
-        shade =
-          i === 0 || i === columns
-            ? 0.47
-            : 0.97 - 0.21 * Math.exp(-62 * (wear - 0.22) ** 2);
-      }
+      shape.uv.push(u / 6, v / 6);
+      const shade = i === 0 || i === columns ? 0.47 : laneShade[i % 10];
       shape.colors.push(shade, shade, shade, 1);
       if (i && j) {
         const a = n - columns - 2;
@@ -160,28 +234,33 @@ export function streets() {
   const pavement = surface("pavement", "#ffffff", paving());
   const roadMat = mapped("asphalt_02"),
     trim = surface("road markings");
-  const tiles = new Map<string, Road[]>();
+  const tiles = new Map<string, { roads: Road[]; radius: number }>();
   const key = (i: number, j: number) => i + "/" + j;
   for (const r of roads) {
-    const k = key(
-      Math.floor((r[0] + r[2]) / 400),
-      Math.floor((r[1] + r[3]) / 400),
+    const [x, z, u, v] = r;
+    const i = Math.floor((x + u) / 400),
+      j = Math.floor((z + v) / 400);
+    const k = key(i, j);
+    const tile = tiles.get(k) ?? { roads: [], radius: 142 };
+    const cx = i * 200 + 100,
+      cz = j * 200 + 100;
+    // Long segments can extend past the tile that owns their midpoint.
+    tile.radius = Math.max(
+      tile.radius,
+      dist(cx, cz, x, z) + 8,
+      dist(cx, cz, u, v) + 8,
     );
-    if (!tiles.has(k)) tiles.set(k, []);
-    tiles.get(k)!.push(r);
+    tile.roads.push(r);
+    tiles.set(k, tile);
   }
-  const junctions = roads.filter(
-    (r) => r[5] !== "Shariati Street" && Math.abs(r[0]) < 320,
-  );
 
-  function makeTile(i: number, j: number) {
-    const x = i * 200 + 100,
-      z = j * 200 + 100;
-    const ground = new Shape(),
-      road = new Shape(),
+  // The generator stores unfinished CPU work between frames. Keep uploads
+  // hidden until the entire tile, including its road markings, is ready.
+  function* makeTile(i: number, j: number, meshes: Mesh[]) {
+    const road = new Shape(),
       mark = new Shape();
-    patch(ground, x, z - 100, 0, 1, 200, 200);
-    for (const [x, z, u, v, w, name] of tiles.get(key(i, j)) ?? []) {
+    for (const [x, z, u, v, w, name] of tiles.get(key(i, j))?.roads ?? []) {
+      yield;
       const l = dist(x, z, u, v),
         s = (u - x) / l,
         c = (v - z) / l;
@@ -226,19 +305,15 @@ export function streets() {
         for (let i = 0; i < l - 2; i += 8)
           stripe(i, Math.min(l, i + 3.1), j, 0.12, "#e8e4d7");
       if (name !== "Shariati Street") continue;
+      yield;
+      const junctions = roadsNear((x + u) / 2, (z + v) / 2, l / 2 + 20).filter(
+        (r) => r[5] !== name,
+      );
       stripe(0, l, 5.48, 0.14, "#efb63b", 0.018);
       stripe(0, l, -5.62, 0.12, "#e8e4d7");
       for (let i = 0; i < l; i += 1.3) {
         const [a, , b] = pt(i, -6.12, 0);
-        if (
-          junctions.some(
-            (r) =>
-              Math.abs(a - r[0]) < 150 &&
-              Math.abs(b - r[1]) < 150 &&
-              near(a, b, r) < r[4] * 0.5 + 2,
-          )
-        )
-          continue;
+        if (junctions.some((r) => near(a, b, r) < r[4] * 0.5 + 2)) continue;
         const tint = Math.round(i / 1.3) % 2 ? "#d9d4c0" : "#137469";
         stripe(i, i + 1.301, -6.12, 0.29, tint, 0.14);
         for (const side of [-1, 1]) {
@@ -259,37 +334,93 @@ export function streets() {
         mark.flat(x, 0.024, 466, 1, 3.4, "#ede8d5");
       }
     }
-    const base = drape(ground).mesh(pavement, false);
-    capture.push(base);
-    const meshes = [base];
-    if (road.indices.length) meshes.push(drape(road).mesh(roadMat, false));
-    if (mark.indices.length) meshes.push(drape(mark).mesh(trim, false));
-    return { x, z, meshes };
+    const ground = yield* pavementTile(i * 200, j * 200);
+    for (const [shape, mat] of [
+      [ground, pavement],
+      [road, roadMat],
+      [mark, trim],
+    ] as const) {
+      if (!shape.indices.length) continue;
+      if (shape !== ground) yield* drape(shape);
+      yield;
+      const mesh = shape.mesh(mat, false);
+      mesh.isVisible = false;
+      meshes.push(mesh);
+    }
   }
 
-  // Only tessellate the blocks within sight. Leave a buffer at the fog
-  // boundary so crossing a tile edge doesn't repeatedly rebuild a block.
-  const visible = new Map<string, ReturnType<typeof makeTile>>();
+  const visible = new Map<string, { x: number; z: number; meshes: Mesh[] }>();
+  function start(i: number, j: number) {
+    const meshes: Mesh[] = [];
+    return {
+      k: key(i, j),
+      x: i * 200 + 100,
+      z: j * 200 + 100,
+      meshes,
+      work: makeTile(i, j, meshes),
+    };
+  }
+  function advance(tile: ReturnType<typeof start>, deadline = Infinity) {
+    do {
+      if (tile.work.next().done) {
+        const { k, x, z, meshes } = tile;
+        for (const mesh of meshes) mesh.isVisible = true;
+        visible.set(k, { x, z, meshes });
+        return true;
+      }
+    } while (deadline === Infinity || performance.now() < deadline);
+    return false;
+  }
+
+  // Keep the active job across queue updates. Installing it immediately on
+  // approach or recovery avoids both a hole and a second copy of its meshes.
+  const pending: { i: number; j: number; range: number }[] = [];
+  let active: ReturnType<typeof start> | undefined;
   let prevX = Infinity,
     prevZ = Infinity;
   return (x: number, z: number) => {
-    if (dist(x, z, prevX, prevZ) < 20) return;
-    prevX = x;
-    prevZ = z;
-    for (const [k, tile] of visible) {
-      if (dist(tile.x, tile.z, x, z) < 820) continue;
-      capture.splice(capture.indexOf(tile.meshes[0]), 1);
-      for (const mesh of tile.meshes) mesh.dispose();
-      visible.delete(k);
-    }
-    const cx = Math.floor(x / 200),
-      cz = Math.floor(z / 200);
-    for (let i = cx - 4; i <= cx + 4; i++)
-      for (let j = cz - 4; j <= cz + 4; j++) {
-        const k = key(i, j);
-        if (visible.has(k) || dist(i * 200 + 100, j * 200 + 100, x, z) > 700)
-          continue;
-        visible.set(k, makeTile(i, j));
+    if (dist(x, z, prevX, prevZ) >= 20) {
+      prevX = x;
+      prevZ = z;
+      pending.length = 0;
+      if (active && dist(active.x, active.z, x, z) > 700) {
+        for (const mesh of active.meshes) mesh.dispose();
+        active = undefined;
       }
+      const cx = Math.floor(x / 200),
+        cz = Math.floor(z / 200);
+      for (let i = cx - 4; i <= cx + 4; i++)
+        for (let j = cz - 4; j <= cz + 4; j++) {
+          const k = key(i, j);
+          const d = dist(i * 200 + 100, j * 200 + 100, x, z);
+          if (visible.has(k) || d > 700) continue;
+          const range = d - (tiles.get(k)?.radius ?? 142);
+          const current = active?.k === k ? active : undefined;
+          if (range <= 420) {
+            advance(current ?? start(i, j));
+            if (current) active = undefined;
+          } else if (!current) pending.push({ i, j, range });
+        }
+      pending.sort((a, b) => b.range - a.range);
+
+      // The reflection probe shares its list with the sky and buildings.
+      // Only include ground within 360 m, allowing for the tile half-diagonal.
+      for (const [k, tile] of visible) {
+        const d = dist(tile.x, tile.z, x, z);
+        const base = tile.meshes[0],
+          index = capture.indexOf(base);
+        if (d <= 360 + 142) {
+          if (index < 0) capture.push(base);
+        } else if (index >= 0) capture.splice(index, 1);
+        if (d < 820) continue;
+        for (const mesh of tile.meshes) mesh.dispose();
+        visible.delete(k);
+      }
+    }
+    if (!active && pending.length) {
+      const next = pending.pop()!;
+      active = start(next.i, next.j);
+    }
+    if (active && advance(active, performance.now() + 1.5)) active = undefined;
   };
 }
