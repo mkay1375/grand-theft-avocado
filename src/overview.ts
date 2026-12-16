@@ -145,39 +145,6 @@ export function createOverview(
         c.stroke(streets.paths[i]);
         for (const page of pages) if (page) c.stroke(page.paths[i]);
       }
-      // Keep close-up views identifiable even far from a district number.
-      if (view.scale >= 0.6) {
-        c.font = "600 " + 26 / scale + "px Inter, Vazirmatn";
-        c.textAlign = "center";
-        c.textBaseline = "middle";
-        c.strokeStyle = outline;
-        c.fillStyle = ink;
-        c.lineWidth = 7 / scale;
-        const names = new Set<string>();
-        const occupied = [player, ...stops.map((s) => s.node)];
-        if (pin) occupied.push(pin);
-        if (city && layers) for (const d of layers[0]) occupied.push(d.center);
-        for (const page of [streets, ...pages]) {
-          if (!page) continue;
-          for (const [x, z, , , , name] of page.named) {
-            if (
-              Math.abs(x - view.x) * scale > width / 2 - 170 ||
-              Math.abs(z - view.z) * scale > height / 2 - 115 ||
-              names.has(name) ||
-              occupied.some(
-                (p) =>
-                  Math.abs(p.x - x) * scale < 360 &&
-                  Math.abs(p.z - z) * scale < 150,
-              )
-            )
-              continue;
-            names.add(name);
-            occupied.push({ x, z });
-            c.strokeText(name, x, z, 300 / scale);
-            c.fillText(name, x, z, 300 / scale);
-          }
-        }
-      }
     }
     c.beginPath();
     c.moveTo(player.x, player.z);
@@ -188,6 +155,39 @@ export function createOverview(
     c.lineWidth = 8 / scale;
     c.strokeStyle = pin ? "#42d9ff" : "#ffcb32";
     c.stroke();
+    // Keep close-up views identifiable even far from a district number.
+    if (streets && view.scale >= 0.6) {
+      c.font = "600 " + 26 / scale + "px Inter, Vazirmatn";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.strokeStyle = outline;
+      c.fillStyle = ink;
+      c.lineWidth = 7 / scale;
+      const names = new Set<string>();
+      const occupied = [player, ...stops.map((s) => s.node)];
+      if (pin) occupied.push(pin);
+      if (city && layers) for (const d of layers[0]) occupied.push(d.center);
+      for (const page of [streets, ...pages]) {
+        if (!page) continue;
+        for (const [x, z, , , , name] of page.named) {
+          if (
+            Math.abs(x - view.x) * scale > width / 2 - 170 ||
+            Math.abs(z - view.z) * scale > height / 2 - 115 ||
+            names.has(name) ||
+            occupied.some(
+              (p) =>
+                Math.abs(p.x - x) * scale < 360 &&
+                Math.abs(p.z - z) * scale < 150,
+            )
+          )
+            continue;
+          names.add(name);
+          occupied.push({ x, z });
+          c.strokeText(name, x, z, 300 / scale);
+          c.fillText(name, x, z, 300 / scale);
+        }
+      }
+    }
     if (city) {
       const markers = [player, stops[stage].node];
       if (pin) markers.push(pin, { x: pin.x, z: pin.z - 31 / scale });

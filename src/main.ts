@@ -12,7 +12,8 @@ import {
 import { Shape } from "./geometry";
 import { Motion } from "./motion";
 import { phase, progress } from "./loading";
-import { overview } from "./overview";
+import { createOverview } from "./overview";
+import type { Point } from "./mapViewport";
 import { districts } from "./districts";
 import { actorFade, smoothstep } from "./fades";
 import R from "@dimforge/rapier3d-compat";
@@ -706,14 +707,89 @@ function toggleSound() {
   message(label);
 }
 const toggleMap = el("toggle-map");
+const travel = el("travel") as HTMLButtonElement;
+const clearPin = el("clear-pin") as HTMLButtonElement;
+const pinStatus = el("pin-status");
+const overview = createOverview(el("overview") as HTMLCanvasElement, mark);
 let cityView = true;
+let trip: AbortController | undefined;
+
+function waypointStatus(f: Actor) {
+  if (!waypoint) {
+    const action = document.documentElement.classList.contains("touch")
+      ? "Tap"
+      : "Click";
+    return action + " the map to set a waypoint";
+  }
+  if (failed) return "Recover before fast travel";
+  if (trip) return "Loading destination…";
+  if (!path.length)
+    return routePending
+      ? "Finding a route…"
+      : "Route unavailable. Mark again to retry.";
+  let previous: Point = f,
+    distance = 0;
+  for (const point of path) {
+    distance += dist(previous.x, previous.z, point.x, point.z);
+    previous = point;
+  }
+  return "Waypoint · " + distanceLabel(distance) + " by road";
+}
 function showMap() {
   const f = driver ?? player;
-  toggleMap.hidden = !inNorth(f.x, f.z) || !("id" in stops[stage].node);
+  toggleMap.hidden = !inNorth(f.x, f.z) || !("id" in goal());
   if (toggleMap.hidden) cityView = true;
   toggleMap.textContent = cityView ? "North map" : "All Tehran";
-  overview(el("overview") as HTMLCanvasElement, f, path, stage, cityView);
+  travel.disabled = !waypoint || !path.length || !!failed || !!trip;
+  clearPin.disabled = !waypoint;
+  clearPin.textContent = trip ? "Cancel" : "Clear";
+  pinStatus.textContent = waypointStatus(f);
+  overview.show(f, path, stage, cityView, waypoint);
 }
+function cancelTrip() {
+  trip?.abort();
+  trip = undefined;
+}
+function mark(point?: Point) {
+  cancelTrip();
+  if (point && !inside(point.x, point.z)) {
+    showMap();
+    pinStatus.textContent = waypoint
+      ? "Outside the city · waypoint unchanged"
+      : "Choose a point inside the city";
+    return;
+  }
+  setWaypoint(point);
+  planRoute(driver ?? player);
+  showMap();
+}
+clearPin.onclick = () => {
+  if (!trip) return mark();
+  cancelTrip();
+  showMap();
+};
+travel.onclick = async () => {
+  if (!waypoint || travel.disabled) return;
+  trip = new AbortController();
+  const { signal } = trip;
+  showMap();
+  try {
+    await travelTo(waypoint, signal);
+  } catch (error) {
+    if (signal.aborted) return;
+    trip = undefined;
+    showMap();
+    pinStatus.textContent =
+      error instanceof Error ? error.message : "Could not travel. Try again.";
+    return;
+  }
+  trip = undefined;
+  pause();
+};
+el("zoom-in").onclick = () => overview.zoom(1.5);
+el("zoom-out").onclick = () => overview.zoom(1 / 1.5);
+el("fit-map").onclick = overview.fit;
+el("locate").onclick = overview.locate;
 toggleMap.onclick = () => {
   cityView = !cityView;
   showMap();
@@ -723,6 +799,7 @@ function pause() {
   releaseInput();
   if (paused) {
     menu.showModal();
+    if (!path.length && !routePending) planRoute(driver ?? player);
     showMap();
     if (gain) gain.gain.value = 0;
     if (sirenGain)
@@ -730,6 +807,8 @@ function pause() {
         .cancelScheduledValues(0)
         .setValueAtTime(0, context!.currentTime);
   } else {
+    cancelTrip();
+    overview.close();
     prev = performance.now();
     menu.close();
   }
@@ -1134,7 +1213,6 @@ function step(dt: number) {
     }
   fragments(dt);
 }
-type Point = { x: number; z: number };
 let stage = 0,
   waypoint: Point | Node | undefined,
   path: Point[] = [],
