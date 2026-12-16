@@ -110,29 +110,86 @@ export function heightField(bytes: ArrayBuffer) {
     );
   }
 
-  // Bilinear interpolation preserves the original height at every grid
-  // point and the original rise between each pair of adjacent samples.
-  function interpolate(tile: typeof core, u: number, v: number) {
-    const { width, height: rows, samples } = tile;
-    const i = Math.min(width - 2, Math.floor(u)),
-      j = Math.min(rows - 2, Math.floor(v));
-    const k = j * width + i,
-      a = u - i,
-      b = v - j;
-    const north = samples[k] * (1 - a) + samples[k + 1] * a;
-    const south = samples[k + width] * (1 - a) + samples[k + width + 1] * a;
-    return north * (1 - b) + south * b;
+  // Scratch derivatives for the street builder. Avoid four extra height
+  // queries and any object allocation per pavement vertex.
+  const partial = { tangent: 0, bendWeight: 0 };
+
+  // t is the signed distance in cells from the closest sample. The two
+  // straight grades meet at b. Replace just their join with a parabola
+  // tangent to both, widening from 6 to 12 m as the grade change grows.
+  function join(a: number, b: number, c: number, t: number, spacing: number) {
+    const bend = a + c - 2 * b;
+    const mean = (c - a) * 0.5;
+    const distance = Math.abs(t);
+    if (distance < 6 / spacing) {
+      const knee = 0.09 * spacing;
+      const strength = (bend * bend) / (bend * bend + knee * knee);
+      const radius = (3 + 3 * strength) / spacing;
+      if (distance < radius) {
+        const ratio = t / radius;
+        const weight = (radius + t * ratio) * 0.25;
+        partial.tangent = mean + bend * ratio * 0.5;
+        // d(bend * weight)/d(bend) includes the changing arc radius.
+        partial.bendWeight =
+          weight +
+          ((1 - ratio * ratio) * 1.5 * strength * (1 - strength)) / spacing;
+        return b + t * mean + bend * weight;
+      }
+    }
+    partial.tangent = t < 0 ? b - a : c - b;
+    partial.bendWeight = distance * 0.5;
+    return b + t * partial.tangent;
   }
-  function height(x: number, z: number) {
+
+  type Gradient = { dx: number; dz: number };
+  function interpolate(
+    tile: typeof core,
+    u: number,
+    v: number,
+    gradient?: Gradient,
+  ) {
+    const { width, height: rows, samples: s } = tile;
+    const i = Math.round(u),
+      j = Math.round(v);
+    const k = j * width + i;
+    const north = j === 0 ? k : k - width,
+      south = j === rows - 1 ? k : k + width;
+    const left = i === 0 ? 0 : 1,
+      right = i === width - 1 ? 0 : 1;
+    const x = u - i,
+      z = v - j;
+    const a = join(s[north - left], s[north], s[north + right], x, dx),
+      da = partial.tangent;
+    const b = join(s[k - left], s[k], s[k + right], x, dx),
+      db = partial.tangent;
+    const c = join(s[south - left], s[south], s[south + right], x, dx),
+      dc = partial.tangent;
+    const y = join(a, b, c, z, dz);
+    if (gradient) {
+      gradient.dx =
+        (db + z * (dc - da) * 0.5 + partial.bendWeight * (da + dc - 2 * db)) /
+        dx;
+      gradient.dz = partial.tangent / dz;
+    }
+    return y;
+  }
+  function height(x: number, z: number, gradient?: Gradient) {
     const gx = (x - grid.x) / dx,
       gz = (z - grid.z) / dz;
-    if (gx >= 0 && gz >= 0 && gx <= core.width - 1 && gz <= core.height - 1)
-      return interpolate(core, gx, gz);
+    // At the outermost resident samples use the streamed padding for the
+    // third point of the curve. Both crops share the same source grid.
+    if (
+      gx >= 0.5 &&
+      gz >= 0.5 &&
+      gx < core.width - 1.5 &&
+      gz < core.height - 1.5
+    )
+      return interpolate(core, gx, gz, gradient);
     // Beyond all loaded data retain the original finite edge clamp.
     const tile = tiles.size ? tileAt(x, z, gx, gz) : core;
     const u = Math.max(0, Math.min(tile.width - 1, gx - tile.left));
     const v = Math.max(0, Math.min(tile.height - 1, gz - tile.top));
-    return interpolate(tile, u, v);
+    return interpolate(tile, u, v, gradient);
   }
   // Rise per horizontal metre along a unit direction in the X/Z plane.
   function grade(x: number, z: number, dx: number, dz: number) {

@@ -11,6 +11,8 @@ export class Motion {
   private position = Vector3.Zero();
   private rotation = Vector3.Zero();
 
+  constructor(private presentSuspension?: (back: number) => void) {}
+
   remember(body: TransformNode) {
     this.x = body.position.x;
     this.z = body.position.z;
@@ -30,11 +32,13 @@ export class Motion {
       const slope = terrain.incline(x, z, yaw);
       body.rotation.x = slope.pitch;
       body.rotation.z = slope.roll;
+      this.presentSuspension?.(back);
     }
   }
 
   restore(body: TransformNode) {
     body.position.copyFrom(this.position);
     body.rotation.copyFrom(this.rotation);
+    this.presentSuspension?.(0);
   }
 }

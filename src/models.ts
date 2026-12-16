@@ -17,6 +17,7 @@ import { Shape, type Point } from "./geometry";
 import { coupeTrim, reverseLights, patrolTrim, taxiTrim } from "./carTrim";
 import { carPaint, paintUVs } from "./carPaint";
 import { plate, contact } from "./art";
+import { suspension } from "./suspension";
 import { detail } from "./districts";
 import { clamp, terrain } from "./city";
 import { preparePortraits, facialDetail, spectacles } from "./portraits";
@@ -38,6 +39,7 @@ export type Visual = {
   chassis?: TransformNode;
   handling?: { mass: number; power: number; grip: number; wheelbase: number };
   resetSuspension?: () => void;
+  presentSuspension?: (back: number) => void;
   model: string;
   animate: (pose: Pose) => void;
 };
@@ -181,7 +183,9 @@ export function car(hex: string, index = 8, police = false): Visual {
         wheel.name.endsWith("R") ? 0 : Math.PI,
         0,
       );
-      return { pivot, level, front: wheel.name.startsWith("Wheel_F"), spin: 0 };
+      const front = wheel.name.startsWith("Wheel_F");
+      const corner = (front ? 0 : 2) + Number(wheel.name.endsWith("R"));
+      return { pivot, level, front, corner, radius: pivot.position.y, spin: 0 };
     });
 
   const wheelbase =
@@ -231,18 +235,18 @@ export function car(hex: string, index = 8, police = false): Visual {
   const blink = police ? patrolTrim(chassis) : [];
   if (index === 0) taxiTrim(chassis);
   if (index === 8 && stop) coupeTrim(chassis, stop);
+  const ride = suspension(body, chassis, wheels, terrain.height);
   let previous = 0,
-    pitchLoad = 0,
     lastLevel = -2;
   return {
     body,
     chassis,
     handling: { mass, power: police ? 196 : power, grip, wheelbase },
     resetSuspension() {
-      previous = pitchLoad = 0;
-      chassis.rotation.setAll(0);
-      chassis.position.y = 0;
+      previous = 0;
+      ride.reset();
     },
+    presentSuspension: ride.present,
     model: police ? "PATROL" : name,
     animate({ time, dt, v, brake, handbrake, steer, distance, occupied }) {
       const level = levels.length ? Math.min(detail(distance), 2) : -1;
@@ -255,24 +259,21 @@ export function car(hex: string, index = 8, police = false): Visual {
       }
       const accel = clamp((v - previous) / dt, -21, 14);
       previous = v;
-      pitchLoad += (accel - pitchLoad) * dt * 8;
-      chassis.position.y = -Math.abs(pitchLoad) * 0.0009;
-      chassis.rotation.x = clamp(pitchLoad * 0.00155, -0.032, 0.025);
       const curvature = Math.tan(steer) / wheelbase;
       const lateral = clamp(v * v * curvature, -grip, grip);
       // The outside suspension compresses under lateral load.
       const roll =
         -lateral * (file === "suv" || file === "pickup" ? 0.0045 : 0.0028);
-      chassis.rotation.z += (roll - chassis.rotation.z) * dt * 12;
+      ride.update(dt, accel, roll, level);
 
       // Ackermann steering. Each tyre traces a different circle about the
       // turn centre, including the GT's larger rear wheels. Keep LODs in sync.
       for (const w of wheels) {
-        const { x, y } = w.pivot.position;
+        const { x } = w.pivot.position;
         const along = 1 + x * curvature;
         const across = w.front ? wheelbase * curvature : 0;
         if (w.front || !handbrake)
-          w.spin -= (v * dt * Math.hypot(along, across)) / y;
+          w.spin -= (v * dt * Math.hypot(along, across)) / w.radius;
         if (w.level === level)
           w.pivot.rotation.set(w.spin, Math.atan2(across, along), 0);
       }

@@ -62,6 +62,9 @@ The green percentage under the speedometer shows the local grade in the directio
 npm run build
 npm test
 node tools/loading.mjs
+node tools/curves.mjs
+node tools/suspension.mjs
+node tools/rideCamera.mjs
 node tools/pacing.mjs
 node tools/network.mjs
 node tools/blocks.mjs
@@ -92,7 +95,7 @@ npm run preview
 
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
 
-The pacing test feeds the game uneven display intervals and verifies that the camera follows the rendered car without repeated poses between 60 Hz simulation ticks. It checks the first frame after recovery as well.
+The curve, suspension and camera tests cover steady climbs, crests, dips, tyre contact, spring settling and terrain seams. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals and the first frame after recovery.
 
 The loading test delays required files and simulates a failed download before a reload. The progress bar reflects completed map, model, physics and rendering work. It reaches 100% when the scene is playable. Additional traffic downloads in the background.
 
@@ -118,7 +121,9 @@ Commit source changes from the project root and push to `main`. Generated files 
 
 The playable footprint comprises 206 squares of 2 × 2 km. It covers all 22 OpenStreetMap district polygons, the original northern map and some land beyond the municipal boundary along the edges. The 311,660 street segments use approximate local metres. The imported road classes include highways, arterial, residential, unclassified and living streets. Service lanes and footpaths are outside this selection. The game has one road surface, with the lower carriageways of Sadr. The import omits its upper deck and underground tunnels. Road widths are assigned by street class. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines procedural scenery, elevation data and local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. Destruction uses damage thresholds, animated collapse and temporary debris. Roads, the ground and background stay intact.
 
-The terrain rises about 40 m from the starting car on Shariati Street to Tajrish Square. Streets, sidewalks, buildings and actors share one height field. The game uses the original elevations at real scale. It estimates grade from the height difference between points one metre ahead and behind the vehicle. The source measures terrain at roughly 25 × 31 m intervals here. Short ramps, bridges, tunnels and road camber are unresolved, and local terrain can be steeper than the paved road. Rapier resolves horizontal movement and the game sets each actor's elevation after each physics step.
+The terrain rises about 40 m from the starting car on Shariati Street to Tajrish Square. Streets, sidewalks, buildings and actors share one height field. The game keeps the original elevations at real scale and joins adjacent grades with short parabolic curves along each grid axis. Each transition spans 6–12 m depending on the change in grade. This rounds sharp crests and dips locally while preserving steady slopes. Gravity and the speedometer use the height difference between points one metre ahead and behind the vehicle. The source measures terrain at roughly 25 × 31 m intervals here. Short ramps, bridges, tunnels and road camber are unresolved, and local terrain can be steeper than the paved road. Rapier resolves horizontal movement and the game sets each actor's elevation after each physics step.
+
+Each wheel samples the road at its own contact point. Damped springs control vertical movement, pitch and roll at 60 Hz. All levels of detail share the same four samples. The chase camera smooths its height and aim independently along the line of sight, so changing cars, recovering and fast travel never carry over motion from the previous location.
 
 ## Map streaming
 
@@ -167,8 +172,9 @@ Vehicle contact shadows follow the ground as the chassis leans. The renderer ali
 - `src/city.ts` preserves the original scenery order. `src/world.ts` indexes roads, parks and scenery. `src/blocks.ts` generates the new neighbourhoods in reproducible 200 m cells near the player. `src/districts.ts`, `src/batches.ts`, `src/buildings.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
 - `src/art.ts` draws Persian storefronts, the license plate atlas and paving.
 - `src/streets.ts` wraps a panoramic texture around the camera. `src/panorama.ts` shares the projection, sun direction and haze color with the offline renderer.
-- `src/terrain.ts` uses bilinear interpolation between the native elevation samples. The renderer streams 200 m tiles and splits pavement, roads and markings along the source grid lines.
+- `src/terrain.ts` computes the shared curved surface and its gradients in one pass. The renderer streams 200 m tiles and splits pavement, roads and markings along the source grid lines.
 - `src/carPaint.ts` and `src/carTrim.ts` create vehicle finishes, lamps, badges and roof fittings.
+- `src/suspension.ts` handles tyre contact and the sprung chassis. `src/rideCamera.ts` samples the road for the chase camera.
 - `src/models.ts` instantiates the glTF assets, samples skeletal clips, and drives the steering, suspension, wheels, lights and passengers.
 - `src/portraits.ts` adds facial shading, hair detail, glasses and relaxed hands. `src/tailoring.ts` adjusts the shared clothing and hair meshes before the game creates individual characters.
 - `src/routes.ts` defines the stops. `src/roadGraph.ts` indexes junctions and uses A* to find connected routes. `src/overview.ts` and `src/tehranMap.ts` draw the maps on pause. `src/mapViewport.ts` handles map gestures and picking. `src/travel.ts` finds a clear arrival point on a loaded road.

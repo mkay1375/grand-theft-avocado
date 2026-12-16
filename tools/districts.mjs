@@ -52,13 +52,13 @@ function survey(saved) {
     if (!ok) throw Error(message);
   };
   // Road origin, elevation in metres and signed percent grade along the
-  // outgoing segment, sampled independently from the N35E051 height grid.
+  // outgoing segment on the curved N35E051 surface.
   const stops = [
-    ["Sadr Expressway", 2031, 1511, 1494.5293, 1.5293],
-    ["Velenjak", -3125, -735, 1811.8587, 6.9508],
-    ["Pour Ebtehaj Street", 4754, -1285, 1726.213, 4.683],
-    ["Darband", -738, -2318, 1781.3606, -7.5479],
-    ["Qeytariyeh Boulevard", 1319, 1081, 1533.957, -2.6613],
+    ["Sadr Expressway", 2031, 1511, 1494.5538, 1.7502],
+    ["Velenjak", -3125, -735, 1811.8587, 6.8771],
+    ["Pour Ebtehaj Street", 4754, -1285, 1726.2107, 4.195],
+    ["Darband", -738, -2318, 1781.3481, -8.3514],
+    ["Qeytariyeh Boulevard", 1319, 1081, 1533.953, -2.2209],
   ];
   const home = closestConnected(-22, 523, true);
   const visits = [];

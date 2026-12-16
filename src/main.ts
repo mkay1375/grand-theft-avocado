@@ -11,6 +11,7 @@ import {
 } from "./render";
 import { Shape } from "./geometry";
 import { Motion } from "./motion";
+import { RideCamera } from "./rideCamera";
 import { phase, progress } from "./loading";
 import { createOverview } from "./overview";
 import type { Point } from "./mapViewport";
@@ -148,7 +149,7 @@ function spawn(
   const goal = closest(x, z);
   const actor: Actor = {
     ...model,
-    motion: new Motion(),
+    motion: new Motion(model.presentSuspension),
     steer: 0,
     brake: false,
     rb,
@@ -190,7 +191,6 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.v = 0;
   o.steer = 0;
   o.brake = false;
-  o.resetSuspension?.();
   o.wait = 0;
   o.panic = 0;
   o.age = 0;
@@ -203,6 +203,7 @@ function place(o: Actor, x: number, z: number, a: number) {
     o.body.rotation.x = slope.pitch;
     o.body.rotation.z = slope.roll;
   }
+  o.resetSuspension?.();
   o.motion.remember(o.body);
   o.rb.setTranslation(vec(x, z, y), true);
   o.rb.setRotation(up(a), true);
@@ -1513,6 +1514,9 @@ function hud(f: Actor) {
     el("meters").textContent = distanceLabel(m);
   }
 }
+const ride = new RideCamera();
+const cameraOffset = Vector3.Zero(),
+  cameraTarget = Vector3.Zero();
 let prev = performance.now(),
   lead = 0,
   lastHud = 0;
@@ -1551,12 +1555,19 @@ function frame(now: number) {
   const d = driver ? 6.96 : 3.85,
     h = driver ? 2.73 : 2.08;
   const side = driver ? 0 : 0.63;
-  const offset = new Vector3(
+  const offset = cameraOffset.set(
     sin(yaw) * d + cos(yaw) * side,
     0,
     cos(yaw) * d - sin(yaw) * side,
   );
-  offset.y = terrain.height(x + offset.x, z + offset.z) - y;
+  let aimOffset = 0;
+  if (driver) {
+    ride.sample(terrain.height, x, y, z, offset.x, offset.z);
+    offset.y = ride.eye - y;
+    aimOffset = ride.target - y;
+  } else offset.y = terrain.height(x + offset.x, z + offset.z) - y;
+  // Only terrain follow is filtered. Cast from the actual actor to the
+  // adjusted eye and shorten the boom immediately when obstructed.
   const collision = world.castRay(
     new R.Ray(vec(x, z, y + h), offset),
     1 + 1.8 / d,
@@ -1572,22 +1583,22 @@ function frame(now: number) {
       obstacle && "kind" in obstacle && obstacle.kind === "building"
         ? 0.16 + (1.3 * Math.max(obstacle.w, obstacle.d)) / 16
         : 0.22;
-    offset.scaleInPlace(clamp(collision.timeOfImpact - clearance / d, 0.04, 1));
+    const fraction = clamp(collision.timeOfImpact - clearance / d, 0.04, 1);
+    offset.scaleInPlace(fraction);
+    // On a vertical curve the height correction scales with distance
+    // squared. Aim back toward the car as a wall pushes the camera in.
+    aimOffset *= fraction * fraction;
   }
-  camera.position.set(x + offset.x, y + h + offset.y, z + offset.z);
-  // Frame the actor along the actual line from the camera to the car.
-  // A sudden change in local grade at a grid line needn't snap the view.
   const viewPitch =
     pitch -
     followPitch * back +
-    Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
+    Math.atan2(offset.y - aimOffset, Math.hypot(offset.x, offset.z));
+  camera.position.set(x + offset.x, y + h + offset.y, z + offset.z);
   camera.setTarget(
-    camera.position.add(
-      new Vector3(
-        -sin(yaw) * cos(viewPitch),
-        -sin(viewPitch),
-        -cos(yaw) * cos(viewPitch),
-      ),
+    cameraTarget.set(
+      camera.position.x - sin(yaw) * cos(viewPitch),
+      camera.position.y - sin(viewPitch),
+      camera.position.z - cos(yaw) * cos(viewPitch),
     ),
   );
   moveSun(x, y, z);

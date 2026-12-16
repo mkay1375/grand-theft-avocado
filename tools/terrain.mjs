@@ -25,24 +25,35 @@ for (let j = 0; j < height; j++)
     const expected = tile.readInt16BE(offset);
     const x = (51 + (col + i) / 3600 - 51.434) * 90200;
     const z = (35.805 - (36 - (row + j) / 3600)) * 111000;
-    const actual = field.height(x, z) + datum;
-    if (expected === -32768 || Math.abs(actual - expected) > 1e-8)
+    if (
+      expected === -32768 ||
+      bytes.readInt16BE((j * width + i) * 2) !== expected
+    )
       throw Error("Missing or altered height at " + [col + i, row + j]);
-    // At each edge midpoint the grade is exactly the original rise/run.
-    if (i + 1 < width) {
-      const east = (tile.readInt16BE(offset + 2) - expected) / dx;
-      if (Math.abs(field.grade(x + dx / 2, z, 1, 0) - east) > 1e-8)
-        throw Error("Incorrect east grade at " + [col + i, row + j]);
-    }
-    if (j + 1 < height) {
-      const south = (tile.readInt16BE(offset + 3601 * 2) - expected) / dz;
-      if (Math.abs(field.grade(x, z + dz / 2, 0, 1) - south) > 1e-8)
-        throw Error("Incorrect south grade at " + [col + i, row + j]);
-    }
+    // At cell centres, beyond both transition bands, the original
+    // bilinear height and rise/run along both axes must be exact.
+    if (i + 1 === width || j + 1 === height) continue;
+    const east = tile.readInt16BE(offset + 2),
+      south = tile.readInt16BE(offset + 3601 * 2),
+      corner = tile.readInt16BE(offset + 3602 * 2);
+    const a = x + dx / 2,
+      b = z + dz / 2;
+    if (
+      Math.abs(
+        field.height(a, b) + datum - (expected + east + south + corner) / 4,
+      ) > 1e-8 ||
+      Math.abs(
+        field.grade(a, b, 1, 0) - (east + corner - expected - south) / (2 * dx),
+      ) > 1e-8 ||
+      Math.abs(
+        field.grade(a, b, 0, 1) - (south + corner - expected - east) / (2 * dz),
+      ) > 1e-8
+    )
+      throw Error("Incorrect cell height or grade at " + [col + i, row + j]);
   }
 writeFileSync("public/terrain.bin", bytes);
 console.log(
   "Verified",
   width * height,
-  "native Skadi elevations and adjacent grades",
+  "native Skadi elevations and cell centre grades",
 );

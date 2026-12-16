@@ -183,14 +183,16 @@ try {
       steer: 0.27,
       occupied: true,
     };
-    // Let the initial acceleration settle, then cruise across several
-    // wheel revolutions on a flat street.
+    // The four contact heights can differ slightly on a curved street.
+    // At constant speed the suspension should return to its parked height.
+    hero.resetSuspension();
+    const parkedHeight = hero.chassis.position.y;
     const cruise = { ...options, distance: 0, steer: 0, v: 23 };
     for (let i = 0; i < 120; i++) {
       hero.animate(cruise);
       if (i >= 60)
         check(
-          Math.abs(hero.chassis.position.y) < 0.00001,
+          Math.abs(hero.chassis.position.y - parkedHeight) < 0.00001,
           "Suspension bounced at constant speed",
         );
     }

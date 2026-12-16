@@ -27,15 +27,32 @@ if (import.meta.main) {
   const core = readFileSync("public/terrain.bin");
   const field = heightField(core.buffer);
   const sample = (c, r) => hgt.readInt16BE((r * 3601 + c) * 2);
+  // Independent reference in metres. Integrate the linear change in
+  // grade from the point where the parabola leaves the incoming ramp.
+  function curve(a, b, c, d, spacing) {
+    const start = (b - a) / spacing,
+      end = (c - b) / spacing;
+    const change = end - start;
+    const half = 3 + (3 * change ** 2) / (change ** 2 + 0.09 ** 2);
+    if (d <= -half) return b + start * d;
+    if (d >= half) return b + end * d;
+    return b + start * d + (change * (d + half) ** 2) / (4 * half);
+  }
   // Independent inverse projection into the full source raster.
   function expected(x, z) {
     const u = (51.434 + x / 90200 - 51) * 3600;
     const v = (36 - 35.805 + z / 111000) * 3600;
-    const c = Math.floor(u),
-      r = Math.floor(v);
+    const c = Math.round(u),
+      r = Math.round(v);
     const line = (j) =>
-      sample(c, j) * (1 - (u - c)) + sample(c + 1, j) * (u - c);
-    return line(r) * (1 - (v - r)) + line(r + 1) * (v - r);
+      curve(
+        sample(c - 1, j),
+        sample(c, j),
+        sample(c + 1, j),
+        (u - c) * grid.dx,
+        grid.dx,
+      );
+    return curve(line(r - 1), line(r), line(r + 1), (v - r) * grid.dz, grid.dz);
   }
   let checks = 0;
   function check(x, z) {
