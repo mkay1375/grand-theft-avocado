@@ -1,6 +1,6 @@
 # Grand Theft Avocado
 
-A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set in northern Tehran from the Sadr Expressway corridor to the Alborz foothills. Start on Shariati Street with 1,250,000 IRR and follow the yellow route to earn 500,000 IRR at each checkpoint. The first four stops are Tajrish Square, Valiasr Street, Darband Street and Shariati Street. The circuit continues through Sadr, Imam Ali, Ajudaniyeh, Jamshidieh, Qeytarieh, Darband Square, Velenjak, Evin and Parkway. Press H or tap Pause for the district map.
+A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set across all 22 districts of Tehran. Start on Shariati Street with 1,250,000 IRR and follow the yellow route to earn 500,000 IRR at each checkpoint. The first four stops are Tajrish Square, Valiasr Street, Darband Street and Shariati Street. The circuit continues through Sadr, Imam Ali, Ajudaniyeh, Jamshidieh, Qeytarieh, Darband Square, Velenjak, Evin and Parkway. From Parkway the route visits one checkpoint in each of the 22 districts and loops back to Tajrish. Press H or tap Pause for the city map. The numbered circles identify districts, the green arrow shows your position and the yellow line leads to the next stop. Choose North map for a closer look when the car and the route are both in the original area.
 
 ## Run locally
 
@@ -59,6 +59,11 @@ node tools/network.mjs
 node tools/blocks.mjs
 node tools/routing.mjs
 node tools/districts.mjs
+node tools/cityData.mjs
+node tools/cityRouter.mjs
+node tools/localTraffic.mjs
+node tools/streaming.mjs
+node tools/tehranDrive.mjs
 node tools/mobile.mjs
 node tools/police.mjs
 node tools/pedestrians.mjs
@@ -81,6 +86,8 @@ The visuals test checks sky coverage from the horizon to overhead, metallic pain
 
 The network, blocks and routing tests check the shipped OSM network, park coverage, lot clearance, route search and graph connectivity. The district test samples elevations and grades along five roads, checks the rendered asphalt and nearby collisions, and verifies that destroyed buildings stay gone after leaving an area and reloading.
 
+The city checks validate the complete tile inventory, matching elevation samples at seams, connected checkpoints and the packed routing graph. The streaming test simulates missing, corrupt and late responses and checks cache eviction. The Tehran drive test builds an instrumented copy under `releases/` and visits all 35 stops in Chrome. It checks the production workers, elevation, asphalt, collision bodies, traffic and navigation. The test jumps between checkpoints to cover the city quickly.
+
 ## GitHub Pages
 
 [Play the live game](https://mkay1375.github.io/grand-theft-avocado/) · [Deployment history](https://github.com/mkay1375/grand-theft-avocado/actions/workflows/deploy.yml)
@@ -91,9 +98,15 @@ Commit source changes from the project root and push to `main`. Generated files 
 
 ## World and limits
 
-The playable area measures 10.75 × 6.55 km (about 70.4 km²). It includes the Sadr corridor and its approaches, the north toward Darband and Jamshidieh, Evin in the west and the Imam Ali interchange in the east. Roads use 28,694 segments from OpenStreetMap in approximate local metres. The game has one road surface, with the lower carriageways of Sadr. The import omits its upper deck and underground tunnels. Road widths are assigned by street class. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines procedural scenery, elevation data and local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. Destruction uses damage thresholds, animated collapse and temporary debris. Roads, the ground and background stay intact.
+The playable footprint comprises 206 squares of 2 × 2 km. It covers all 22 OpenStreetMap district polygons, the original northern map and some land beyond the municipal boundary along the edges. The 311,660 street segments use approximate local metres. The imported road classes include highways, arterial, residential, unclassified and living streets. Service lanes and footpaths are outside this selection. The game has one road surface, with the lower carriageways of Sadr. The import omits its upper deck and underground tunnels. Road widths are assigned by street class. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines procedural scenery, elevation data and local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. Destruction uses damage thresholds, animated collapse and temporary debris. Roads, the ground and background stay intact.
 
 The terrain rises about 40 m from the starting car on Shariati Street to Tajrish Square. Streets, sidewalks, buildings and actors share one height field. The game uses the original elevations at real scale. It estimates grade from the height difference between points one metre ahead and behind the vehicle. The source measures terrain at roughly 25 × 31 m intervals here. Short ramps, bridges, tunnels and road camber are unresolved, and local terrain can be steeper than the paved road. Rapier resolves horizontal movement and the game sets each actor's elevation after each physics step.
+
+## Map streaming
+
+The original northern streets and elevation crop stay resident for startup and recovery on Shariati Street. Once the player approaches the edge, a worker fetches and indexes nearby 2 km pages with up to three downloads in flight. It looks 1.9 km ahead in each direction. Pages farther than 3.2 km from the player are evicted. A one-page margin around the playable footprint supplies terrain at the perimeter. A slow or failed download can hold the car at the last safe position while the game retries. Press R or use Recover car to return to Shariati.
+
+Local AI uses a small road graph around the car outside the starting area. The first trip beyond the original network loads a compressed graph of connected roads in a separate worker. That worker reuses its search while the destination stays the same. The city overview and district outlines load only on pause. There are no runtime calls to OpenStreetMap or an elevation API.
 
 ## Rendering
 
@@ -125,7 +138,7 @@ Vehicle contact shadows follow the ground as the chassis leans. The renderer ali
 - `src/carPaint.ts` and `src/carTrim.ts` create vehicle finishes, lamps, badges and roof fittings.
 - `src/models.ts` instantiates the glTF assets, samples skeletal clips, and drives the steering, suspension, wheels, lights and passengers.
 - `src/portraits.ts` adds facial shading, hair detail, glasses and relaxed hands. `src/tailoring.ts` adjusts the shared clothing and hair meshes before the game creates individual characters.
-- `src/routes.ts` defines the stops. `src/roadGraph.ts` indexes junctions and uses A* to find connected routes. `src/overview.ts` draws the full street network only on pause.
+- `src/routes.ts` defines the stops. `src/roadGraph.ts` indexes junctions and uses A* to find connected routes. `src/overview.ts` and `src/tehranMap.ts` draw the northern streets and the citywide overview on pause.
 - `src/sidewalks.ts` finds walkable stretches beside the roads, excluding junctions and scenery. Pedestrians turn back at the ends of these stretches.
 
 ## Asset workflow and scope
@@ -140,8 +153,20 @@ The sky dome uses one 4096 × 1024 WebP. The view faces the Alborz range to the 
 
 The playable terrain uses the same [Mapzen Skadi N35E051 tile](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz) as the panorama. Rebuild `public/terrain.bin` with `node tools/terrain.mjs path/to/N35E051.hgt.gz`. The tool copies a 540 × 310 window starting at zero-based column 1320, row 550 and checks every elevation against the source. The crop retains the [Skadi format](https://github.com/tilezen/joerd/blob/master/docs/formats.md#skadi) of signed big-endian 16-bit metres on a one-arc-second grid, with no filtering or resampling. The game uses the road map's origin and scale and subtracts 1,600 m for local Y coordinates. Only the distant panorama uses exaggerated relief.
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The derived street and park database in [public/roads.json](public/roads.json) and [public/north.json](public/north.json) is provided under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Each segment stores start X/Z, end X/Z, game road width, street label and a one-way flag. The original 4,207 sections in `roads.json` retain their ordering for saved damage. They were built with `node tools/roads.mjs path/to/map.json` using an OSM extract with bounds 51.415,35.791,51.444,35.814.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The derived street and park database in [public/roads.json](public/roads.json), [public/north.json](public/north.json) and [public/tehran](public/tehran/index.json) is provided under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Each segment stores start X/Z, end X/Z, game road width, street label and a one-way flag. The original 4,207 sections in `roads.json` retain their ordering for saved damage. They were built with `node tools/roads.mjs path/to/map.json` using an OSM extract with bounds 51.415,35.791,51.444,35.814.
 
-The extension adds 24,487 sections and 124 park and garden polygons. Its source is an Overpass snapshot from 2026-12-15 UTC. To refresh, run the query in [tools/north.mjs](tools/north.mjs), save the JSON response and run `node tools/north.mjs path/to/overpass.json` followed by `node tools/network.mjs path/to/overpass.json`. The importer clips ways, removes duplicate sections and aligns the added streets with the original coordinate system. Changing the source or generation order can change object IDs in affected cells.
+The northern extension adds 24,487 sections and 124 park and garden polygons. Its source is an Overpass snapshot from 2026-12-15 UTC. To refresh, run the query in [tools/north.mjs](tools/north.mjs), save the JSON response and run `node tools/north.mjs path/to/overpass.json` followed by `node tools/network.mjs path/to/overpass.json`. The importer clips ways, removes duplicate sections and aligns the added streets with the original coordinate system. Changing the source or generation order can change object IDs in affected cells.
+
+The city expansion adds 282,966 road segments. The OSM ways came from the 2026-12-16 UTC Overpass responses listed in [tools/tehran.mjs](tools/tehran.mjs). The 22 district relations came from a 2026-07-28 UTC snapshot using the query in [tools/boundaries.mjs](tools/boundaries.mjs). To rebuild, run the northern query with each listed strip's bounds for both highways and green spaces. Save full geometry and the district query result separately. With the Skadi file above, run the following commands in order.
+
+```sh
+node tools/tehran.mjs path/to/strips/*.json
+node tools/packCity.mjs path/to/districts.json path/to/N35E051.hgt.gz
+node tools/overview.mjs path/to/districts.json path/to/N35E051.hgt.gz
+node tools/heightTiles.mjs path/to/N35E051.hgt.gz
+node tools/cityData.mjs path/to/N35E051.hgt.gz
+```
+
+Each page stores original big-endian elevations in base64 with two extra samples at the edges. The 100 m relief image is used only for the pause map. The [manifest](public/tehran/index.json) lists every page, the district rings and the compressed route graph. Road ownership is by segment midpoint. Parks crossing a page edge appear in every affected page.
 
 Model attribution, material sources, and software and font licenses are in [public/licenses.txt](public/licenses.txt).
