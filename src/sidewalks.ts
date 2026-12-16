@@ -14,7 +14,13 @@ export function point(path: Sidewalk, distance: number) {
 
 // Cut both pavements into unobstructed runs. A street junction can cover a
 // sidewalk even where the road graph has no shared node (e.g. dual carriageways).
-export function sidewalks(roads: Road[], overhang: number, scenery: Thing[]) {
+export function sidewalks(
+  roads: Road[],
+  overhang: number,
+  scenery: Thing[],
+  center: Point,
+  radius: number,
+) {
   type Obstacle = Point & { w: number; d: number; s: number; c: number };
   const cells = new Map<number, Obstacle[]>();
   const cell = (x: number) => Math.floor(x / 20);
@@ -47,6 +53,9 @@ export function sidewalks(roads: Road[], overhang: number, scenery: Thing[]) {
   for (const o of scenery) block(o.x, o.z, o.w, o.d, o.a);
 
   function clear(x: number, z: number) {
+    // Long segments can extend beyond the local obstacle index.
+    if (Math.abs(x - center.x) > radius || Math.abs(z - center.z) > radius)
+      return false;
     const boxes = cells.get(key(cell(x), cell(z)));
     if (boxes)
       for (const b of boxes) {

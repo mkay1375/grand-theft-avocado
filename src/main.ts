@@ -36,7 +36,14 @@ import {
 } from "./models";
 import { touchControls } from "./mobile";
 import { along, point, sidewalks, type Sidewalk } from "./sidewalks";
-import { closest, network, route, type Node } from "./routes";
+import {
+  closest,
+  closestConnected,
+  nearbyNodes,
+  route,
+  type Node,
+} from "./routes";
+import { broken, destroy, restoreDamage, roadsNear, thingsNear } from "./world";
 const el = (s: string) => document.getElementById(s)!;
 const cast = fetchActors(firstCast);
 await Promise.all([
@@ -205,7 +212,25 @@ cars[0].goal = closest(-20, 471);
 assign(cars[1], -30, 493, 3.09);
 assign(cars[2], -24, 465, -0.05);
 assign(cars[3], -34, 462, 3.09);
-const paths = sidewalks(roads, asphaltOverhang, things);
+let paths: Sidewalk[] = [],
+  pathX = Infinity,
+  pathZ = Infinity;
+function localPaths(x: number, z: number) {
+  if (dist(pathX, pathZ, x, z) > 65) {
+    pathX = x;
+    pathZ = z;
+    // Spawn within 118 m. Keep a margin for movement between updates
+    // and include obstacles beyond the ends of the walkable sections.
+    paths = sidewalks(
+      roadsNear(x, z, 245),
+      asphaltOverhang,
+      thingsNear(x, z, 245),
+      { x, z },
+      210,
+    );
+  }
+  return paths;
+}
 function placePedestrian(o: Actor, path: Sidewalk, distance: number) {
   const { x, z } = point(path, distance);
   if (actors.some((b) => b.active && dist(b.x, b.z, x, z) < 3)) return;
@@ -219,7 +244,7 @@ for (let i = 0; i < 8; i++) {
   const target = { x: i % 2 ? -40 : -14, z: 515 - i * 5 - rand() * 3 };
   let best = 5;
   let nearest: Sidewalk | undefined;
-  for (const path of paths) {
+  for (const path of localPaths(hero.x, hero.z)) {
     const p = point(path, along(path, target));
     const d = dist(p.x, p.z, target.x, target.z);
     if (d < best) {
@@ -237,7 +262,7 @@ function loadPhysics(x: number, z: number) {
       world.removeCollider(c, true);
       colliders.delete(t);
     }
-  for (const t of things) {
+  for (const t of thingsNear(x, z, 148)) {
     if (
       t.hp <= 0 ||
       Math.abs(t.x - x) > 148 ||
@@ -512,6 +537,7 @@ function damage(o: Actor | Thing, amount: number) {
   if ("kind" in o) {
     updateAt = 0;
     falling.push({ item: o, age: 0 });
+    destroy(o);
     save();
     burst(o.x, o.z, 30, o.kind === "building" ? 2 : 0.6);
   } else if (o === player || o === driver) {
@@ -757,14 +783,15 @@ function walk(o: Actor) {
   );
 }
 function populate(f: Actor) {
-  const pool = network.filter((n) => {
+  const pool = nearbyNodes(f.x, f.z, 118).filter((n) => {
     const d = dist(f.x, f.z, n.x, n.z);
     return d > 42 && d < 118;
   });
-  const nearby = paths.filter((path) => {
+  const nearby = localPaths(f.x, f.z).filter((path) => {
     const p = point(path, along(path, f));
     return dist(p.x, p.z, f.x, f.z) < 118;
   });
+  const valid = pool.filter((n) => n.main);
   for (const o of actors.slice(2)) {
     if (o === driver || o.wait > 0) continue;
     if (!o.ai && dist(o.x, o.z, f.x, f.z) > 150) o.ai = true;
@@ -787,7 +814,7 @@ function populate(f: Actor) {
       }
       continue;
     }
-    const valid = pool.filter((n) => n.main);
+
     const n = (valid.length ? valid : pool)[
       Math.floor(rand() * (valid.length || pool.length))
     ];
@@ -1008,6 +1035,15 @@ const stops: [string, number, number][] = [
   ["Valiasr Street", -969, -113],
   ["Darband Street", -40, -368],
   ["Shariati Street", -22, 523],
+  ["Sadr Expressway", 1096, 2081],
+  ["Imam Ali Expressway", 5185, 1518],
+  ["Ajudaniyeh", 4755, -814],
+  ["Jamshidieh Park", 2859, -2125],
+  ["Qeytarieh", 1517, 1235],
+  ["Darband Square", -729, -1697],
+  ["Velenjak", -3200, -896],
+  ["Evin", -4254, 1365],
+  ["Parkway", -1749, 1535],
 ];
 let stage = 0,
   path: Node[] = [],
@@ -1022,7 +1058,7 @@ function save() {
         cash,
         currency: "IRR",
         stage,
-        broken: things.flatMap((o, i) => (o.hp <= 0 ? [i] : [])),
+        broken: [...broken],
       }),
     );
   } catch {
@@ -1041,11 +1077,7 @@ try {
     // Older saves used 1,250 starting units and a 500-unit reward.
     const legacy = progress.currency === undefined;
     cash = legacy ? progress.cash * 1000 : progress.cash;
-    for (const i of progress.broken) {
-      const o = things[i];
-      if (!o) continue;
-      o.hp = 0;
-    }
+    restoreDamage(progress.broken);
     if (legacy) save();
   }
 } catch {
@@ -1065,13 +1097,13 @@ function updateBalance() {
   el("task").textContent = "Reach " + stops[stage][0] + " for " + rials(reward);
 }
 updateBalance();
-const goal = () => closest(stops[stage][1], stops[stage][2], true);
+const targets = stops.map(([, x, z], i) => closestConnected(x, z, i < 4));
+const goal = () => targets[stage];
 function navigate(f: Actor) {
   const g = goal();
-  path = route(closest(f.x, f.z), g);
   let min = Infinity;
-  for (const r of roads) {
-    if (Math.abs(r[0] - f.x) > 210 || Math.abs(r[1] - f.z) > 210) continue;
+  street = "North Tehran";
+  for (const r of roadsNear(f.x, f.z, 210)) {
     const d = near(f.x, f.z, r);
     if (d < min && r[5]) {
       street = r[5];
@@ -1086,6 +1118,7 @@ function navigate(f: Actor) {
     message("Earned " + rials(reward) + " • Next stop " + stops[stage][0]);
     sound(900);
   }
+  path = route(closestConnected(f.x, f.z), goal());
   el("street").innerHTML = "";
   el("street").append(street, " ");
   const district = document.createElement("small");
@@ -1095,7 +1128,24 @@ function navigate(f: Actor) {
 }
 const map = el("map") as HTMLCanvasElement,
   ctx = map.getContext("2d")!;
+let radarX = Infinity,
+  radarZ = Infinity;
+const lanes = [7, 10, 12].map((width) => ({ width, lines: new Path2D() }));
 function radar(f: Actor) {
+  // The radar's furthest corner is 201 m from the centre of the car.
+  if (dist(f.x, f.z, radarX, radarZ) > 80) {
+    radarX = f.x;
+    radarZ = f.z;
+    const local = roadsNear(f.x, f.z, 295);
+    for (const lane of lanes) {
+      lane.lines = new Path2D();
+      for (const [x, z, u, v, w] of local)
+        if (w === lane.width) {
+          lane.lines.moveTo(x, z);
+          lane.lines.lineTo(u, v);
+        }
+    }
+  }
   const c = ctx;
   c.fillStyle = "#192025eb";
   c.fillRect(0, 0, 460, 300);
@@ -1105,21 +1155,17 @@ function radar(f: Actor) {
   c.rotate(look);
   c.translate(-f.x, -f.z);
   c.lineJoin = c.lineCap = "round";
-  for (const w of [7, 10, 12]) {
-    c.beginPath();
-    for (const [x, z, u, v, width] of roads) {
-      if (width !== w || Math.abs(x - f.x) > 350 || Math.abs(z - f.z) > 350)
-        continue;
-      c.moveTo(x, z);
-      c.lineTo(u, v);
-    }
-    c.strokeStyle = w === 7 ? "#596368" : "#889398";
-    c.lineWidth = w * 0.85;
-    c.stroke();
+  for (const { width, lines } of lanes) {
+    c.strokeStyle = width === 7 ? "#596368" : "#889398";
+    c.lineWidth = width * 0.85;
+    c.stroke(lines);
   }
   c.beginPath();
   c.moveTo(f.x, f.z);
-  for (const n of path) c.lineTo(n.x, n.z);
+  for (const n of path) {
+    c.lineTo(n.x, n.z);
+    if (Math.abs(n.x - f.x) > 210 || Math.abs(n.z - f.z) > 210) break;
+  }
   c.lineWidth = 5;
   c.strokeStyle = "#ffcb32";
   c.stroke();
@@ -1188,7 +1234,7 @@ function overview() {
   c.lineWidth = 15;
   c.strokeStyle = "#12161c";
   for (const [i, [name, x, z]] of stops.entries()) {
-    const n = closest(x, z, true);
+    const n = targets[i];
     c.fillStyle = i === stage ? "#ffcb32" : "#f3f5f8";
     c.beginPath();
     c.arc(n.x, n.z, 22, 0, 7);
