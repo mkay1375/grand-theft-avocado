@@ -54,6 +54,7 @@ The green percentage under the speedometer shows the local grade in the directio
 npm run build
 npm test
 node tools/loading.mjs
+node tools/pacing.mjs
 node tools/network.mjs
 node tools/blocks.mjs
 node tools/routing.mjs
@@ -69,6 +70,8 @@ npm run preview
 ```
 
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
+
+The pacing test feeds the game uneven display intervals and verifies that the camera follows the rendered car without repeated poses between 60 Hz simulation ticks. It checks the first frame after recovery as well.
 
 The loading test delays required files and simulates a failed download before a reload. The progress bar reflects completed map, model, physics and rendering work. It reaches 100% when the scene is playable. Additional traffic downloads in the background.
 
@@ -94,9 +97,9 @@ The terrain rises about 40 m from the starting car on Shariati Street to Tajrish
 
 ## Rendering
 
-Babylon.js runs the entire playable scene. Rapier and the controls, routing, economy and saves stay in the original simulation. Materials use HDR image-based lighting, a directional sun, filtered shadow maps, atmospheric fog and ACES tone mapping. Compatible desktop GPUs also use screen-space ambient occlusion and a local cubemap of the surrounding buildings, pavement and trees. The cubemap updates every 12 metres of travel. Coarse-pointer devices use the HDR environment for reflections and skip the additional screen-space pass.
+Babylon.js runs the entire playable scene. Rapier and the controls, routing, economy and saves stay in the original simulation. Materials use HDR image-based lighting, a directional sun, filtered shadow maps, atmospheric fog and ACES tone mapping. Compatible desktop GPUs also use screen-space ambient occlusion and a local cubemap of the surrounding buildings, pavement and trees. The cubemap updates every 12 metres of travel and includes only nearby pavement. Coarse-pointer devices use the HDR environment for reflections and skip the additional screen-space pass.
 
-The game loads the initial actor set first and fills the remaining traffic and pedestrian slots in the background. Geometry and materials are shared. Static meshes are grouped into districts and rendered with Babylon thin instances. Distance is measured from the controlled actor and scenery updates every 2.5 metres or during a collapse.
+The game loads the initial actor set first and fills the remaining traffic and pedestrian slots in the background. Geometry and materials are shared. Static meshes are grouped into districts and rendered with Babylon thin instances. Distance is measured from the controlled actor and scenery updates every 2.5 metres or during a collapse. The game prepares distant road meshes in small batches, with a target of 1.5 ms of work per frame. At rendering time it interpolates actors and camera between physics ticks and samples the actual terrain at the displayed position.
 
 | Range | Typical detail |
 | --- | --- |

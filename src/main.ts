@@ -10,6 +10,7 @@ import {
   surface,
 } from "./render";
 import { Shape } from "./geometry";
+import { Motion } from "./motion";
 import { phase, progress } from "./loading";
 import { overview } from "./overview";
 import { districts } from "./districts";
@@ -82,6 +83,7 @@ const vec = (x: number, z: number, y = 0) => ({ x, y, z });
 const sin = Math.sin,
   cos = Math.cos;
 type Actor = Visual & {
+  motion: Motion;
   steer: number;
   brake: boolean;
   rb: R.RigidBody;
@@ -136,6 +138,7 @@ function spawn(
   const goal = closest(x, z);
   const actor: Actor = {
     ...model,
+    motion: new Motion(),
     steer: 0,
     brake: false,
     rb,
@@ -181,7 +184,17 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.wait = 0;
   o.panic = 0;
   o.age = 0;
-  o.rb.setTranslation(vec(x, z, terrain.height(x, z)), true);
+  // Teleports, recovery and recycling must not blend across the map.
+  const y = terrain.height(x, z);
+  o.body.position.set(x, y, z);
+  o.body.rotation.y = a;
+  if (o.chassis) {
+    const slope = terrain.incline(x, z, a);
+    o.body.rotation.x = slope.pitch;
+    o.body.rotation.z = slope.roll;
+  }
+  o.motion.remember(o.body);
+  o.rb.setTranslation(vec(x, z, y), true);
   o.rb.setRotation(up(a), true);
   o.rb.setLinvel(vec(0, 0), true);
   enable(o, true);
@@ -271,20 +284,18 @@ for (let i = 0; i < 8; i++) {
 }
 const colliders = new Map<Thing, R.Collider>();
 function loadPhysics(x: number, z: number) {
+  // Keep the entire inner square, including its corners. Removing the
+  // corners by radius made Rapier recreate the same colliders every update.
+  const local = (o: Thing) =>
+    Math.abs(o.x - x) <= 148 && Math.abs(o.z - z) <= 148;
   for (const [t, c] of colliders)
-    if (t.hp <= 0 || dist(t.x, t.z, x, z) > 165) {
+    if (t.hp <= 0 || (!local(t) && dist(t.x, t.z, x, z) > 165)) {
       hits.delete(c.handle);
       world.removeCollider(c, true);
       colliders.delete(t);
     }
   for (const t of thingsNear(x, z, 148)) {
-    if (
-      t.hp <= 0 ||
-      Math.abs(t.x - x) > 148 ||
-      Math.abs(t.z - z) > 148 ||
-      colliders.has(t)
-    )
-      continue;
+    if (t.hp <= 0 || !local(t) || colliders.has(t)) continue;
     const depth = t.kind === "building" ? foundationDepth : 0;
     const c = world.createCollider(
       R.ColliderDesc.cuboid(t.w / 2, (t.h + depth) / 2, t.d / 2)
@@ -384,6 +395,8 @@ let t = 0,
   cool = 0,
   look = -0.05,
   pitch = 0.146,
+  followYaw = 0,
+  followPitch = 0,
   drag = false,
   paused = false,
   muted = false,
@@ -469,6 +482,7 @@ function patrolAudio(f: Actor) {
 }
 const keys = new Set<string>();
 function recover() {
+  followYaw = followPitch = 0;
   arrived = t;
   enable(player, false);
   player.hp = 100;
@@ -493,6 +507,7 @@ function recover() {
   message("Shariati Street");
 }
 function enter() {
+  followYaw = followPitch = 0;
   if (driver) {
     const o = driver;
     if (Math.abs(o.v) > 9) {
@@ -661,7 +676,10 @@ function pause() {
       sirenGain.gain
         .cancelScheduledValues(0)
         .setValueAtTime(0, context!.currentTime);
-  } else menu.close();
+  } else {
+    prev = performance.now();
+    menu.close();
+  }
 }
 menu.oncancel = (e) => {
   e.preventDefault();
@@ -701,6 +719,7 @@ window.addEventListener("pointerup", () => {
   if (context?.state === "suspended") void context.resume();
 });
 function turnCamera(dx: number, dy: number) {
+  followYaw = followPitch = 0;
   look -= dx * 0.005;
   pitch = clamp(pitch + dy * 0.003, -0.42, 0.51);
 }
@@ -782,8 +801,10 @@ function drive(o: Actor, dt: number) {
     true,
   );
   if (!drag) {
-    look += delta(o.a - look) * dt * 6;
-    pitch += (0.146 - pitch) * dt * 4;
+    followYaw = delta(o.a - look) * dt * 6;
+    followPitch = (0.146 - pitch) * dt * 4;
+    look += followYaw;
+    pitch += followPitch;
   }
 }
 function walk(o: Actor) {
@@ -924,6 +945,7 @@ const recycleDistance = 145;
 let updateAt = 0;
 function step(dt: number) {
   t += dt;
+  followYaw = followPitch = 0;
   if (failed && t > failed) recover();
   const f = driver ?? player;
   if (wanted > 0 && t >= policeTrackUntil && t - lastPoliceContact > 9) {
@@ -938,6 +960,7 @@ function step(dt: number) {
   for (const o of actors) {
     o.wait -= dt;
     if (!o.active) continue;
+    o.motion.remember(o.body);
     if (o === f && !failed) {
       if (driver) drive(o, dt);
       else walk(o);
@@ -1001,6 +1024,7 @@ function step(dt: number) {
           o.a + Math.PI,
         );
         look = o.a;
+        followYaw = followPitch = 0;
         message("District boundary");
       }
       // Rapier resolves planar motion. Project the resulting position, even
@@ -1282,18 +1306,22 @@ function hud(f: Actor) {
   }
 }
 let prev = performance.now(),
-  acc = 0,
+  lead = 0,
   lastHud = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - prev) / 1000);
+  const dt = clamp((now - prev) / 1000, 0, 0.1);
   prev = now;
   if (paused) return;
-  acc += dt;
-  while (acc >= 1 / 60) {
+  // Integrate up to the first tick at or beyond the display time.
+  // A fractional frame uses both bounding poses, without waiting an
+  // extra tick for input or predicting motion through an obstacle.
+  lead -= dt;
+  while (lead < -1e-9) {
     step(1 / 60);
-    acc -= 1 / 60;
+    lead += 1 / 60;
   }
+  const back = Math.max(0, lead * 60);
   // Fade the world under the HUD. Controls and physics remain live.
   const reveal = Math.min(
     smoothstep(t - arrived, 0, 0.65),
@@ -1307,18 +1335,22 @@ function frame(now: number) {
     gain.gain.value = driver && !muted ? 0.065 : 0;
     motor.frequency.value = 44 + Math.abs(f.v) * 4;
   }
+  if (back)
+    for (const o of actors)
+      if (o.active) o.motion.present(o.body, !!o.chassis, back);
+  const { x, y, z } = f.body.position;
+  const yaw = look - followYaw * back;
   const d = driver ? 6.96 : 3.85,
     h = driver ? 2.73 : 2.08;
   const side = driver ? 0 : 0.63;
   const offset = new Vector3(
-    sin(look) * d + cos(look) * side,
+    sin(yaw) * d + cos(yaw) * side,
     0,
-    cos(look) * d - sin(look) * side,
+    cos(yaw) * d - sin(yaw) * side,
   );
-  const y = terrain.height(f.x, f.z);
-  offset.y = terrain.height(f.x + offset.x, f.z + offset.z) - y;
+  offset.y = terrain.height(x + offset.x, z + offset.z) - y;
   const collision = world.castRay(
-    new R.Ray(vec(f.x, f.z, y + h), offset),
+    new R.Ray(vec(x, z, y + h), offset),
     1 + 1.8 / d,
     true,
     undefined,
@@ -1334,24 +1366,27 @@ function frame(now: number) {
         : 0.22;
     offset.scaleInPlace(clamp(collision.timeOfImpact - clearance / d, 0.04, 1));
   }
-  camera.position.set(f.x + offset.x, y + h + offset.y, f.z + offset.z);
+  camera.position.set(x + offset.x, y + h + offset.y, z + offset.z);
   // Frame the actor along the actual line from the camera to the car.
   // A sudden change in local grade at a grid line needn't snap the view.
   const viewPitch =
-    pitch + Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
+    pitch -
+    followPitch * back +
+    Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
   camera.setTarget(
     camera.position.add(
       new Vector3(
-        -sin(look) * cos(viewPitch),
+        -sin(yaw) * cos(viewPitch),
         -sin(viewPitch),
-        -cos(look) * cos(viewPitch),
+        -cos(yaw) * cos(viewPitch),
       ),
     ),
   );
-  moveSun(f.x, y, f.z);
-  stream(f.x, f.z, t, sceneryChanged);
+  moveSun(x, y, z);
+  stream(x, z, t, sceneryChanged);
   sceneryChanged = false;
-  draw(f.x, y, f.z);
+  draw(x, y, z);
+  if (back) for (const o of actors) if (o.active) o.motion.restore(o.body);
   if (t >= lastHud) {
     hud(f);
     lastHud = t + 1 / 30;
