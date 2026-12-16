@@ -5,7 +5,9 @@ import { streaming, thingsNear, unloadDistant } from "./world";
 import { Batch } from "./batches";
 import { Shape } from "./geometry";
 import { streets } from "./streets";
-import { surface } from "./render";
+import { surface, mobile } from "./render";
+import { wallMaterials } from "./wallMaterials";
+import { districtAt } from "./architecture";
 import { trees } from "./trees";
 import { landmarks } from "./landmarks";
 
@@ -23,7 +25,8 @@ export async function districts() {
     return b;
   };
   const neutral = surface("trim", "#ffffff", undefined, 0.64, 0.11);
-  const building = buildings(batch, neutral);
+  const finishes = wallMaterials();
+  const building = buildings(batch, neutral, finishes.materials);
   // Level floors need a foundation on the downhill side of each lot.
   const foundation = batch(
     new Shape()
@@ -97,6 +100,7 @@ export async function districts() {
       px = x;
       pz = z;
       unloadDistant(x, z);
+      finishes.enter(districtAt(x, z));
       for (const o of thingsNear(x, z, 390)) {
         const distance = dist(x, z, o.x, o.z);
         if (
@@ -104,7 +108,10 @@ export async function districts() {
           (o.hp <= 0 && (o.drop === 0 || o.drop >= o.h + 4))
         )
           continue;
-        const lod = detail(distance);
+        // Shorten the expensive trim and roof ranges on touch devices.
+        const lod = detail(
+          mobile && o.kind === "building" ? distance * 1.3 : distance,
+        );
         if (o.kind === "building") {
           foundation.add(o, o.w, 1, o.d);
           if (o.landmark) landmark(o);
@@ -121,6 +128,7 @@ export async function districts() {
       }
       for (const b of batches) b.upload();
     }
+    finishes.update();
     vegetation.wind(time);
   };
 }

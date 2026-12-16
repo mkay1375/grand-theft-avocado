@@ -1,7 +1,7 @@
 import { elevations, facade, random, storefront, storey } from "./art";
 import type { Thing } from "./city";
 import { Shape, type Point } from "./geometry";
-import { surface, mapped, blend } from "./render";
+import { surface, blend } from "./render";
 import type { Batch } from "./batches";
 
 const plaster = "#e2d6c1",
@@ -450,13 +450,8 @@ type AddBatch = (mesh: Batch["mesh"], reflect?: boolean) => Batch;
 export function buildings(
   batch: AddBatch,
   neutral: ReturnType<typeof surface>,
+  materials: ReturnType<typeof surface>[],
 ) {
-  const materials = [
-    mapped("brick_wall_02", "#e7bb9c"),
-    mapped("stone_tile_wall", "#fff2d6"),
-    mapped("stone_tile_wall"),
-    mapped("cracked_concrete_02", "#91a8b8"),
-  ];
   const windows = blend(
     surface("reflecting windows", "#7799ad", undefined, 0.15, 0.48),
   );
