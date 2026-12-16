@@ -520,6 +520,7 @@ function recover() {
   policeTrackUntil = 0;
   lastPoliceContact = -Infinity;
   loadPhysics(-22, 523);
+  resetRoute();
   message("Shariati Street");
 }
 function enter() {
@@ -1109,8 +1110,10 @@ function step(dt: number) {
     }
   fragments(dt);
 }
+type Point = { x: number; z: number };
 let stage = 0,
-  path: { x: number; z: number }[] = [],
+  waypoint: Point | Node | undefined,
+  path: Point[] = [],
   routeVersion = 0,
   routeRetry = 0,
   routePending = false,
@@ -1125,6 +1128,8 @@ function save() {
         cash,
         currency: "IRR",
         stage,
+        // Local graph nodes also carry cyclic links to their neighbours.
+        waypoint: waypoint && { x: waypoint.x, z: waypoint.z },
         broken: [...broken],
       }),
     );
@@ -1141,6 +1146,14 @@ try {
     Array.isArray(progress.broken)
   ) {
     stage = progress.stage;
+    const pin = progress.waypoint;
+    if (
+      pin &&
+      Number.isFinite(pin.x) &&
+      Number.isFinite(pin.z) &&
+      inside(pin.x, pin.z)
+    )
+      waypoint = waypointAt(pin);
     // Older saves used 1,250 starting units and a 500-unit reward.
     const legacy = progress.currency === undefined;
     cash = legacy ? progress.cash * 1000 : progress.cash;
@@ -1165,9 +1178,24 @@ function updateBalance() {
     "Reach " + stops[stage].name + " for " + rials(reward);
 }
 updateBalance();
-const goal = () => stops[stage].node;
+const goal = () => waypoint ?? stops[stage].node;
+function waypointAt({ x, z }: Point) {
+  return inNorth(x, z) ? closestConnected(x, z) : { x, z };
+}
+function resetRoute() {
+  // A previous search can finish after the destination or player has changed.
+  routeVersion++;
+  routePending = false;
+  path = [];
+  routeRetry = nextRoute = 0;
+}
+function setWaypoint(point?: Point) {
+  waypoint = point && waypointAt(point);
+  resetRoute();
+  save();
+}
 function navigate(f: Actor) {
-  const g = goal();
+  const g = stops[stage].node;
   let min = Infinity;
   street = "Unnamed road";
   for (const r of roadsNear(f.x, f.z, 210)) {
@@ -1177,6 +1205,10 @@ function navigate(f: Actor) {
       min = d;
     }
   }
+  if (waypoint && dist(waypoint.x, waypoint.z, f.x, f.z) < 19) {
+    setWaypoint();
+    message("Waypoint reached");
+  }
   if (dist(g.x, g.z, f.x, f.z) < 19) {
     cash += reward;
     stage = (stage + 1) % stops.length;
@@ -1185,38 +1217,48 @@ function navigate(f: Actor) {
     message("Earned " + rials(reward) + " • Next stop " + stops[stage].name);
     sound(900);
   }
-  const target = goal();
-  if (target !== g) {
-    path = [];
-    routeVersion++;
-    routeRetry = 0;
-  }
-  if (inNorth(f.x, f.z) && "id" in target) {
-    routeVersion++;
-    path = coreRoute(closestConnected(f.x, f.z), target as Node);
-  } else if (!routePending && t >= routeRetry) {
-    const version = ++routeVersion;
-    routePending = true;
-    cityRoute(f.x, f.z, target.x, target.z)
-      .then((points) => {
-        if (version === routeVersion) {
-          path = points;
-          if (menu.open) showMap();
-        }
-      })
-      .catch(() => {
-        if (version === routeVersion) routeRetry = t + 5;
-      })
-      .finally(() => {
-        routePending = false;
-      });
-  }
+  if (!waypoint && g !== stops[stage].node) resetRoute();
+  planRoute(f);
   el("street").innerHTML = "";
   el("street").append(street, " ");
   const district = document.createElement("small");
   district.textContent = " / TEHRAN";
   el("street").append(district);
   nextRoute = t + 0.5;
+}
+function planRoute(f: Actor) {
+  const target = goal();
+  if (inNorth(f.x, f.z) && "id" in target) {
+    routeVersion++;
+    routePending = false;
+    path = coreRoute(closestConnected(f.x, f.z), target as Node);
+  } else if (!routePending && t >= routeRetry) {
+    const version = ++routeVersion;
+    routePending = true;
+    cityRoute(f.x, f.z, target.x, target.z)
+      .then((points) => {
+        if (version !== routeVersion) return;
+        path = points;
+        // The city graph lives in a worker. Its last node is the closest
+        // connected street to the selected location, even inside a park.
+        const end = path.at(-1);
+        if (waypoint && end && (end.x !== waypoint.x || end.z !== waypoint.z)) {
+          waypoint = end;
+          save();
+        }
+      })
+      .catch(() => {
+        if (version === routeVersion) routeRetry = t + 5;
+      })
+      .finally(() => {
+        if (version !== routeVersion) return;
+        routePending = false;
+        if (menu.open) showMap();
+      });
+  }
+}
+function distanceLabel(m: number) {
+  return m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m";
 }
 const map = el("map") as HTMLCanvasElement,
   ctx = map.getContext("2d")!;
@@ -1259,11 +1301,11 @@ function radar(f: Actor) {
     if (Math.abs(n.x - f.x) > 210 || Math.abs(n.z - f.z) > 210) break;
   }
   c.lineWidth = 5;
-  c.strokeStyle = "#ffcb32";
+  c.strokeStyle = waypoint ? "#42d9ff" : "#ffcb32";
   c.stroke();
   const g = goal();
   if (g) {
-    c.fillStyle = "#ffcb32";
+    c.fillStyle = waypoint ? "#42d9ff" : "#ffcb32";
     c.fillRect(g.x - 6, g.z - 6, 12, 12);
   }
   for (const o of cops)
@@ -1350,9 +1392,11 @@ function hud(f: Actor) {
     el("cross").style.display = driver ? "none" : "block";
   }
   const n = goal();
+  el("objective").classList.toggle("waypoint", !!waypoint);
   if (n) {
+    const height = waypoint ? terrain.height(n.x, n.z) : stops[stage].height;
     const p = Vector3.TransformCoordinates(
-        new Vector3(n.x, stops[stage].height + 2, n.z),
+        new Vector3(n.x, height + 2, n.z),
         scene.getTransformMatrix(),
       ),
       m = dist(f.x, f.z, n.x, n.z);
@@ -1364,8 +1408,7 @@ function hud(f: Actor) {
       "--target-y",
       clamp(0.5 - p.y * 0.5 - 0.045, 0.23, 0.55) * 100 + "%",
     );
-    el("meters").textContent =
-      m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m";
+    el("meters").textContent = distanceLabel(m);
   }
 }
 let prev = performance.now(),
