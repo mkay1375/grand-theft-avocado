@@ -38,7 +38,7 @@ function lettering() {
   );
   // Keep the ink above its frame at the far ends of the city grid.
   material.zOffset = -1;
-  material.zOffsetUnits = -640;
+  material.zOffsetUnits = -128;
   return material;
 }
 function plaque(i: number) {
@@ -46,11 +46,19 @@ function plaque(i: number) {
   const isLot = i < iconLots.length;
   const w = isLot ? 2.89 : 1.04,
     y = isLot ? 2.49 : 3.34,
-    d = isLot ? 8.23 : 0.18,
+    d = isLot ? 8.4 : 0.18,
     h = isLot ? 0.54 : 0.218;
   if (!isLot) g.box("#ffffff", 0, y, 0, 2 * w, 0.46, 0.24, 0, 0);
   for (const sign of [-1, 1]) {
     const z = sign * d;
+    // Project the plaque on a shallow frame. A larger depth offset would
+    // draw the lettering through nearby objects at medium distances.
+    if (isLot) {
+      for (const edge of [-1, 1]) {
+        g.box("#ffffff", edge * w, y, sign * 8.26, 0.03, 2 * h, 0.28, 0, 0);
+        g.box("#ffffff", 0, y + edge * h, sign * 8.26, 2 * w, 0.03, 0.28, 0, 0);
+      }
+    }
     g.quad(
       [-sign * w, y - h, z],
       [sign * w, y - h, z],
