@@ -1,7 +1,7 @@
 import { buildings } from "./buildings";
 import { paint, sign } from "./art";
 import { dist, foundationDepth } from "./city";
-import { thingsNear, unloadDistant } from "./world";
+import { streaming, thingsNear, unloadDistant } from "./world";
 import { Batch } from "./batches";
 import { Shape } from "./geometry";
 import { streets } from "./streets";
@@ -83,11 +83,17 @@ export async function districts() {
     ),
   );
   const vegetation = await grove;
+  let revision = -1;
   let px = Infinity,
     pz = Infinity;
   return (x: number, z: number, time: number, changed: boolean) => {
     road(x, z);
-    if (changed || dist(x, z, px, pz) > 2.5) {
+    if (
+      changed ||
+      revision !== streaming.revision ||
+      dist(x, z, px, pz) > 2.5
+    ) {
+      revision = streaming.revision;
       px = x;
       pz = z;
       unloadDistant(x, z);

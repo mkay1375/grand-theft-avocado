@@ -8,6 +8,9 @@ import {
   type Thing,
 } from "./city";
 import { generateBlock } from "./blocks";
+import { Streaming, inNorth } from "./streaming";
+import type { Road } from "./region";
+export const streaming = new Streaming(terrain);
 
 const cell = (x: number) => Math.floor(x / 200);
 const key = (i: number, j: number) => i * 1000 + j;
@@ -43,7 +46,29 @@ function linksNear(x: number, z: number, r: number) {
   return ids;
 }
 export function roadsNear(x: number, z: number, r: number) {
-  return Array.from(linksNear(x, z, r), (n) => roads[n]);
+  const result = Array.from(linksNear(x, z, r), (n) => roads[n]);
+  addStreamed(result, x, z, r);
+  return result;
+}
+// Each new section belongs to a single midpoint cell. Include adjacent
+// cells for long streets that intersect the query only at one end.
+function addStreamed(result: Road[], x: number, z: number, r: number) {
+  if (inNorth(x, z, r + 150)) return;
+  for (let i = cell(x - r - 150); i <= cell(x + r + 150); i++)
+    for (let j = cell(z - r - 150); j <= cell(z + r + 150); j++) {
+      const local = streaming.cell(i, j);
+      if (!local) continue;
+      for (const road of local) {
+        const [a, b, u, v] = road;
+        if (
+          Math.max(a, u) >= x - r &&
+          Math.min(a, u) <= x + r &&
+          Math.max(b, v) >= z - r &&
+          Math.min(b, v) <= z + r
+        )
+          result.push(road);
+      }
+    }
 }
 
 const green = new Map<number, typeof parks>();
@@ -57,7 +82,12 @@ for (const ring of parks) {
       bucket(green, key(i, j)).push(ring);
 }
 export function inPark(x: number, z: number) {
-  const candidates = green.get(key(cell(x), cell(z)));
+  return (
+    inRings(x, z, green.get(key(cell(x), cell(z)))) ||
+    inRings(x, z, streaming.parks(x, z))
+  );
+}
+function inRings(x: number, z: number, candidates: typeof parks | undefined) {
   if (!candidates) return false;
   for (const ring of candidates) {
     let inside = false;
@@ -100,6 +130,7 @@ function block(i: number, j: number) {
   if (cached) return cached;
   const x = i * 200 + 100,
     z = j * 200 + 100;
+  if (!streaming.ready(x, z, 300)) return [];
   const neighbours: Thing[] = [];
   for (let a = i - 1; a <= i + 1; a++)
     for (let b = j - 1; b <= j + 1; b++)
@@ -116,17 +147,16 @@ function block(i: number, j: number) {
         (r) => near(o.x, o.z, r) < r[4] * 0.61 + Math.hypot(o.w, o.d) * 0.5 + 1,
       ),
   );
-  const extra = generateBlock(
-    i,
-    j,
-    links.map((n) => roads[n]),
-    neighbours,
-    terrain.height,
-    inPark,
-  );
+  const nearby = links.map((n) => roads[n]);
+  addStreamed(nearby, x, z, 140);
+  const extra = generateBlock(i, j, nearby, neighbours, terrain.height, inPark);
   // Reserve 10,000 slots per block, independent of loading order. The
-  // playable map and its streaming margin are inside [-50,50) on each axis.
-  const base = 1000000 + ((i + 50) * 100 + j + 50) * 10000;
+  // existing saves reserve [-50,50) per axis. Allocate the wider grid
+  // in a disjoint range to avoid collisions when going south or west.
+  const base =
+    i >= -50 && i < 50 && j >= -50 && j < 50
+      ? 1000000 + ((i + 50) * 100 + j + 50) * 10000
+      : 101000000 + ((i + 200) * 400 + j + 200) * 10000;
   for (const [index, o] of extra.entries()) {
     ids.set(o, base + index);
     if (broken.has(base + index)) o.hp = 0;
