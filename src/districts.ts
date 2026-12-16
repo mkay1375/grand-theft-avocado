@@ -1,6 +1,7 @@
 import { buildings } from "./buildings";
 import { paint, sign } from "./art";
-import { things, dist, foundationDepth, type Thing } from "./city";
+import { dist, foundationDepth } from "./city";
+import { thingsNear, unloadDistant } from "./world";
 import { Batch } from "./batches";
 import { Shape } from "./geometry";
 import { streets } from "./streets";
@@ -82,12 +83,6 @@ export async function districts() {
     ),
   );
   const vegetation = await grove;
-  const cells = new Map<string, Thing[]>();
-  for (const o of things) {
-    const key = Math.floor(o.x / 100) + "/" + Math.floor(o.z / 100);
-    if (!cells.has(key)) cells.set(key, []);
-    cells.get(key)!.push(o);
-  }
   let px = Infinity,
     pz = Infinity;
   return (x: number, z: number, time: number, changed: boolean) => {
@@ -95,37 +90,29 @@ export async function districts() {
     if (changed || dist(x, z, px, pz) > 2.5) {
       px = x;
       pz = z;
-      for (let i = Math.floor(x / 100) - 4; i <= Math.floor(x / 100) + 4; i++)
-        for (
-          let j = Math.floor(z / 100) - 4;
-          j <= Math.floor(z / 100) + 4;
-          j++
-        ) {
-          const items = cells.get(i + "/" + j);
-          if (!items) continue;
-          for (const o of items) {
-            const distance = dist(x, z, o.x, o.z);
-            if (
-              distance > 390 ||
-              (o.hp <= 0 && (o.drop === 0 || o.drop >= o.h + 4))
-            )
-              continue;
-            const lod = detail(distance);
-            if (o.kind === "building") {
-              foundation.add(o, o.w, 1, o.d);
-              if (o.landmark) landmark(o);
-              else building(o, lod);
-            } else if (o.kind === "tree") {
-              if (lod < 2) grate.addGround(o);
-              vegetation.plant(o, lod);
-            } else if (o.kind === "lamp" && lod < 3)
-              lamp.add(o, 1, 1, 1, o.a + (o.style < 0 ? Math.PI : 0));
-            else if (o.kind === "sign") {
-              post.add(o);
-              board.add(o);
-            }
-          }
+      unloadDistant(x, z);
+      for (const o of thingsNear(x, z, 390)) {
+        const distance = dist(x, z, o.x, o.z);
+        if (
+          distance > 390 ||
+          (o.hp <= 0 && (o.drop === 0 || o.drop >= o.h + 4))
+        )
+          continue;
+        const lod = detail(distance);
+        if (o.kind === "building") {
+          foundation.add(o, o.w, 1, o.d);
+          if (o.landmark) landmark(o);
+          else building(o, lod);
+        } else if (o.kind === "tree") {
+          if (lod < 2) grate.addGround(o);
+          vegetation.plant(o, lod);
+        } else if (o.kind === "lamp" && lod < 3)
+          lamp.add(o, 1, 1, 1, o.a + (o.style < 0 ? Math.PI : 0));
+        else if (o.kind === "sign") {
+          post.add(o);
+          board.add(o);
         }
+      }
       for (const b of batches) b.upload();
     }
     vegetation.wind(time);
