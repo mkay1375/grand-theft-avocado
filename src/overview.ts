@@ -56,7 +56,7 @@ export function createOverview(
   const tiles = streetTiles(redraw);
   let layers: Awaited<ReturnType<typeof loadMap>> | undefined;
   let northShade: ReturnType<typeof northRelief> | undefined;
-  let streets: Path2D[] | undefined;
+  let streets: ReturnType<typeof lanes> | undefined;
   let display: Display | undefined;
   let frame = 0;
 
@@ -142,8 +142,41 @@ export function createOverview(
       for (const [i, color] of colors.entries()) {
         c.lineWidth = Math.max([7, 10, 12][i], [1.5, 2.6, 4][i] / scale);
         c.strokeStyle = color;
-        c.stroke(streets[i]);
-        for (const page of pages) if (page) c.stroke(page[i]);
+        c.stroke(streets.paths[i]);
+        for (const page of pages) if (page) c.stroke(page.paths[i]);
+      }
+      // Keep close-up views identifiable even far from a district number.
+      if (view.scale >= 0.6) {
+        c.font = "600 " + 26 / scale + "px Inter, Vazirmatn";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.strokeStyle = outline;
+        c.fillStyle = ink;
+        c.lineWidth = 7 / scale;
+        const names = new Set<string>();
+        const occupied = [player, ...stops.map((s) => s.node)];
+        if (pin) occupied.push(pin);
+        if (city && layers) for (const d of layers[0]) occupied.push(d.center);
+        for (const page of [streets, ...pages]) {
+          if (!page) continue;
+          for (const [x, z, , , , name] of page.named) {
+            if (
+              Math.abs(x - view.x) * scale > width / 2 - 170 ||
+              Math.abs(z - view.z) * scale > height / 2 - 115 ||
+              names.has(name) ||
+              occupied.some(
+                (p) =>
+                  Math.abs(p.x - x) * scale < 360 &&
+                  Math.abs(p.z - z) * scale < 150,
+              )
+            )
+              continue;
+            names.add(name);
+            occupied.push({ x, z });
+            c.strokeText(name, x, z, 300 / scale);
+            c.fillText(name, x, z, 300 / scale);
+          }
+        }
       }
     }
     c.beginPath();
@@ -181,9 +214,11 @@ export function createOverview(
         c.strokeText(name, dx + x * scale, dz + z * scale);
         c.fillText(name, dx + x * scale, dz + z * scale);
       }
-      park("Sa’dabad", -992, -1110);
-      park("Golabdarreh", -113, -2370);
-      park("Mellat", -2170, 2960);
+      if (scale > 0.12) {
+        park("Sa’dabad", -992, -1110);
+        park("Golabdarreh", -113, -2370);
+        park("Mellat", -2170, 2960);
+      }
       c.font = "600 34px Inter";
       // Separate the cluster of four central stops, labelling the two
       // street-level markers there only when they are the destination.

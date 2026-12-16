@@ -34,13 +34,14 @@ export function lanes(roads: Road[]) {
     path.moveTo(x, z);
     path.lineTo(u, v);
   }
-  return paths;
+  const named = roads.filter((r) => r[4] >= 10 && r[5]);
+  return { paths, named };
 }
 
 // Request only street-level detail visible on the paused map. It must not
 // move the simulation's streaming window or displace the player's terrain.
 export function streetTiles(redraw: () => void) {
-  type Tile = { request: AbortController; paths?: Path2D[] };
+  type Tile = { request: AbortController; streets?: ReturnType<typeof lanes> };
   const tiles = new Map<number, Tile>();
   async function load(i: number, j: number, tile: Tile) {
     try {
@@ -55,7 +56,7 @@ export function streetTiles(redraw: () => void) {
         },
       );
       if (!response.ok) return;
-      tile.paths = lanes((await response.json()).roads);
+      tile.streets = lanes((await response.json()).roads);
       redraw();
     } catch {
       // Keep the arterial overview available if the detail page is missing.
@@ -83,7 +84,7 @@ export function streetTiles(redraw: () => void) {
         tile.request.abort();
         tiles.delete(key);
       }
-    return Array.from(tiles.values(), (tile) => tile.paths);
+    return Array.from(tiles.values(), (tile) => tile.streets);
   };
 }
 
