@@ -24,7 +24,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { horizon, toSun } from "./panorama";
 
 export const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
-const mobile = matchMedia("(pointer: coarse)").matches;
+export const mobile = matchMedia("(pointer: coarse)").matches;
 export const engine = new Engine(
   canvas,
   true,

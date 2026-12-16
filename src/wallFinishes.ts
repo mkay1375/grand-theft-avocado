@@ -1,0 +1,26 @@
+// Indexed by municipal district minus one. The first finish is used on
+// brickwork, the second on stone, screened apartments and concrete piers.
+export const finishes = [
+  ["white_bricks", "marble_01"],
+  ["dark_brick_wall", "granite_tile_02"],
+  ["brick_wall_005", "rectangular_facade_tiles"],
+  ["yellow_brick", "exterior_wall_cladding"],
+  ["brick_wall_006", "concrete_tile_facade"],
+  ["brick_wall_04", "concrete_panels"],
+  ["brown_brick_02", "beige_wall_001"],
+  ["brick_wall_08", "granite_tile_03"],
+  ["concrete_brick_wall_001", "concrete_slab_wall"],
+  ["brick_wall_09", "plastered_wall_02"],
+  ["mixed_brick_wall", "plastered_wall_03"],
+  ["patterned_brick_wall", "sandstone_brick_wall_01"],
+  ["brick_wall_11", "rectangular_facade_tiles_02"],
+  ["red_bricks_02", "beige_wall_002"],
+  ["worn_brick_wall", "plastered_wall_05"],
+  ["factory_brick", "concrete_wall_003"],
+  ["brick_wall_001", "worn_plaster_wall"],
+  ["concrete_block_wall_02", "ribbed_concrete_wall"],
+  ["yellow_bricks", "plastered_wall_04"],
+  ["brick_wall_003", "white_sandstone_bricks"],
+  ["concrete_block_wall_03", "precast_concrete_wall"],
+  ["whitewashed_brick", "granite_wall"],
+] as const;

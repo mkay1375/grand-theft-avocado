@@ -3,12 +3,13 @@ import { address, page } from "./pages";
 import type { Park, Road } from "./region";
 import type { Point } from "./mapViewport";
 import { inNorth } from "./streaming";
+import regions from "../public/tehran/districts.json" with { type: "json" };
 
 type District = { district: number; center: Point; rings: Park[] };
 type Layer = { roads: Park[]; parks: Park[]; relief: string };
 let data: Promise<[District[], Layer]> | undefined;
 
-// These layers are only used during pause. A failed request leaves the
+// Reuse the bundled district boundaries. A failed overview request leaves the
 // route and the 22 checkpoint positions usable until the next pause.
 export function loadMap() {
   async function read(name: string) {
@@ -18,7 +19,7 @@ export function loadMap() {
     if (!response.ok) throw Error("Map unavailable");
     return response.json();
   }
-  return (data ??= Promise.all([read("districts"), read("overview")]).catch(
+  return (data ??= Promise.all([regions as District[], read("overview")]).catch(
     (error) => {
       data = undefined;
       throw error;

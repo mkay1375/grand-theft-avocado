@@ -81,6 +81,12 @@ node tools/shadows.mjs
 node tools/fades.mjs
 node tools/visuals.mjs
 node tools/drive.mjs
+node tools/drive.mjs --mobile
+node tools/architecture.mjs
+node tools/icons.mjs
+node tools/shopViews.mjs
+node tools/finishes.mjs
+node tools/finishes.mjs --mobile
 npm run preview
 ```
 
@@ -92,7 +98,9 @@ The loading test delays required files and simulates a failed download before a 
 
 The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
-The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, both landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. To compare against an earlier production build on the same GPU, run `node tools/drive.mjs --compare path/to/previous/dist`. It alternates the starting order over three pairs and reports medians for loading time, FPS, frame intervals, long frames and V8 heap usage. Heap usage excludes GPU and native allocations. Use a physical phone for mobile performance measurements.
+The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, the two original Tajrish landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. To compare against an earlier production build on the same GPU, run `node tools/drive.mjs --compare path/to/previous/dist`. It alternates the starting order over three pairs and reports medians for loading time, FPS, frame intervals, long frames and V8 heap usage. Heap usage excludes GPU and native allocations. Use a physical phone for mobile performance measurements.
+
+Add `--mobile` to the drive test to exercise the touch rendering path at 844 × 390 with a scale factor of two. It records transferred decimal MB at the Ready event and after driving, checks that the initial transfer stays under 40 MB and rejects premature district art requests. The finishes test checks a 200 MB build budget, both texture inventories, and GPU texture retention across fast travel. Use `--screenshots` to save views in `releases/streets/`.
 
 The network, blocks and routing tests check the shipped OSM network, park coverage, lot clearance, route search and graph connectivity. The district test samples elevations and grades along five roads, checks the rendered asphalt and nearby collisions, and verifies that destroyed buildings stay gone after leaving an area and reloading.
 
@@ -116,7 +124,22 @@ The terrain rises about 40 m from the starting car on Shariati Street to Tajrish
 
 The original northern streets and elevation crop stay resident for startup and recovery on Shariati Street. Once the player approaches the edge, a worker fetches and indexes nearby 2 km pages with up to three downloads in flight. It looks 1.9 km ahead in each direction. Pages farther than 3.2 km from the player are evicted. A one-page margin around the playable footprint supplies terrain at the perimeter. A slow or failed download can hold the car at the last safe position while the game retries. Press R or use Recover car to return to Shariati.
 
-Local AI uses a small road graph around the car outside the starting area. The first route beyond the original network loads a compressed graph of connected roads in a separate worker. That worker reuses its search while the destination stays the same. The city overview and district outlines load only on pause. Zooming in fetches visible streets independently of the live driving area. Fast travel keeps the current area loaded until the destination is ready. There are no runtime calls to OpenStreetMap or an elevation API.
+Local AI uses a small road graph around the car outside the starting area. The first route beyond the original network loads a compressed graph of connected roads in a separate worker. That worker reuses its search while the destination stays the same. The city overview loads on pause and reuses the district boundaries bundled with the architecture profiles. Zooming in fetches visible streets independently of the live driving area. Fast travel keeps the current area loaded until the destination is ready. There are no runtime calls to OpenStreetMap or an elevation API.
+
+## Buildings and shops
+
+`src/architecture.ts` chooses one of five compositions for each lot using the district polygons and a stable position hash. All 22 districts have their own skyline, trim, palette and shop mix. Outlying lots use the nearest district. The profiles are artistic interpretations. For example, the bazaar streets use low masonry and turquoise ornament, while Chitgar combines taller glass towers and projecting fins. The game retains the original lot footprints and damage IDs.
+
+The 50 featured sites include the original two Tajrish facades, scaled interpretations of landmarks such as Azadi and Milad, and fictional local venues. They reuse nearby game lots, with simplified rectangular collisions. Buildings are exterior sets. The 330 Persian shop designs use fictional businesses, illustrated interiors and shared 3D fittings. Residential entrances and shutters break up the retail frontage.
+
+The full static site is about 180 MB. It includes both desktop and touch assets. The game starts with shared facades. After the first playable frame it adds nearby storefronts and streams the local wall finishes one image at a time. Other districts' wall maps are released on departure. If optional files fail, the fallback stays visible during retries.
+
+| Building detail | Desktop | Coarse pointer |
+| --- | --- | --- |
+| Wall colour and normal map edge | 2048 px | 512 px |
+| Storefront sheet | 2304 × 2016 | 1152 × 1008 |
+| Maximum active shop sheets | 3 | 2 |
+| Close fittings / trim / roof range | 30 / 80 / 180 m | 23 / 62 / 138 m |
 
 ## Rendering
 
@@ -155,7 +178,9 @@ Vehicle contact shadows follow the ground as the chassis leans. The renderer ali
 
 The eight regular traffic variants are the Sepehr taxi, Shabnam hatchback, Arya older sedan, Darvan S sports sedan, Saba compact, Nilou pickup, Alborz SUV and Sepehr saloon. The Azar GT and patrol vehicles remain available. These are fictional interpretations with simplified physics. The Tajrish Bazaar and Imamzadeh Saleh facades are individually modeled approximations on existing lots. Brick apartments, limestone facades, timber-screened terraces and glass offices share window layouts between their textures and 3D trim. Street-facing shops combine real geometry and illustrated interiors behind glass. Side entrances, rooftop stairwells, coolers and parapets vary by building style. Buildings are exterior sets. The Valiasr plane trees use reshaped oak crowns and scanned sycamore bark.
 
-The game-ready files are already in `public/art/`. The optional offline tools use Three.js as a development dependency. To regenerate traffic, run `node tools/fleet.mjs <directory>` with the original vinish.dev `executive-sedan.glb`, `sport-sedan.glb`, `hot-hatchback.glb` and `luxury-suv.glb` in that directory. To regenerate close-up anatomy, run `node tools/portraits.mjs <directory>` with MakeHuman's `base.obj` and the three `caucasian-{male-young,male-old,female-young}.target` files in that directory.
+The game-ready files are in `public/art/`, `public/shops/` and `public/walls/`. Rebuild storefronts with `node tools/shops.mjs` using Chrome and the bundled fonts. To rebuild wall textures, place the 2K diffuse and OpenGL normal JPEGs listed in [the credits](public/licenses.txt) in one directory with their original filenames. Run `node tools/wallMaps.mjs <directory>` with Chrome installed.
+
+The optional offline tools use Three.js as a development dependency. To regenerate traffic, run `node tools/fleet.mjs <directory>` with the original vinish.dev `executive-sedan.glb`, `sport-sedan.glb`, `hot-hatchback.glb` and `luxury-suv.glb` in that directory. To regenerate close-up anatomy, run `node tools/portraits.mjs <directory>` with MakeHuman's `base.obj` and the three `caucasian-{male-young,male-old,female-young}.target` files in that directory.
 
 The sky dome uses one 4096 × 1024 WebP. The view faces the Alborz range to the north, with a lower, hazier horizon to the south. The panorama stays fixed as you drive. To rebuild it, download the [N35E051 terrain tile](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz) and [Kloofendal 48d Partly Cloudy (Pure Sky) 4K HDR](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloofendal_48d_partly_cloudy_puresky_4k.hdr). With Chrome installed, run `node tools/alborz.mjs path/to/N35E051.hgt.gz path/to/kloofendal_48d_partly_cloudy_puresky_4k.hdr`. The renderer exaggerates relief slightly, shades snow and rock by slope and sunlight, and aligns the photographed sun with the game’s shadows.
 

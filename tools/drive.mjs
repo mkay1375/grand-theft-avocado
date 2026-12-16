@@ -3,11 +3,12 @@ import { preview } from "vite";
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
 
-// node tools/drive.mjs [--build dist] [--compare releases/sadr-before/dist]
+// node tools/drive.mjs [--mobile] [--build dist] [--compare releases/sadr-before/dist]
 // Compare production builds on the same GPU. No fixed FPS requirement on CI.
 const { values } = parseArgs({
   options: {
     build: { type: "string", default: "dist" },
+    mobile: { type: "boolean" },
     compare: { type: "string" },
   },
 });
@@ -15,13 +16,28 @@ const { values } = parseArgs({
 async function measure(browser, url) {
   // A fresh context keeps each launch independent of caches and saved damage.
   const page = await browser.newPage({
-    viewport: { width: 1280, height: 720 },
+    viewport: values.mobile
+      ? { width: 844, height: 390 }
+      : { width: 1280, height: 720 },
+    isMobile: values.mobile,
+    hasTouch: values.mobile,
+    deviceScaleFactor: values.mobile ? 2 : 1,
   });
   try {
     const errors = [];
     page.on("pageerror", (err) => errors.push(err.message));
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
+    });
+    await page.addInitScript(() => {
+      performance.setResourceTimingBufferSize(1500);
+      const observer = new MutationObserver(() => {
+        if (document.getElementById("load-progress")?.value === 100) {
+          window.playableAt = performance.now();
+          observer.disconnect();
+        }
+      });
+      observer.observe(document, { subtree: true, attributes: true });
     });
     const start = performance.now();
     await page.goto(url);
@@ -66,7 +82,35 @@ async function measure(browser, url) {
     const session = await page.context().newCDPSession(page);
     const { usedSize } = await session.send("Runtime.getHeapUsage");
     const jsHeapMiB = Math.round((usedSize / 1024 ** 2) * 10) / 10;
-    return { ready, ...stats, jsHeapMiB };
+    const { initialMB, totalMB, earlyArt, coarse } = await page.evaluate(() => {
+      const entries = [
+        ...performance.getEntriesByType("navigation"),
+        ...performance.getEntriesByType("resource"),
+      ];
+      const megabytes = (items) =>
+        Math.round(items.reduce((sum, e) => sum + e.transferSize, 0) / 10000) /
+        100;
+      const initial = entries.filter((e) => e.responseEnd <= window.playableAt);
+      return {
+        initialMB: megabytes(initial),
+        totalMB: megabytes(entries),
+        earlyArt: entries
+          .filter(
+            (e) =>
+              e.startTime <= window.playableAt &&
+              /\/(walls|shops)\//.test(e.name),
+          )
+          .map((e) => e.name),
+        coarse: matchMedia("(pointer: coarse)").matches,
+      };
+    });
+    assert.equal(coarse, !!values.mobile);
+    assert(
+      initialMB > 0 && initialMB < 40,
+      "Expected a playable cold start under 40 MB",
+    );
+    assert.deepEqual(earlyArt, [], "District finishes must not delay startup");
+    return { ready, initialMB, totalMB, ...stats, jsHeapMiB };
   } finally {
     await page.close();
   }

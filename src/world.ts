@@ -7,6 +7,8 @@ import {
   things,
   type Thing,
 } from "./city";
+import { design } from "./architecture";
+import { iconHeight } from "./iconLots";
 import { generateBlock } from "./blocks";
 import { Streaming, inNorth } from "./streaming";
 import type { Road } from "./region";
@@ -124,6 +126,28 @@ export function restoreDamage(saved: number[]) {
     for (const o of items) if (broken.has(ids.get(o)!)) o.hp = 0;
 }
 
+// Apply the new skyline only after the generator has consumed the original
+// random stream and reserved all footprints. Never change the save order.
+function dress(o: Thing, extension: boolean) {
+  if (o.kind !== "building" || o.landmark || o.district !== undefined) return;
+  const { district, style, height, variant } = design(o);
+  o.district = district;
+  const icon = iconHeight(o);
+  if (icon !== undefined) {
+    o.h = icon;
+    return;
+  }
+  o.h = height;
+  o.style = style;
+  o.variant = variant;
+  if (extension) {
+    // The extended grid faces local Z towards the street, whereas the two
+    // shop elevations face local X. Preserve the exact oriented rectangle.
+    [o.w, o.d] = [o.d, o.w];
+    o.a += Math.PI / 2;
+  }
+}
+
 function block(i: number, j: number) {
   const k = key(i, j);
   const cached = blocks.get(k);
@@ -147,6 +171,7 @@ function block(i: number, j: number) {
         (r) => near(o.x, o.z, r) < r[4] * 0.61 + Math.hypot(o.w, o.d) * 0.5 + 1,
       ),
   );
+  for (const o of items) dress(o, false);
   const nearby = links.map((n) => roads[n]);
   addStreamed(nearby, x, z, 140);
   const extra = generateBlock(i, j, nearby, neighbours, terrain.height, inPark);
@@ -158,6 +183,7 @@ function block(i: number, j: number) {
       ? 1000000 + ((i + 50) * 100 + j + 50) * 10000
       : 101000000 + ((i + 200) * 400 + j + 200) * 10000;
   for (const [index, o] of extra.entries()) {
+    dress(o, true);
     ids.set(o, base + index);
     if (broken.has(base + index)) o.hp = 0;
     items.push(o);

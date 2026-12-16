@@ -261,9 +261,8 @@ export function streets() {
       mark = new Shape();
     const local = tiles.get(key(i, j))?.roads ?? [];
     const extra = streaming.cell(i, j);
-    for (const [x, z, u, v, w, name] of extra?.length
-      ? local.concat(extra)
-      : local) {
+    for (const segment of extra?.length ? local.concat(extra) : local) {
+      const [x, z, u, v, w, name] = segment;
       yield;
       const l = dist(x, z, u, v),
         s = (u - x) / l,
@@ -304,31 +303,49 @@ export function streets() {
         l + 2 * pad,
         w === 12 ? 3 : 2,
       );
-      if (w !== 12) continue;
-      for (const j of [-2, 2])
+      if (w < 10) continue;
+      const lines = w === 12 ? [-2, 2] : [0];
+      for (const j of lines)
         for (let i = 0; i < l - 2; i += 8)
           stripe(i, Math.min(l, i + 3.1), j, 0.12, "#e8e4d7");
-      if (name !== "Shariati Street") continue;
+      if (l < 6) continue;
       yield;
       const junctions = roadsNear((x + u) / 2, (z + v) / 2, l / 2 + 20).filter(
-        (r) => r[5] !== name,
+        (r) => r !== segment && (!name || r[5] !== name),
       );
-      stripe(0, l, 5.48, 0.14, "#efb63b", 0.018);
-      stripe(0, l, -5.62, 0.12, "#e8e4d7");
-      for (let i = 0; i < l; i += 1.3) {
-        const [a, , b] = pt(i, -6.12, 0);
-        if (junctions.some((r) => near(a, b, r) < r[4] * 0.5 + 2)) continue;
-        const tint = Math.round(i / 1.3) % 2 ? "#d9d4c0" : "#137469";
-        stripe(i, i + 1.301, -6.12, 0.29, tint, 0.14);
-        for (const side of [-1, 1]) {
-          const j = -6.12 + side * 0.145;
+      if (name === "Shariati Street") {
+        stripe(0, l, 5.48, 0.14, "#efb63b", 0.018);
+        stripe(0, l, -5.62, 0.12, "#e8e4d7");
+      }
+      // A low painted curb and narrow drainage channel along both verges.
+      // Keep gaps where a side street cuts through the pavement. Join the
+      // existing markings mesh, so each tile still has one draw for trim.
+      const count = Math.ceil(l / 1.8);
+      const paint = /expressway|highway|بزرگراه/i.test(name)
+        ? "#3d4040"
+        : "#187066";
+      for (const side of [-1, 1]) {
+        const verge = side * (w / 2 + 0.13);
+        for (let n = 0; n < count; n++) {
+          const start = (n * l) / count,
+            end = ((n + 1) * l) / count;
+          const [a, , b] = pt((start + end) / 2, verge, 0);
+          if (junctions.some((r) => near(a, b, r) < r[4] * 0.5 + 1.6)) continue;
+          const tint = n % 2 ? "#d9d4c0" : paint;
+          stripe(start, end, verge, 0.27, tint, 0.13);
+          const edge = verge - side * 0.135;
+          const p = side > 0 ? start : end,
+            q = side > 0 ? end : start;
           mark.quad(
-            pt(i + 0.65 + side * 0.65, j, -0.04),
-            pt(i + 0.65 - side * 0.65, j, -0.04),
-            pt(i + 0.65 - side * 0.65, j, 0.14),
-            pt(i + 0.65 + side * 0.65, j, 0.14),
+            pt(p, edge, -0.04),
+            pt(q, edge, -0.04),
+            pt(q, edge, 0.13),
+            pt(p, edge, 0.13),
             tint,
           );
+          // Skip one section periodically to leave a paved crossing.
+          if ((n + 3) % 8 !== 0)
+            stripe(start, end, verge + side * 0.34, 0.4, "#454440", 0.018);
         }
       }
     }

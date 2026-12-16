@@ -1,12 +1,18 @@
-import { elevations, facade, random, storefront, storey } from "./art";
+import {
+  elevations,
+  facade,
+  random,
+  floorType,
+  floorCounts,
+  storey,
+} from "./art";
 import type { Thing } from "./city";
 import { Shape, type Point } from "./geometry";
-import { surface, mapped, blend } from "./render";
+import { surface, blend } from "./render";
 import type { Batch } from "./batches";
 
 const plaster = "#e2d6c1",
   charcoal = "#282930";
-const floors = [3, 5, 7, 12];
 
 function roof(style: number, detailed: boolean) {
   const { kind, stone } = elevations[style];
@@ -94,11 +100,11 @@ function shell(count: number) {
   return shape.flat(0, height, 0, 16, 16, "#ffffff", 0, 0);
 }
 
-type Surfaces = { masonry: Shape; frames: Shape; glass: Shape; lights: Shape };
+type Surfaces = { masonry: Shape; frames: Shape; glass: Shape };
 
 // Work in local frontage coordinates. Z is the projection past the collider.
 function facadeTools(
-  { masonry, frames, glass, lights }: Surfaces,
+  { masonry, frames, glass }: Surfaces,
   style: number,
   side: number,
 ) {
@@ -159,22 +165,17 @@ function facadeTools(
     );
   }
 
-  return { s, side, point, box, trim, wall, pane, frames, lights, elevation };
+  return { s, side, point, trim, wall, pane, frames, elevation };
 }
 
 type Face = ReturnType<typeof facadeTools>;
 
-function groundFloor(face: Face, id: number, lod: number) {
+function groundFloor(face: Face, lod: number) {
   const {
     s,
-    side,
-    point,
-    box,
     trim,
     wall,
     pane,
-    frames,
-    lights,
     elevation: { kind },
   } = face;
   trim(0, 3.44, 0.28, s ? 17.29 : 15.83, 0.18, 0.73, plaster);
@@ -202,95 +203,7 @@ function groundFloor(face: Face, id: number, lod: number) {
       trim(1.76, 1.46, 0.45, 0.21, 0.35, 0.06, "#474138");
     }
   } else {
-    trim(0, 2.29, 0.14, 16.01, 0.105, 0.32);
     wall(0, 1.72, 0.18, 0.32, 3.46, 0.47);
-    for (const x of [-4, 4]) {
-      if (!lod) pane(x, 1.18, 0.23, 7.63, 2.08);
-      for (const j of [-2.45, -0.97, 0, 0.97, 2.45])
-        trim(x + j, 1.15, 0.251, 0.055, 2.21, 0.079);
-      if (!lod) {
-        for (const k of [-2.7, -0.87, 0.87, 2.7])
-          box(lights, "#ffffff", x + k, 2.149, 0.131, 1.14, 0.044, 0.09);
-        const { index: shop, cafe } = storefront(id, x > 0);
-        if (shop === 4) {
-          trim(x - 3.31, 2.881, 0.26, 0.891, 0.885, 0.51, "#146442");
-          for (const cross of [true, false])
-            box(
-              lights,
-              "#63ff9c",
-              x - 3.31,
-              2.88,
-              0.535,
-              cross ? 0.192 : 0.72,
-              cross ? 0.72 : 0.192,
-              0.043,
-            );
-        }
-        if (cafe) {
-          for (const offset of [-3.24, -2.36, -1.54, 1.42, 2.29, 3.14]) {
-            trim(x + offset, 1.95, 0.12, 0.021, 0.49, 0.021);
-            trim(x + offset, 1.7, 0.12, 0.28, 0.12, 0.18, "#633a24");
-            box(lights, "#ffdf95", x + offset, 1.61, 0.12, 0.22, 0.072, 0.15);
-          }
-          for (let k = 0; k < 14; k++) {
-            const cloth =
-              k % 2 ? "#ded3ad" : shop === 0 ? "#244848" : "#9d362a";
-            const left = x - 3.8 + (7.6 * k) / 14,
-              right = left + 7.6 / 14;
-            const a = point(left, 2.16, 1.16),
-              b = point(right, 2.16, 1.16),
-              c = point(right, 2.44, 0.06),
-              d = point(left, 2.44, 0.06);
-            frames.quad(a, b, c, d, cloth).quad(d, c, b, a, cloth);
-            trim(
-              (left + right) / 2,
-              2.08,
-              1.15,
-              right - left,
-              0.18,
-              0.04,
-              cloth,
-            );
-          }
-        }
-        for (const k of [-2.79, 2.79]) {
-          trim(
-            x + k,
-            0.41,
-            0.114,
-            1.33,
-            0.655,
-            0.186,
-            shop % 2 ? "#623a2a" : "#3e423c",
-          );
-          trim(x + k, 0.758, 0.115, 1.39, 0.04, 0.193, "#c1a677");
-          for (let n = 0; n < 6; n++)
-            trim(
-              x + k + (n - 2.5) * 0.208,
-              0.863,
-              0.102,
-              0.143,
-              n % 2 ? 0.235 : 0.311,
-              0.132,
-              ["#d69d4c", "#9f4432", "#72824b", "#e1cfad"][(n + shop) % 4],
-            );
-        }
-        trim(x - 0.18, 1.15, 0.31, 0.047, 0.5, 0.078, "#e4dbc9");
-        trim(x + 0.18, 1.15, 0.31, 0.047, 0.5, 0.078, "#e4dbc9");
-        if ((side + id) % 4 === 0 && x > 0) {
-          for (let j = 0; j < 20; j++)
-            trim(
-              x,
-              2.23 - j * 0.063,
-              0.328,
-              7.71,
-              0.062,
-              0.034,
-              j % 2 ? "#999385" : "#888479",
-            );
-        }
-      }
-    }
   }
 }
 
@@ -450,19 +363,12 @@ type AddBatch = (mesh: Batch["mesh"], reflect?: boolean) => Batch;
 export function buildings(
   batch: AddBatch,
   neutral: ReturnType<typeof surface>,
+  materials: ReturnType<typeof surface>[],
 ) {
-  const materials = [
-    mapped("brick_wall_02", "#e7bb9c"),
-    mapped("stone_tile_wall", "#fff2d6"),
-    mapped("stone_tile_wall"),
-    mapped("cracked_concrete_02", "#91a8b8"),
-  ];
   const windows = blend(
     surface("reflecting windows", "#7799ad", undefined, 0.15, 0.48),
   );
   windows.alpha = 0.28;
-  const lamps = surface("shop lighting", "#ffdb95");
-  lamps.unlit = true;
   const shells = new Map<number, Batch>(),
     details = new Map<number, Batch[]>();
   const roofs = elevations.map((_, style) =>
@@ -475,8 +381,8 @@ export function buildings(
   );
 
   return (o: Thing, lod: number) => {
-    const type = o.h < 17 ? 0 : o.h < 24 ? 1 : o.h < 32 ? 2 : 3;
-    const count = floors[type],
+    const type = floorType(o.h);
+    const count = floorCounts[type],
       id = o.style + type * 4;
     const w = o.w / 16,
       h = o.h / (count + 1) / storey,
@@ -495,23 +401,18 @@ export function buildings(
         masonry: new Shape(),
         frames: new Shape(),
         glass: new Shape(),
-        lights: new Shape(),
       };
       for (let side = 0; side < 4; side++) {
         const face = facadeTools(shapes, o.style, side);
-        groundFloor(face, id, lod);
+        groundFloor(face, lod);
         upperFloors(face, id, count, lod);
       }
-      const { masonry, frames, glass, lights } = shapes;
+      const { masonry, frames, glass } = shapes;
       const parts = [
         batch(masonry.mesh(materials[o.style])),
         batch(frames.mesh(neutral, true, true, "building trim " + key)),
       ];
-      if (!lod)
-        parts.push(
-          batch(glass.mesh(windows, false)),
-          batch(lights.mesh(lamps, false, false)),
-        );
+      if (!lod) parts.push(batch(glass.mesh(windows, false)));
       details.set(key, parts);
     }
     for (const b of details.get(key)!) b.add(o, w, h, d);
