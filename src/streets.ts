@@ -1,3 +1,4 @@
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { roads, dist, asphaltOverhang, near, terrain, type Road } from "./city";
 import { Shape, type Point } from "./geometry";
@@ -49,9 +50,9 @@ function skyDome() {
 // A triangle spanning two DEM cells would cut across a crest or fill a dip.
 // Split its edges at each grid line before lifting the vertices. All input
 // triangles are smaller than a cell, so each axis needs at most one cut.
-function drape(shape: Shape) {
+function* drape(shape: Shape) {
   const { pos, normal, indices, uv, colors } = shape;
-  function cut(axis: number, origin: number, spacing: number) {
+  function* cut(axis: number, origin: number, spacing: number) {
     function edge(a: number, b: number, line: number) {
       const start = pos[3 * a + axis];
       const t = (line - start) / (pos[3 * b + axis] - start);
@@ -72,6 +73,7 @@ function drape(shape: Shape) {
     }
     const end = indices.length;
     for (let k = 0; k < end; k += 3) {
+      if (k % (3 * 2048) === 0) yield;
       let a = indices[k],
         b = indices[k + 1],
         c = indices[k + 2];
@@ -97,9 +99,10 @@ function drape(shape: Shape) {
       if (q !== c) indices.push(p, c, q);
     }
   }
-  cut(0, grid.x, grid.dx);
-  cut(2, grid.z, grid.dz);
+  yield* cut(0, grid.x, grid.dx);
+  yield* cut(2, grid.z, grid.dz);
   for (let i = 0; i < pos.length; i += 3) {
+    if (i % (3 * 1024) === 0) yield;
     const x = pos[i],
       z = pos[i + 2];
     pos[i + 1] += terrain.height(x, z);
@@ -111,7 +114,6 @@ function drape(shape: Shape) {
     normal[i + 1] = ny;
     normal[i + 2] = -dz * ny;
   }
-  return shape;
 }
 
 // Build the pavement on the elevation grid directly. Subdivide each span
@@ -134,13 +136,14 @@ function samples(start: number, origin: number, spacing: number) {
   return points;
 }
 
-function pavementTile(left: number, top: number) {
+function* pavementTile(left: number, top: number) {
   const xs = samples(left, grid.x, grid.dx);
   const zs = samples(top, grid.z, grid.dz).reverse();
   const shape = new Shape();
   const { pos, normal, uv, colors, indices } = shape;
   const repeat = 1100 / 4600;
   for (let j = 0; j < zs.length; j++) {
+    if (j % 4 === 0) yield;
     const z = zs[j];
     for (let i = 0; i < xs.length; i++) {
       const x = xs[i],
@@ -251,12 +254,13 @@ export function streets() {
     tiles.set(k, tile);
   }
 
-  function makeTile(i: number, j: number) {
-    const x = i * 200 + 100,
-      z = j * 200 + 100;
+  // The generator stores unfinished CPU work between frames. Keep uploads
+  // hidden until the entire tile, including its road markings, is ready.
+  function* makeTile(i: number, j: number, meshes: Mesh[]) {
     const road = new Shape(),
       mark = new Shape();
     for (const [x, z, u, v, w, name] of tiles.get(key(i, j))?.roads ?? []) {
+      yield;
       const l = dist(x, z, u, v),
         s = (u - x) / l,
         c = (v - z) / l;
@@ -301,6 +305,7 @@ export function streets() {
         for (let i = 0; i < l - 2; i += 8)
           stripe(i, Math.min(l, i + 3.1), j, 0.12, "#e8e4d7");
       if (name !== "Shariati Street") continue;
+      yield;
       const junctions = roadsNear((x + u) / 2, (z + v) / 2, l / 2 + 20).filter(
         (r) => r[5] !== name,
       );
@@ -329,18 +334,48 @@ export function streets() {
         mark.flat(x, 0.024, 466, 1, 3.4, "#ede8d5");
       }
     }
-    const base = pavementTile(i * 200, j * 200).mesh(pavement, false);
-    capture.push(base);
-    const meshes = [base];
-    if (road.indices.length) meshes.push(drape(road).mesh(roadMat, false));
-    if (mark.indices.length) meshes.push(drape(mark).mesh(trim, false));
-    return { x, z, meshes };
+    const ground = yield* pavementTile(i * 200, j * 200);
+    for (const [shape, mat] of [
+      [ground, pavement],
+      [road, roadMat],
+      [mark, trim],
+    ] as const) {
+      if (!shape.indices.length) continue;
+      if (shape !== ground) yield* drape(shape);
+      yield;
+      const mesh = shape.mesh(mat, false);
+      mesh.isVisible = false;
+      meshes.push(mesh);
+    }
   }
 
-  // Install all nearby ground and streets immediately, including after
-  // recovery. Prefetch the outer fog band one tile per frame, nearest first.
-  const visible = new Map<string, ReturnType<typeof makeTile>>();
+  const visible = new Map<string, { x: number; z: number; meshes: Mesh[] }>();
+  function start(i: number, j: number) {
+    const meshes: Mesh[] = [];
+    return {
+      k: key(i, j),
+      x: i * 200 + 100,
+      z: j * 200 + 100,
+      meshes,
+      work: makeTile(i, j, meshes),
+    };
+  }
+  function advance(tile: ReturnType<typeof start>, deadline = Infinity) {
+    do {
+      if (tile.work.next().done) {
+        const { k, x, z, meshes } = tile;
+        for (const mesh of meshes) mesh.isVisible = true;
+        visible.set(k, { x, z, meshes });
+        return true;
+      }
+    } while (deadline === Infinity || performance.now() < deadline);
+    return false;
+  }
+
+  // Keep the active job across queue updates. Installing it immediately on
+  // approach or recovery avoids both a hole and a second copy of its meshes.
   const pending: { i: number; j: number; range: number }[] = [];
+  let active: ReturnType<typeof start> | undefined;
   let prevX = Infinity,
     prevZ = Infinity;
   return (x: number, z: number) => {
@@ -348,11 +383,9 @@ export function streets() {
       prevX = x;
       prevZ = z;
       pending.length = 0;
-      for (const [k, tile] of visible) {
-        if (dist(tile.x, tile.z, x, z) < 820) continue;
-        capture.splice(capture.indexOf(tile.meshes[0]), 1);
-        for (const mesh of tile.meshes) mesh.dispose();
-        visible.delete(k);
+      if (active && dist(active.x, active.z, x, z) > 700) {
+        for (const mesh of active.meshes) mesh.dispose();
+        active = undefined;
       }
       const cx = Math.floor(x / 200),
         cz = Math.floor(z / 200);
@@ -362,12 +395,32 @@ export function streets() {
           const d = dist(i * 200 + 100, j * 200 + 100, x, z);
           if (visible.has(k) || d > 700) continue;
           const range = d - (tiles.get(k)?.radius ?? 142);
-          if (range <= 420) visible.set(k, makeTile(i, j));
-          else pending.push({ i, j, range });
+          const current = active?.k === k ? active : undefined;
+          if (range <= 420) {
+            advance(current ?? start(i, j));
+            if (current) active = undefined;
+          } else if (!current) pending.push({ i, j, range });
         }
       pending.sort((a, b) => b.range - a.range);
+
+      // The reflection probe shares its list with the sky and buildings.
+      // Only include ground within 360 m, allowing for the tile half-diagonal.
+      for (const [k, tile] of visible) {
+        const d = dist(tile.x, tile.z, x, z);
+        const base = tile.meshes[0],
+          index = capture.indexOf(base);
+        if (d <= 360 + 142) {
+          if (index < 0) capture.push(base);
+        } else if (index >= 0) capture.splice(index, 1);
+        if (d < 820) continue;
+        for (const mesh of tile.meshes) mesh.dispose();
+        visible.delete(k);
+      }
     }
-    const next = pending.pop();
-    if (next) visible.set(key(next.i, next.j), makeTile(next.i, next.j));
+    if (!active && pending.length) {
+      const next = pending.pop()!;
+      active = start(next.i, next.j);
+    }
+    if (active && advance(active, performance.now() + 1.5)) active = undefined;
   };
 }
