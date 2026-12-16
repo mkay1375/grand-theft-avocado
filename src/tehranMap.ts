@@ -1,7 +1,9 @@
-import { edition, extent, destinations } from "./atlas";
-import type { Park } from "./region";
+import { edition, extent, destinations, playable } from "./atlas";
+import { address, page } from "./pages";
+import type { Park, Road } from "./region";
+import type { Point } from "./mapViewport";
+import { inNorth } from "./streaming";
 
-type Point = { x: number; z: number };
 type District = { district: number; center: Point; rings: Park[] };
 type Layer = { roads: Park[]; parks: Park[]; relief: string };
 let data: Promise<[District[], Layer]> | undefined;
@@ -24,10 +26,84 @@ export function loadMap() {
   ));
 }
 
+// Cache geometry in metres so panning never has to re-index a street.
+export function lanes(roads: Road[]) {
+  const paths = [new Path2D(), new Path2D(), new Path2D()];
+  for (const [x, z, u, v, width] of roads) {
+    const path = paths[width === 7 ? 0 : width === 10 ? 1 : 2];
+    path.moveTo(x, z);
+    path.lineTo(u, v);
+  }
+  const named = roads.filter((r) => r[4] >= 10 && r[5]);
+  return { paths, named };
+}
+
+// Request only street-level detail visible on the paused map. It must not
+// move the simulation's streaming window or displace the player's terrain.
+export function streetTiles(redraw: () => void) {
+  type Tile = {
+    request: AbortController;
+    streets?: ReturnType<typeof lanes>;
+    retry?: number;
+  };
+  const tiles = new Map<number, Tile>();
+  async function load(i: number, j: number, tile: Tile, delay = 2000) {
+    try {
+      const response = await fetch(
+        "./tehran/" + i + "_" + j + ".json?v=" + edition,
+        {
+          signal: AbortSignal.any([
+            tile.request.signal,
+            AbortSignal.timeout(15000),
+          ]),
+          cache: tile.retry === undefined ? "force-cache" : "reload",
+        },
+      );
+      if (!response.ok) throw Error("Street detail unavailable");
+      tile.streets = lanes((await response.json()).roads);
+      redraw();
+    } catch {
+      // Keep the arterial overview while retrying only tiles still on screen.
+      if (!tile.request.signal.aborted)
+        tile.retry = window.setTimeout(
+          () => load(i, j, tile, Math.min(delay * 2, 30000)),
+          delay,
+        );
+    }
+  }
+  return function visible(x = 0, z = 0, width = 0, height = 0) {
+    const wanted = new Set<number>();
+    // Segments are at most 300 m long and stored by midpoint.
+    const dx = width / 2 + 150,
+      dz = height / 2 + 150;
+    if (width && !inNorth(x, z, Math.max(dx, dz))) {
+      for (let i = page(x - dx); i <= page(x + dx); i++)
+        for (let j = page(z - dz); j <= page(z + dz); j++) {
+          const key = address(i, j);
+          if (!playable.has(key)) continue;
+          wanted.add(key);
+          if (tiles.has(key)) continue;
+          const tile = { request: new AbortController() };
+          tiles.set(key, tile);
+          void load(i, j, tile);
+        }
+    }
+    for (const [key, tile] of tiles)
+      if (!wanted.has(key)) {
+        window.clearTimeout(tile.retry);
+        tile.request.abort();
+        tiles.delete(key);
+      }
+    return Array.from(tiles.values(), (tile) => tile.streets);
+  };
+}
+
+let shaded: { dark: boolean; relief: HTMLCanvasElement } | undefined;
 export function tehranMap(
   c: CanvasRenderingContext2D,
   dark: boolean,
   scale: number,
+  arterials: boolean,
   layers?: [District[], Layer],
 ) {
   const [west, east, north, south] = extent;
@@ -39,39 +115,47 @@ export function tehranMap(
     const [districts, layer] = layers;
     // The overview has one 100 m sample per pixel. Driving uses the full
     // native terrain grid. Shade from the upper left for legible hills.
-    const relief = document.createElement("canvas");
-    relief.width = (east - west) / 100;
-    relief.height = (south - north) / 100;
-    const ctx = relief.getContext("2d")!;
-    const image = ctx.createImageData(relief.width, relief.height);
-    const values = atob(layer.relief);
-    for (let i = 0; i < values.length; i++) {
-      const h = values.charCodeAt(i);
-      const tint =
-        i > relief.width && i % relief.width
-          ? Math.min(
-              35,
-              Math.max(-28, (h - values.charCodeAt(i - relief.width - 1)) * 2),
-            )
-          : 0;
-      image.data[4 * i] = (dark ? 22 + h * 0.11 : 231 - h * 0.24) + tint;
-      image.data[4 * i + 1] = (dark ? 32 + h * 0.14 : 234 - h * 0.15) + tint;
-      image.data[4 * i + 2] = (dark ? 39 + h * 0.1 : 234 - h * 0.24) + tint;
-      image.data[4 * i + 3] = 255;
+    if (!shaded || shaded.dark !== dark) {
+      const relief = document.createElement("canvas");
+      relief.width = (east - west) / 100;
+      relief.height = (south - north) / 100;
+      const ctx = relief.getContext("2d")!;
+      const image = ctx.createImageData(relief.width, relief.height);
+      const values = atob(layer.relief);
+      for (let i = 0; i < values.length; i++) {
+        const h = values.charCodeAt(i);
+        const tint =
+          i > relief.width && i % relief.width
+            ? Math.min(
+                35,
+                Math.max(
+                  -28,
+                  (h - values.charCodeAt(i - relief.width - 1)) * 2,
+                ),
+              )
+            : 0;
+        image.data[4 * i] = (dark ? 22 + h * 0.11 : 231 - h * 0.24) + tint;
+        image.data[4 * i + 1] = (dark ? 32 + h * 0.14 : 234 - h * 0.15) + tint;
+        image.data[4 * i + 2] = (dark ? 39 + h * 0.1 : 234 - h * 0.24) + tint;
+        image.data[4 * i + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+      shaded = { dark, relief };
     }
-    ctx.putImageData(image, 0, 0);
-    c.drawImage(relief, west, north, east - west, south - north);
+    c.drawImage(shaded.relief, west, north, east - west, south - north);
     c.fillStyle = dark ? "#237353" : "#87c79d";
     for (const p of layer.parks) {
       c.beginPath();
       line(p);
       c.fill();
     }
-    c.beginPath();
-    for (const r of layer.roads) line(r);
-    c.lineWidth = 1.8 / scale;
-    c.strokeStyle = dark ? "#899da7" : "#81949e";
-    c.stroke();
+    if (arterials) {
+      c.beginPath();
+      for (const r of layer.roads) line(r);
+      c.lineWidth = Math.min(6, 1.8 + scale * 12) / scale;
+      c.strokeStyle = dark ? "#899da7" : "#81949e";
+      c.stroke();
+    }
     c.save();
     c.setLineDash([9 / scale, 6 / scale]);
     c.strokeStyle = dark ? "#c4f1dd" : "#27574f";
@@ -85,15 +169,14 @@ export function tehranMap(
 export function labels(
   c: CanvasRenderingContext2D,
   scale: number,
-  destination: Point,
-  player: Point,
+  markers: Point[],
   layers?: [District[], Layer],
 ) {
   const centers = destinations.map(
     ({ district, x, z }) =>
       layers?.[0].find((r) => r.district === district)?.center ?? { x, z },
   );
-  const occupied = [player, destination, ...centers];
+  const occupied = [...markers, ...centers];
   c.font = "700 " + 32 / scale + "px Inter";
   c.textAlign = "center";
   c.textBaseline = "middle";
@@ -102,8 +185,8 @@ export function labels(
     const gap = 56 / scale;
     let x = p.x,
       y = p.z;
-    // Keep the district number clear of the car, the goal and nearby labels.
-    if ([player, destination].some((n) => Math.hypot(x - n.x, y - n.z) < gap)) {
+    // Keep the number clear of markers and neighbours on small screens.
+    if (occupied.some((n) => n !== p && Math.hypot(x - n.x, y - n.z) < gap)) {
       for (let k = 0; k < 12; k++) {
         const a = (k * Math.PI) / 6;
         const u = p.x + Math.cos(a) * gap * 1.15,
@@ -112,7 +195,7 @@ export function labels(
           continue;
         x = u;
         y = v;
-        occupied.push({ x, z: y });
+        occupied[markers.length + i] = { x, z: y };
         break;
       }
     }

@@ -80,39 +80,91 @@
         <button id="fire" class="foot">Fire</button>
       </div>
     </div>
-    <dialog id="menu">
-      <canvas
-        id="overview"
-        width="1600"
-        height="1040"
-        aria-label="Tehran map with current route and district numbers"
-      ></canvas>
+    <dialog id="menu" aria-labelledby="pause-title">
+      <div class="map-panel">
+        <canvas
+          id="overview"
+          width="1600"
+          height="1040"
+          tabindex="0"
+          aria-label="Tehran map with current route and district numbers"
+          aria-describedby="map-help pin-status"
+        ></canvas>
+        <div class="map-tools">
+          <button id="toggle-map">North map</button>
+          <span id="map-help">Drag to pan · Scroll or pinch to zoom</span>
+          <button
+            id="locate"
+            aria-label="Center on player"
+            title="Center on player"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="7" />
+              <circle cx="12" cy="12" r="2" fill="currentColor" />
+              <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+            </svg>
+          </button>
+          <button id="fit-map" aria-label="Fit whole map" title="Fit whole map">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
+            </svg>
+          </button>
+          <button id="zoom-out" aria-label="Zoom out" title="Zoom out">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14" />
+            </svg>
+          </button>
+          <button id="zoom-in" aria-label="Zoom in" title="Zoom in">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14M12 5v14" />
+            </svg>
+          </button>
+        </div>
+      </div>
       <div>
         <div class="over">GRAND THEFT AVOCADO &nbsp; / &nbsp; TEHRAN</div>
-        <h1>Paused</h1>
+        <h1 id="pause-title">Paused</h1>
         <p id="task"></p>
-        <div class="keys">
-          <b>W A S D</b>Drive or walk<b>Space / Shift</b>Handbrake /
-          Sprint<b>F</b>Enter or exit car<b>Right drag</b>Look around<b>1 / 2</b
-          >Switch blasters on foot<b>Click</b>Fire on foot<b>R</b>Recover at
-          Shariati<b>M</b>Sound on / off<b>Esc / H</b>Pause or resume
+        <div class="waypoint-info">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
+            <circle cx="12" cy="10" r="2.5" />
+          </svg>
+          <span id="pin-status" role="status"
+            >Tap the map to set a waypoint</span
+          >
         </div>
-        <div class="touch-help">
-          Drag the stick to steer or walk. Push to the edge to sprint. Hold
-          Brake to reverse. Swipe to look around or drag Fire to aim while
-          firing.
-          <div>
-            <button id="recover">Recover car</button>
-            <button id="sound">Sound on</button>
-          </div>
+        <div class="travel-actions">
+          <button id="travel" disabled>Fast travel</button>
+          <button id="clear-pin" disabled>Clear</button>
         </div>
-        <div class="map-actions">
-          <button id="resume">Resume</button
-          ><button id="toggle-map">North map</button>
+        <button id="resume">Resume</button>
+        <div class="touch-actions">
+          <button id="recover">Recover car</button>
+          <button id="sound">Sound on</button>
         </div>
         <details>
+          <summary>Controls</summary>
+          <div class="keys">
+            <b>Arrow keys</b>Pan the map<b>+ / −</b>Zoom in or
+            out<b>Enter</b>Mark map center<b>Home</b>Fit whole map
+            <b>W A S D</b>Drive or walk<b>Space / Shift</b>Handbrake /
+            Sprint<b>F</b>Enter or exit car<b>Right drag</b>Look around<b
+              >1 / 2</b
+            >Switch blasters on foot<b>Click</b>Fire on foot<b>R</b>Recover at
+            Shariati<b>M</b>Sound on / off<b>Esc / H</b>Pause or resume
+          </div>
+          <p class="touch-help">
+            Drag the stick to steer or walk. Push to the edge to sprint. Hold
+            Brake to reverse. Swipe to look around or drag Fire to aim while
+            firing.
+          </p>
+        </details>
+        <details>
           <summary>Save data</summary>
-          <button id="reset">Reset route, rial balance and city damage</button>
+          <button id="reset">
+            Reset waypoint, route, rial balance and city damage
+          </button>
         </details>
         <footer>
           Map data ©

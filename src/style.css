@@ -15,6 +15,7 @@ body {
     sans-serif;
   user-select: none;
   --lime: #ccfc54;
+  --cyan: #42d9ff;
   --gap: clamp(20px, 3vw, 54px);
   --sport: italic 800 1em "Barlow Condensed", sans-serif;
 }
@@ -363,7 +364,8 @@ kbd:first-child {
   width: 25px;
   height: 25px;
   transform: rotate(45deg);
-  border: 3px solid #ffcf39;
+  color: #ffcf39;
+  border: 3px solid;
   background: #26190065;
   border-radius: 4px;
   display: grid;
@@ -372,7 +374,10 @@ kbd:first-child {
 #diamond b {
   transform: rotate(-45deg);
   font: normal 16px/18px sans-serif;
-  color: #ffcf39;
+}
+#objective.waypoint #diamond {
+  color: var(--cyan);
+  background: #06253199;
 }
 #cross {
   top: 50%;
@@ -380,55 +385,6 @@ kbd:first-child {
   transform: translate(-50%, -50%);
   font-size: 24px;
   display: none;
-}
-dialog {
-  background: #12161cef;
-  color: white;
-  border: 1px solid #fff3;
-  border-radius: 18px;
-  padding: 32px;
-  width: min(420px, 96vw);
-}
-dialog::backdrop {
-  background: #0b0f135e;
-  backdrop-filter: blur(9px);
-}
-.over,
-footer {
-  font-size: 11px;
-  letter-spacing: 0.5px;
-  color: #bdc4c9;
-}
-h1 {
-  font: var(--sport);
-  font-size: 54px;
-  margin: 5px 0;
-}
-p,
-a {
-  color: var(--lime);
-}
-.keys {
-  display: grid;
-  grid-template-columns: 42% 58%;
-  gap: 11px 0;
-  color: #ced3d7;
-}
-.keys b {
-  color: white;
-}
-button {
-  background: var(--lime);
-  border: none;
-  border-radius: 8px;
-  width: 100%;
-  padding: 12px;
-  margin: 22px 0;
-  font: inherit;
-  cursor: pointer;
-}
-footer {
-  line-height: 1.7;
 }
 @media (max-width: 900px), (max-height: 560px) {
   #controls {
@@ -462,50 +418,275 @@ footer {
     transform-origin: bottom right;
   }
 }
-details {
-  margin-bottom: 14px;
-  font-size: 12px;
-  color: #bdc4c9;
-}
-summary {
-  cursor: pointer;
-}
-#reset {
-  margin: 8px 0;
-  background: #ffb996;
-}
 dialog {
-  width: min(1176px, 96vw);
+  --muted: #bdc8ce;
+  --surface: #303c46;
+  --rule: #ffffff26;
+  --accent: var(--cyan);
+  --checkpoint: #ffcf39;
+  background: #12161cf7;
+  color: white;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  width: min(1180px, 96vw);
+  padding: clamp(12px, 2vw, 24px);
+  max-width: calc(100% - var(--left, 12px) - var(--right, 12px));
+  max-height: calc(100% - var(--top, 12px) - var(--bottom, 12px));
+  overscroll-behavior: contain;
+}
+@media (prefers-color-scheme: light) {
+  dialog {
+    --muted: #475863;
+    --surface: #dde5e9;
+    --rule: #10273825;
+    --accent: #006785;
+    --checkpoint: #815700;
+    color: #132129;
+    background: #f8fbfcfa;
+  }
+}
+dialog::backdrop {
+  background: #0b0f135e;
+  backdrop-filter: blur(9px);
 }
 dialog[open] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 335px;
+  grid-template-columns: minmax(0, 1fr) clamp(210px, 35vw, 330px);
   align-items: center;
-  gap: 30px;
+  gap: clamp(12px, 2vw, 24px);
 }
-.map-actions {
-  display: flex;
-  gap: 10px;
+dialog button {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: none;
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
 }
-dialog #toggle-map {
-  background: #334047;
-  color: white;
+dialog button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+dialog button:enabled:hover {
+  filter: brightness(0.92);
+}
+dialog :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+dialog svg {
+  flex: none;
+  width: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-panel {
+  container-type: inline-size;
 }
 #overview {
+  display: block;
   width: 100%;
-  border-radius: 14px;
+  border-radius: 12px;
+  cursor: crosshair;
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
-@media (max-width: 780px) {
+#overview:active {
+  cursor: grabbing;
+}
+.map-tools {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-tools button:not(#toggle-map) {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+}
+#locate {
+  margin-left: auto;
+}
+#map-help {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+@container (max-width: 560px) {
+  .map-tools {
+    flex-wrap: wrap;
+    margin-top: 6px;
+    gap: 3px;
+  }
+  #map-help {
+    order: 1;
+    width: 100%;
+    margin: 4px 0 0;
+    text-align: center;
+  }
+  #toggle-map {
+    font-size: 12px;
+    padding: 6px;
+  }
+}
+.over,
+footer {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+h1 {
+  font: var(--sport);
+  font-size: 54px;
+  margin: 0;
+}
+#task,
+.waypoint-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.45;
+}
+#task {
+  margin: 10px 0 0;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--checkpoint);
+}
+#task::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-inline: 5px;
+  transform: rotate(45deg);
+  background: #ffcf39;
+  box-shadow: 0 0 0 1px currentColor;
+}
+.waypoint-info {
+  margin: 20px 0 12px;
+  color: var(--accent);
+}
+.travel-actions,
+.touch .touch-actions {
+  display: flex;
+  gap: 8px;
+}
+.travel-actions button,
+.touch-actions button {
+  flex: 1;
+}
+#travel {
+  flex: 2;
+}
+#travel:enabled {
+  background: var(--cyan);
+  color: #101820;
+}
+#resume {
+  width: 100%;
+  margin: 10px 0 16px;
+  background: var(--lime);
+  color: #101820;
+}
+details {
+  color: var(--muted);
+  font-size: 13px;
+  border-top: 1px solid var(--rule);
+}
+summary {
+  padding: 12px 0;
+  cursor: pointer;
+}
+.keys {
+  display: grid;
+  grid-template-columns: 42% 58%;
+  gap: 8px 0;
+  margin-bottom: 12px;
+}
+.keys b,
+footer a {
+  color: var(--accent);
+}
+#reset {
+  width: 100%;
+  margin-bottom: 10px;
+  background: #ffb996;
+  color: #101820;
+}
+footer {
+  padding-top: 10px;
+}
+@media (max-width: 780px), (max-height: 640px) {
+  dialog {
+    font-size: 13px;
+    padding: 12px;
+  }
+  h1 {
+    font-size: 32px;
+  }
+  #task {
+    margin-top: 4px;
+    padding-bottom: 8px;
+  }
+  .waypoint-info {
+    margin: 8px 0;
+  }
+  #resume {
+    margin: 8px 0;
+  }
+  dialog button {
+    padding: 6px;
+  }
+  .over {
+    display: none;
+  }
+}
+@media (max-width: 780px) and (orientation: portrait), (max-width: 539px) {
   dialog[open] {
-    display: flex;
-    flex-direction: column-reverse;
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
   }
   dialog {
-    width: min(420px, 96vw);
+    width: min(550px, 96vw);
   }
 }
+@media (min-width: 540px) and (orientation: landscape) and (max-height: 640px) {
+  dialog {
+    width: min(96vw, calc(154dvh + 137px));
+  }
+  dialog[open] {
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr) clamp(210px, 36vw, 300px);
+  }
+  .map-panel {
+    position: sticky;
+    top: 0;
+    max-width: calc(154dvh - 205px);
+  }
+}
+@media (max-height: 350px) {
+  dialog {
+    font-size: 12px;
+  }
+}
+.touch-actions {
+  margin-bottom: 8px;
+}
+.touch .touch-help {
+  display: block;
+  line-height: 1.45;
+  margin: 0 0 12px;
+}
 #touch,
+.touch-actions,
 .touch-help {
   display: none;
 }
@@ -726,51 +907,6 @@ dialog #toggle-map {
   font-size: 12px;
   line-height: 14px;
 }
-.touch .touch-help {
-  display: block;
-  font-size: 13px;
-  line-height: 1.45;
-  color: #ced3d7;
-}
-.touch .touch-help div {
-  display: flex;
-  gap: 8px;
-}
-.touch .touch-help button {
-  background: #36404b;
-  color: white;
-  margin: 12px 0 0;
-}
-.touch dialog {
-  padding: 18px;
-  max-width: calc(100% - var(--left) - var(--right));
-  max-height: calc(100% - var(--top) - var(--bottom));
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.touch dialog[open] {
-  gap: 14px;
-}
-.touch dialog button {
-  min-height: 44px;
-  margin: 8px 0 14px;
-  color: #15191f;
-}
-.touch h1 {
-  font-size: 32px;
-  margin-bottom: 0;
-}
-.touch #task {
-  margin: 6px 0;
-}
-@media (max-width: 780px) {
-  .touch dialog[open] {
-    flex-direction: column;
-  }
-  .touch #overview {
-    order: 1;
-  }
-}
 @media (orientation: portrait) {
   .touch #message {
     top: calc(var(--top) + 62px);
@@ -795,20 +931,5 @@ dialog #toggle-map {
   .touch #message {
     top: calc(var(--top) + 0.65 * var(--map-width) + 54px);
     max-width: 90%;
-  }
-}
-@media (orientation: landscape) and (min-width: 580px) {
-  .touch dialog[open] {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) min(50%, 335px);
-    width: min(840px, 96vw);
-    align-items: start;
-  }
-  .touch #overview {
-    order: 0;
-    position: sticky;
-    top: 0;
-    max-width: calc(100dvh - var(--top) - var(--bottom) - 42px);
-    justify-self: center;
   }
 }

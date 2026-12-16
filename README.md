@@ -2,6 +2,14 @@
 
 A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set across all 22 districts of Tehran. Start on Shariati Street with 1,250,000 IRR and follow the yellow route to earn 500,000 IRR at each checkpoint. The first four stops are Tajrish Square, Valiasr Street, Darband Street and Shariati Street. The circuit continues through Sadr, Imam Ali, Ajudaniyeh, Jamshidieh, Qeytarieh, Darband Square, Velenjak, Evin and Parkway. From Parkway the route visits one checkpoint in each of the 22 districts and loops back to Tajrish. Press H or tap Pause for the city map. The numbered circles identify districts, the green arrow shows your position and the yellow line leads to the next stop. Choose North map for a closer look when the car and the route are both in the original area.
 
+## Map and fast travel
+
+Press H or Escape, or tap Pause. Drag the map to pan. Zoom with the wheel, a pinch or the + and − buttons. Center on player zooms to your location. Fit whole map restores the full view. With the map focused, use the arrow keys to pan, + and − to zoom, Home to fit and Enter to mark the center.
+
+Click or tap a location to set a waypoint on the nearest connected street. Mark another spot to replace it. The cyan route appears on the pause map and radar. Resume to follow it on foot or by car. Reach the waypoint or choose Clear to return to the yellow checkpoint route.
+
+Choose Fast travel to arrive on a clear stretch of road near your waypoint in your current car or on foot. Cancel or resume during loading to stay where you are. Travel costs nothing and keeps your health, vehicle condition and wanted level. To earn a checkpoint reward you still need to cover the final stretch yourself.
+
 ## Run locally
 
 Play in a hardware-accelerated browser with WebGL 2. Phones and tablets need multi-touch support for simultaneous steering and acceleration. Local development requires Node.js 24 and npm.
@@ -42,7 +50,7 @@ The lime bar shows player health and the blue bar shows vehicle condition while 
 
 Stealing a vehicle, firing a shot or hitting a pedestrian raises your wanted level up to five stars. Police track your position for 10 seconds after each crime. After that, only patrols within 50 meters can track you. Keep clear of patrols and avoid new crimes to lose stars. The stars disappear when your wanted level reaches zero.
 
-Local storage keeps checkpoint progress, the rial balance and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
+Local storage keeps your active waypoint, checkpoint progress, the rial balance and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
 
 The HUD, checkpoint rewards and pause menu show Iranian rials with English digits and the IRR currency code. Existing saves automatically receive 1,000 game rials per old currency unit once, preserving the number of checkpoints earned.
 
@@ -63,6 +71,8 @@ node tools/cityData.mjs
 node tools/cityRouter.mjs
 node tools/localTraffic.mjs
 node tools/streaming.mjs
+node tools/travel.mjs
+node tools/map.mjs
 node tools/tehranDrive.mjs
 node tools/mobile.mjs
 node tools/police.mjs
@@ -86,7 +96,7 @@ The visuals test checks sky coverage from the horizon to overhead, metallic pain
 
 The network, blocks and routing tests check the shipped OSM network, park coverage, lot clearance, route search and graph connectivity. The district test samples elevations and grades along five roads, checks the rendered asphalt and nearby collisions, and verifies that destroyed buildings stay gone after leaving an area and reloading.
 
-The city checks validate the complete tile inventory, matching elevation samples at seams, connected checkpoints and the packed routing graph. The streaming test simulates missing, corrupt and late responses and checks cache eviction. The Tehran drive test builds an instrumented copy under `releases/` and visits all 35 stops in Chrome. It checks the production workers, elevation, asphalt, collision bodies, traffic and navigation. The test jumps between checkpoints to cover the city quickly.
+The city checks validate the complete tile inventory, matching elevation samples at seams, connected checkpoints and the packed routing graph. The streaming test simulates missing, corrupt and late responses and checks cache eviction. The travel test checks safe placement near all 35 stops and interrupted downloads. The map test exercises desktop and touch input, waypoint saves, route changes, trip cancellation and travel by car and on foot. The Tehran drive test builds an instrumented copy under `releases/` and visits all 35 stops in Chrome. It checks the production workers, elevation, asphalt, collision bodies, traffic and navigation. The test jumps between checkpoints to cover the city quickly.
 
 ## GitHub Pages
 
@@ -106,7 +116,7 @@ The terrain rises about 40 m from the starting car on Shariati Street to Tajrish
 
 The original northern streets and elevation crop stay resident for startup and recovery on Shariati Street. Once the player approaches the edge, a worker fetches and indexes nearby 2 km pages with up to three downloads in flight. It looks 1.9 km ahead in each direction. Pages farther than 3.2 km from the player are evicted. A one-page margin around the playable footprint supplies terrain at the perimeter. A slow or failed download can hold the car at the last safe position while the game retries. Press R or use Recover car to return to Shariati.
 
-Local AI uses a small road graph around the car outside the starting area. The first trip beyond the original network loads a compressed graph of connected roads in a separate worker. That worker reuses its search while the destination stays the same. The city overview and district outlines load only on pause. There are no runtime calls to OpenStreetMap or an elevation API.
+Local AI uses a small road graph around the car outside the starting area. The first route beyond the original network loads a compressed graph of connected roads in a separate worker. That worker reuses its search while the destination stays the same. The city overview and district outlines load only on pause. Zooming in fetches visible streets independently of the live driving area. Fast travel keeps the current area loaded until the destination is ready. There are no runtime calls to OpenStreetMap or an elevation API.
 
 ## Rendering
 
@@ -138,7 +148,7 @@ Vehicle contact shadows follow the ground as the chassis leans. The renderer ali
 - `src/carPaint.ts` and `src/carTrim.ts` create vehicle finishes, lamps, badges and roof fittings.
 - `src/models.ts` instantiates the glTF assets, samples skeletal clips, and drives the steering, suspension, wheels, lights and passengers.
 - `src/portraits.ts` adds facial shading, hair detail, glasses and relaxed hands. `src/tailoring.ts` adjusts the shared clothing and hair meshes before the game creates individual characters.
-- `src/routes.ts` defines the stops. `src/roadGraph.ts` indexes junctions and uses A* to find connected routes. `src/overview.ts` and `src/tehranMap.ts` draw the northern streets and the citywide overview on pause.
+- `src/routes.ts` defines the stops. `src/roadGraph.ts` indexes junctions and uses A* to find connected routes. `src/overview.ts` and `src/tehranMap.ts` draw the maps on pause. `src/mapViewport.ts` handles map gestures and picking. `src/travel.ts` finds a clear arrival point on a loaded road.
 - `src/sidewalks.ts` finds walkable stretches beside the roads, excluding junctions and scenery. Pedestrians turn back at the ends of these stretches.
 
 ## Asset workflow and scope

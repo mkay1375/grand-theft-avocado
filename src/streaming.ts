@@ -22,6 +22,11 @@ export class Streaming {
   private retry = new Map<number, number>();
   private queue: Request[] = [];
   private worker?: Worker;
+  private destination?: {
+    pending: Set<number>;
+    done: () => void;
+    fail: () => void;
+  };
   private x = Infinity;
   private z = Infinity;
   private nextCheck = Infinity;
@@ -75,6 +80,7 @@ export class Streaming {
           this.worker = undefined;
           this.loading.clear();
           this.nextCheck = performance.now() + 2500;
+          this.destination?.fail();
         };
       }
       this.loading.set(address(i, j), { i, j });
@@ -91,19 +97,79 @@ export class Streaming {
     const { i, j } = result,
       k = address(i, j);
     this.loading.delete(k);
-    if (this.distance(i, j) <= retention) {
+    const travel = this.destination?.pending.has(k)
+      ? this.destination
+      : undefined;
+    if (travel || this.distance(i, j) <= retention) {
       try {
         if ("error" in result) throw Error("Unavailable map page");
         this.terrain.install(i, j, result.heights);
         this.pages.set(k, result);
         this.revision++;
+        if (travel) {
+          travel.pending.delete(k);
+          if (!travel.pending.size) travel.done();
+        }
       } catch {
+        travel?.fail();
         const when = performance.now() + 2500;
         this.retry.set(k, when);
         this.nextCheck = Math.min(when, this.nextCheck);
       }
     }
     this.pump();
+  }
+
+  private evict() {
+    for (const [k, { i, j }] of this.pages)
+      if (this.distance(i, j) > retention) {
+        this.pages.delete(k);
+        this.terrain.remove(i, j);
+        this.revision++;
+      }
+  }
+
+  // While paused, borrow the worker queue without moving the eviction
+  // centre. The player can resume at the origin even after a failed trip.
+  async preload(x: number, z: number, r: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    this.destination?.fail();
+    this.evict();
+    if (this.ready(x, z, r)) return;
+    const pending = new Set<number>();
+    this.queue.length = 0;
+    for (let i = page(x - r); i <= page(x + r); i++)
+      for (let j = page(z - r); j <= page(z + r); j++) {
+        const key = address(i, j);
+        if (this.pages.has(key)) continue;
+        pending.add(key);
+        if (!this.loading.has(key)) this.queue.push({ i, j });
+      }
+    return new Promise<void>((resolve, reject) => {
+      const done = (error?: Error) => {
+        clearTimeout(timeout);
+        signal.removeEventListener("abort", abort);
+        this.destination = undefined;
+        this.queue.length = 0;
+        // Rebuild the normal queue at whichever position resumes play.
+        this.nextCheck = 0;
+        if (error) {
+          this.evict();
+          reject(error);
+        } else resolve();
+      };
+      const abort = () => done(signal.reason);
+      const fail = () => done(Error("Could not load streets. Try again."));
+      const timeout = setTimeout(fail, 20000);
+      signal.addEventListener("abort", abort, { once: true });
+      this.destination = { pending, done, fail };
+      try {
+        this.pump();
+      } catch {
+        // Constructing a worker can fail synchronously.
+        fail();
+      }
+    });
   }
 
   update(x: number, z: number) {
@@ -119,12 +185,7 @@ export class Streaming {
     this.z = z;
     this.nextCheck = Infinity;
     this.queue.length = 0;
-    for (const [k, { i, j }] of this.pages)
-      if (this.distance(i, j) > retention) {
-        this.pages.delete(k);
-        this.terrain.remove(i, j);
-        this.revision++;
-      }
+    this.evict();
     if (inNorth(x, z, reach)) return;
     for (let i = page(x - reach); i <= page(x + reach); i++)
       for (let j = page(z - reach); j <= page(z + reach); j++) {
