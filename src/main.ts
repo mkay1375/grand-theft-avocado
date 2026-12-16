@@ -11,6 +11,7 @@ import {
 } from "./render";
 import { Shape } from "./geometry";
 import { Motion } from "./motion";
+import { RideCamera } from "./rideCamera";
 import { phase, progress } from "./loading";
 import { createOverview } from "./overview";
 import type { Point } from "./mapViewport";
@@ -1513,6 +1514,9 @@ function hud(f: Actor) {
     el("meters").textContent = distanceLabel(m);
   }
 }
+const ride = new RideCamera();
+const cameraOffset = Vector3.Zero(),
+  cameraTarget = Vector3.Zero();
 let prev = performance.now(),
   lead = 0,
   lastHud = 0;
@@ -1551,12 +1555,23 @@ function frame(now: number) {
   const d = driver ? 6.96 : 3.85,
     h = driver ? 2.73 : 2.08;
   const side = driver ? 0 : 0.63;
-  const offset = new Vector3(
+  const offset = cameraOffset.set(
     sin(yaw) * d + cos(yaw) * side,
     0,
     cos(yaw) * d - sin(yaw) * side,
   );
-  offset.y = terrain.height(x + offset.x, z + offset.z) - y;
+  let targetY = y;
+  if (driver) {
+    ride.sample(terrain.height, x, y, z, offset.x, offset.z);
+    offset.y = ride.eye - y;
+    targetY = ride.target;
+  } else offset.y = terrain.height(x + offset.x, z + offset.z) - y;
+  // Only terrain follow is filtered. Cast from the actual actor to the
+  // adjusted eye and shorten the boom immediately when obstructed.
+  const viewPitch =
+    pitch -
+    followPitch * back +
+    Math.atan2(y + offset.y - targetY, Math.hypot(offset.x, offset.z));
   const collision = world.castRay(
     new R.Ray(vec(x, z, y + h), offset),
     1 + 1.8 / d,
@@ -1575,19 +1590,11 @@ function frame(now: number) {
     offset.scaleInPlace(clamp(collision.timeOfImpact - clearance / d, 0.04, 1));
   }
   camera.position.set(x + offset.x, y + h + offset.y, z + offset.z);
-  // Frame the actor along the actual line from the camera to the car.
-  // A sudden change in local grade at a grid line needn't snap the view.
-  const viewPitch =
-    pitch -
-    followPitch * back +
-    Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
   camera.setTarget(
-    camera.position.add(
-      new Vector3(
-        -sin(yaw) * cos(viewPitch),
-        -sin(viewPitch),
-        -cos(yaw) * cos(viewPitch),
-      ),
+    cameraTarget.set(
+      camera.position.x - sin(yaw) * cos(viewPitch),
+      camera.position.y - sin(viewPitch),
+      camera.position.z - cos(yaw) * cos(viewPitch),
     ),
   );
   moveSun(x, y, z);
