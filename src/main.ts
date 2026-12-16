@@ -1560,18 +1560,14 @@ function frame(now: number) {
     0,
     cos(yaw) * d - sin(yaw) * side,
   );
-  let targetY = y;
+  let aimOffset = 0;
   if (driver) {
     ride.sample(terrain.height, x, y, z, offset.x, offset.z);
     offset.y = ride.eye - y;
-    targetY = ride.target;
+    aimOffset = ride.target - y;
   } else offset.y = terrain.height(x + offset.x, z + offset.z) - y;
   // Only terrain follow is filtered. Cast from the actual actor to the
   // adjusted eye and shorten the boom immediately when obstructed.
-  const viewPitch =
-    pitch -
-    followPitch * back +
-    Math.atan2(y + offset.y - targetY, Math.hypot(offset.x, offset.z));
   const collision = world.castRay(
     new R.Ray(vec(x, z, y + h), offset),
     1 + 1.8 / d,
@@ -1587,8 +1583,16 @@ function frame(now: number) {
       obstacle && "kind" in obstacle && obstacle.kind === "building"
         ? 0.16 + (1.3 * Math.max(obstacle.w, obstacle.d)) / 16
         : 0.22;
-    offset.scaleInPlace(clamp(collision.timeOfImpact - clearance / d, 0.04, 1));
+    const fraction = clamp(collision.timeOfImpact - clearance / d, 0.04, 1);
+    offset.scaleInPlace(fraction);
+    // On a vertical curve the height correction scales with distance
+    // squared. Aim back toward the car as a wall pushes the camera in.
+    aimOffset *= fraction * fraction;
   }
+  const viewPitch =
+    pitch -
+    followPitch * back +
+    Math.atan2(offset.y - aimOffset, Math.hypot(offset.x, offset.z));
   camera.position.set(x + offset.x, y + h + offset.y, z + offset.z);
   camera.setTarget(
     cameraTarget.set(

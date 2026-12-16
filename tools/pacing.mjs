@@ -51,6 +51,21 @@ const server = await createServer({
             hero.rb.setLinvel(vec(-sin(hero.a)*hero.v, -cos(hero.a)*hero.v), true);
           },
           recover,
+          obstructed() {
+            // A low overhead obstacle forces a close view in the middle of the curve.
+            lead = look = 0;
+            place(hero, -9.2, 154.16, 0);
+            const { x, y, z } = hero.body.position;
+            const beam = world.createCollider(
+              R.ColliderDesc.cuboid(0.9, 0.3, 0.08).setTranslation(x, y + 2.73, z + 1),
+            );
+            frame(prev + 1000 / 60);
+            world.removeCollider(beam, false);
+            const distance = camera.position.z - z;
+            const angle = Math.atan2(camera.position.y - y - 2.73, distance);
+            const view = camera.getDirection(new Vector3(0, 0, -1));
+            return { distance, error: Math.abs(Math.asin(-view.y) - pitch - angle) };
+          },
           sample(ms) {
             pose = undefined;
             frame(prev + ms);
@@ -76,7 +91,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => window.pacing);
-  const { moving, parked, hill } = await page.evaluate(() => {
+  const { moving, parked, hill, close } = await page.evaluate(() => {
     const { start, sample, recover } = window.pacing;
     start();
     const moving = [sample(34)]; // Establish a pair of moving physics poses.
@@ -85,8 +100,9 @@ try {
       for (const hz of [37, 50, 75]) moving.push(sample(1000 / hz));
     start(true);
     const hill = Array.from({ length: 240 }, () => sample(1000 / 120));
+    const close = window.pacing.obstructed();
     recover();
-    return { moving, hill, parked: [1, 8, 20, 27].map(sample) };
+    return { moving, hill, close, parked: [1, 8, 20, 27].map(sample) };
   });
   assert.deepEqual(errors, []);
   let elapsed = 0;
@@ -141,6 +157,10 @@ try {
   assert(
     correction > 0.02 && correction <= 0.3,
     "Missing or excessive camera travel",
+  );
+  assert(
+    close.distance > 0.6 && close.distance < 0.8 && close.error < 0.003,
+    "Camera lost framing near a wall " + JSON.stringify(close),
   );
   for (const p of parked) {
     assert.equal(p.car, 523);
