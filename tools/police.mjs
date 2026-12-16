@@ -88,21 +88,13 @@ try {
     // At this junction the through road goes straight and the player is
     // to the left. Only a patrol tracking the player will turn.
     function tracks(o, distance) {
-      place(o, hero.x + distance, hero.z, 0);
-      // Use real node IDs and component membership for the indexed router.
-      const straight = {
-        ...closest(o.x, o.z - 20),
-        x: o.x,
-        z: o.z - 20,
-        next: [],
-      };
-      o.goal = {
-        ...closest(o.x, o.z),
-        x: o.x,
-        z: o.z,
-        traffic: [straight],
-        next: [straight, closest(hero.x, hero.z)],
-      };
+      // Graph IDs are local to each traffic window. Exercise an actual
+      // junction, facing its through lane toward (86, 586), instead of
+      // copying a nearby ID into a synthetic node with unrelated edges.
+      place(hero, 81 - distance, 600, 0);
+      place(o, 81, 600, Math.atan2(-5, 14));
+      o.goal = closest(81, 600);
+      o.prev = o.goal;
       autopilot(o, hero, 1 / 60);
       return o.steer > 0;
     }
