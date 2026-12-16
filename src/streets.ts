@@ -101,14 +101,14 @@ function* drape(shape: Shape) {
   }
   yield* cut(0, grid.x, grid.dx);
   yield* cut(2, grid.z, grid.dz);
+  const gradient = { dx: 0, dz: 0 };
   for (let i = 0; i < pos.length; i += 3) {
     if (i % (3 * 1024) === 0) yield;
     const x = pos[i],
       z = pos[i + 2];
-    pos[i + 1] += terrain.height(x, z);
+    pos[i + 1] += terrain.height(x, z, gradient);
     if (!normal[i + 1]) continue; // Vertical curb faces stay vertical.
-    const dx = terrain.grade(x, z, 1, 0),
-      dz = terrain.grade(x, z, 0, 1);
+    const { dx, dz } = gradient;
     const ny = 1 / Math.sqrt(1 + dx * dx + dz * dz);
     normal[i] = -dx * ny;
     normal[i + 1] = ny;
@@ -142,14 +142,14 @@ function* pavementTile(left: number, top: number) {
   const shape = new Shape();
   const { pos, normal, uv, colors, indices } = shape;
   const repeat = 1100 / 4600;
+  const gradient = { dx: 0, dz: 0 };
   for (let j = 0; j < zs.length; j++) {
     if (j % 4 === 0) yield;
     const z = zs[j];
     for (let i = 0; i < xs.length; i++) {
       const x = xs[i],
-        y = terrain.height(x, z);
-      const dx = terrain.grade(x, z, 1, 0),
-        dz = terrain.grade(x, z, 0, 1);
+        y = terrain.height(x, z, gradient);
+      const { dx, dz } = gradient;
       const ny = 1 / Math.sqrt(1 + dx * dx + dz * dz);
       pos.push(x, y - 0.04, z);
       normal.push(-dx * ny, ny, -dz * ny);
