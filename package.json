@@ -1,7 +1,7 @@
 {
   "name": "grand-theft-avocado",
   "version": "1.0.0",
-  "description": "A single-player driving sandbox in northern Tehran",
+  "description": "A single-player driving sandbox in Tehran",
   "scripts": {
     "test": "node tools/smoke.mjs",
     "dev": "vite",

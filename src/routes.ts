@@ -1,15 +1,20 @@
-import { roads, bounds } from "./city";
+import { destinations } from "./atlas";
+import { makeTraffic } from "./localTraffic";
+import { roadsNear } from "./world";
+import { roads, bounds, terrain } from "./city";
 import { roadGraph } from "./roadGraph";
 
 export type { Node } from "./roadGraph";
-export const { network, closest, closestConnected, nearbyNodes, route } =
-  roadGraph(roads, bounds);
+const core = roadGraph(roads, bounds);
+export const { network, closest, closestConnected, nearbyNodes, route } = core;
+export const traffic = makeTraffic(roadsNear, core, bounds);
 
 function stop(name: string, x: number, z: number, label = name) {
-  return { name, label, node: closestConnected(x, z) };
+  const node = closestConnected(x, z);
+  return { name, label, node, height: terrain.height(node.x, node.z) };
 }
 
-// Keep the first four indices stable for existing checkpoint saves.
+// Keep the first thirteen indices stable for existing checkpoint saves.
 export const stops = [
   stop("Tajrish Square", -450, -201, "Tajrish"),
   stop("Valiasr Street", -969, -113, "Valiasr"),
@@ -24,4 +29,10 @@ export const stops = [
   stop("Velenjak", -3200, -896),
   stop("Evin", -4254, 1365),
   stop("Parkway", -1749, 1535),
+  ...destinations.map(({ name, district, x, z, height }) => ({
+    name,
+    label: "D" + district,
+    node: { x, z },
+    height,
+  })),
 ];

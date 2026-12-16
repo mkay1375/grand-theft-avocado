@@ -3,7 +3,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { roads, dist, asphaltOverhang, near, terrain, type Road } from "./city";
 import { Shape, type Point } from "./geometry";
 import { grid } from "./terrain";
-import { inPark, roadsNear } from "./world";
+import { inPark, roadsNear, streaming } from "./world";
 import { capture, mapped, scene, surface } from "./render";
 import { paving } from "./art";
 import { azimuth, elevation, skyIntensity } from "./panorama";
@@ -259,7 +259,11 @@ export function streets() {
   function* makeTile(i: number, j: number, meshes: Mesh[]) {
     const road = new Shape(),
       mark = new Shape();
-    for (const [x, z, u, v, w, name] of tiles.get(key(i, j))?.roads ?? []) {
+    const local = tiles.get(key(i, j))?.roads ?? [];
+    const extra = streaming.cell(i, j);
+    for (const [x, z, u, v, w, name] of extra?.length
+      ? local.concat(extra)
+      : local) {
       yield;
       const l = dist(x, z, u, v),
         s = (u - x) / l,
@@ -376,10 +380,12 @@ export function streets() {
   // approach or recovery avoids both a hole and a second copy of its meshes.
   const pending: { i: number; j: number; range: number }[] = [];
   let active: ReturnType<typeof start> | undefined;
+  let revision = -1;
   let prevX = Infinity,
     prevZ = Infinity;
   return (x: number, z: number) => {
-    if (dist(x, z, prevX, prevZ) >= 20) {
+    if (revision !== streaming.revision || dist(x, z, prevX, prevZ) >= 20) {
+      revision = streaming.revision;
       prevX = x;
       prevZ = z;
       pending.length = 0;
@@ -394,7 +400,18 @@ export function streets() {
           const k = key(i, j);
           const d = dist(i * 200 + 100, j * 200 + 100, x, z);
           if (visible.has(k) || d > 700) continue;
-          const range = d - (tiles.get(k)?.radius ?? 142);
+          const cx = i * 200 + 100,
+            cz = j * 200 + 100;
+          // Wait for elevations at both ends of long crossing links.
+          if (!streaming.ready(cx, cz, 270)) continue;
+          let radius = tiles.get(k)?.radius ?? 142;
+          for (const [a, b, u, v] of streaming.cell(i, j) ?? [])
+            radius = Math.max(
+              radius,
+              dist(a, b, cx, cz) + 8,
+              dist(u, v, cx, cz) + 8,
+            );
+          const range = d - radius;
           const current = active?.k === k ? active : undefined;
           if (range <= 420) {
             advance(current ?? start(i, j));
