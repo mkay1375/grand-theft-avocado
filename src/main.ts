@@ -534,6 +534,8 @@ function enter() {
       const x = o.x + side * cos(o.a) * 1.78,
         z = o.z - side * sin(o.a) * 1.78;
       if (
+        !inside(x, z) ||
+        !streaming.ready(x, z, 800) ||
         world.intersectionWithShape(
           vec(x, z, terrain.height(x, z) + 0.9),
           up(0),
@@ -557,7 +559,9 @@ function enter() {
           p.active &&
           p.hp > 0 &&
           p.chassis &&
-          dist(p.x, p.z, player.x, player.z) < 4.4,
+          dist(p.x, p.z, player.x, player.z) < 4.4 &&
+          inside(p.x, p.z) &&
+          streaming.ready(p.x, p.z, 800),
       )
       .sort(
         (a, b) =>

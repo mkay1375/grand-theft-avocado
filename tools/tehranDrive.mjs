@@ -33,6 +33,12 @@ await build({
           return {tiles:scene.meshes.filter(m=>m.name==="pavement").length,
             hit:hit?.distance,colliders:colliders.size};
         },
+        exitAt(x,z){
+          for(const o of actors.slice(2))enable(o,false);
+          place(hero,x,z,0);
+          enter();
+          return !driver && inside(player.x,player.z);
+        },
         home(){recover();step(1/60);stream(hero.x,hero.z,t,true);},
       };
     `
@@ -132,6 +138,15 @@ try {
       maxColliders = Math.max(maxColliders, colliders);
       maxPath = Math.max(maxPath, points);
     }
+    // At Tehran's western edge the first door would put the player
+    // outside the playable map. The passenger side is still open.
+    const x = -31999.5,
+      z = 5000;
+    await until(() => {
+      streaming.update(x, z);
+      return streaming.ready(x, z, 810);
+    }, "Load western edge");
+    check(s.exitAt(x, z), "Safe door at city boundary");
     s.home();
     check(hero.x === -22 && hero.z === 523, "Recovery");
     return { stops: stops.length, maxTiles, maxColliders, maxPath };
