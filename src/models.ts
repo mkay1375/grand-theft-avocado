@@ -64,13 +64,14 @@ const outfits = [
 ];
 const assets = new Map<string, AssetContainer>();
 const files = [...new Set([...types.map((t) => t[0]), ...outfits])];
-export async function fetchActors(names: string[]) {
+export async function fetchActors(names: string[], ready?: () => void) {
   await Promise.all(
     names.map(async (name) => {
       const asset = await loadModel(name);
       if (name === "portraits") preparePortraits(asset);
       if (outfits.includes(name)) tailor(asset, name);
       assets.set(name, asset);
+      ready?.();
     }),
   );
 }

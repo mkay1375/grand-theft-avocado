@@ -41,11 +41,107 @@ body {
 }
 #load {
   display: grid;
-  place-items: center;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  align-items: center;
+  padding: 0 24px max(9dvh, env(safe-area-inset-bottom));
   background: #171c20;
+  isolation: isolate;
+}
+#load::before,
+#load::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+#load::before {
+  background: url("/art/alborz.webp") center bottom / cover no-repeat;
+}
+#load::after {
+  background: linear-gradient(#0c1d2e40, #10263a42 48%, #091824d9 92%, #08121b);
+}
+.load-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.18em;
   font: var(--sport);
-  font-size: 38px;
+  font-size: clamp(44px, min(13vw, 19dvh), 120px);
+  letter-spacing: -0.025em;
+  line-height: 0.93;
+  filter: drop-shadow(0 4px 10px #08152180);
+}
+.load-brand svg {
+  width: 1.24em;
+}
+.load-brand small {
+  display: block;
+  font:
+    italic 800 0.36em "Barlow Condensed",
+    sans-serif;
+  margin-left: 0.1em;
+  letter-spacing: 0.235em;
+}
+.load-meter {
+  width: min(484px, 100%);
+  min-width: 0;
+  line-height: 1.5;
+  text-shadow: 0 1px 4px #0009;
+}
+.load-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#load-percent {
+  font: var(--sport);
+  font-size: 26px;
+  line-height: 1;
   color: var(--lime);
+}
+#load-progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff40;
+  color: var(--lime);
+  accent-color: var(--lime);
+}
+#load-progress::-webkit-progress-bar {
+  background: transparent;
+}
+#load-progress::-webkit-progress-value {
+  background: var(--lime);
+  border-radius: 6px;
+}
+#load-progress::-moz-progress-bar {
+  background: var(--lime);
+  border-radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  #load::before {
+    filter: brightness(0.68) saturate(0.8);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #load-progress:indeterminate {
+    background:
+      linear-gradient(90deg, transparent, var(--lime), transparent) -150px 0 /
+        150px 100% no-repeat,
+      #ffffff40;
+    animation: search 1.35s ease-in-out infinite;
+  }
+  @keyframes search {
+    to {
+      background-position: calc(100% + 150px) 0;
+    }
+  }
 }
 header,
 aside,

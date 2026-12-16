@@ -10,6 +10,7 @@ import {
   surface,
 } from "./render";
 import { Shape } from "./geometry";
+import { phase, progress } from "./loading";
 import { overview } from "./overview";
 import { districts } from "./districts";
 import { actorFade, smoothstep } from "./fades";
@@ -47,13 +48,25 @@ import {
 } from "./routes";
 import { broken, destroy, restoreDamage, roadsNear, thingsNear } from "./world";
 const el = (s: string) => document.getElementById(s)!;
-const cast = fetchActors(firstCast);
-await Promise.all([
+const assetReady = phase(
+  "Loading vehicles and scenery",
+  28,
+  78,
+  firstCast.length + 3,
+);
+const cast = fetchActors(firstCast, assetReady);
+const setup = Promise.all([
   R.init(),
   document.fonts.load("700 36px Vazirmatn", "سلام"),
   document.fonts.load("600 18px Inter"),
-]);
-const [stream] = await Promise.all([districts(), daylight, cast]);
+]).then(async () => {
+  assetReady();
+  const stream = await districts();
+  assetReady();
+  return stream;
+});
+const [stream] = await Promise.all([setup, daylight.then(assetReady), cast]);
+progress(81, "Building the streets");
 let arrived = 0;
 const rand = random(72);
 const world = new R.World({ x: 0, y: 0, z: 0 }),
@@ -1347,7 +1360,12 @@ function frame(now: number) {
 step(1 / 60);
 stream(hero.x, hero.z, t, true);
 moveSun(hero.x, hero.body.position.y, hero.z);
+progress(92, "Preparing graphics");
 await scene.whenReadyAsync();
+// Paint the completed bar for one frame before revealing the game.
+await new Promise(requestAnimationFrame);
+progress(100, "Ready");
+await new Promise(requestAnimationFrame);
 prev = performance.now();
 el("load").remove();
 requestAnimationFrame(frame);
