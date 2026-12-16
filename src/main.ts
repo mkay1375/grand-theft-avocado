@@ -149,7 +149,7 @@ function spawn(
   const goal = closest(x, z);
   const actor: Actor = {
     ...model,
-    motion: new Motion(),
+    motion: new Motion(model.presentSuspension),
     steer: 0,
     brake: false,
     rb,
@@ -191,7 +191,6 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.v = 0;
   o.steer = 0;
   o.brake = false;
-  o.resetSuspension?.();
   o.wait = 0;
   o.panic = 0;
   o.age = 0;
@@ -204,6 +203,7 @@ function place(o: Actor, x: number, z: number, a: number) {
     o.body.rotation.x = slope.pitch;
     o.body.rotation.z = slope.roll;
   }
+  o.resetSuspension?.();
   o.motion.remember(o.body);
   o.rb.setTranslation(vec(x, z, y), true);
   o.rb.setRotation(up(a), true);
