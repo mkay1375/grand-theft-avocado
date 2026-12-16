@@ -69,7 +69,8 @@ export class Streaming {
         });
         this.worker.onmessage = ({ data }: MessageEvent<Result>) =>
           this.finish(data);
-        this.worker.onerror = () => {
+        this.worker.onerror = (event) => {
+          event?.preventDefault();
           this.worker?.terminate();
           this.worker = undefined;
           this.loading.clear();
@@ -81,7 +82,9 @@ export class Streaming {
         "./tehran/" + i + "_" + j + ".json?v=" + edition,
         document.baseURI,
       );
-      this.worker.postMessage({ i, j, url: url.href });
+      // Do not reuse a cached error or malformed height page on retry.
+      const retry = this.retry.delete(address(i, j));
+      this.worker.postMessage({ i, j, url: url.href, retry });
     }
   }
   private finish(result: Result) {
@@ -122,14 +125,13 @@ export class Streaming {
         this.terrain.remove(i, j);
         this.revision++;
       }
-    for (const [k, when] of this.retry) if (when <= now) this.retry.delete(k);
     if (inNorth(x, z, reach)) return;
     for (let i = page(x - reach); i <= page(x + reach); i++)
       for (let j = page(z - reach); j <= page(z + reach); j++) {
         const k = address(i, j);
         if (this.pages.has(k) || this.loading.has(k)) continue;
         const when = this.retry.get(k);
-        if (when) this.nextCheck = Math.min(this.nextCheck, when);
+        if (when && when > now) this.nextCheck = Math.min(this.nextCheck, when);
         else this.queue.push({ i, j });
       }
     this.queue.sort(

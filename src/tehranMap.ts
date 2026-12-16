@@ -10,7 +10,9 @@ let data: Promise<[District[], Layer]> | undefined;
 // route and the 22 checkpoint positions usable until the next pause.
 export function loadMap() {
   async function read(name: string) {
-    const response = await fetch("./tehran/" + name + ".json?v=" + edition);
+    const response = await fetch("./tehran/" + name + ".json?v=" + edition, {
+      signal: AbortSignal.timeout(20000),
+    });
     if (!response.ok) throw Error("Map unavailable");
     return response.json();
   }
@@ -26,8 +28,6 @@ export function tehranMap(
   c: CanvasRenderingContext2D,
   dark: boolean,
   scale: number,
-  destination: Point,
-  player: Point,
   layers?: [District[], Layer],
 ) {
   const [west, east, north, south] = extent;
@@ -81,25 +81,49 @@ export function tehranMap(
     c.stroke();
     c.restore();
   }
-
+}
+export function labels(
+  c: CanvasRenderingContext2D,
+  scale: number,
+  destination: Point,
+  player: Point,
+  layers?: [District[], Layer],
+) {
+  const centers = destinations.map(
+    ({ district, x, z }) =>
+      layers?.[0].find((r) => r.district === district)?.center ?? { x, z },
+  );
+  const occupied = [player, destination, ...centers];
   c.font = "700 " + 32 / scale + "px Inter";
   c.textAlign = "center";
   c.textBaseline = "middle";
-  for (const { district, x, z } of destinations) {
-    const p = layers?.[0].find((r) => r.district === district)?.center ?? {
-      x,
-      z,
-    };
-    const close = (n: Point) => Math.hypot(n.x - p.x, n.z - p.z) * scale < 56;
-    const y = p.z + (close(player) || close(destination) ? 60 / scale : 0);
+  for (const [i, { district }] of destinations.entries()) {
+    const p = centers[i];
+    const gap = 56 / scale;
+    let x = p.x,
+      y = p.z;
+    // Keep the district number clear of the car, the goal and nearby labels.
+    if ([player, destination].some((n) => Math.hypot(x - n.x, y - n.z) < gap)) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k * Math.PI) / 6;
+        const u = p.x + Math.cos(a) * gap * 1.15,
+          v = p.z + Math.sin(a) * gap * 1.15;
+        if (occupied.some((n) => n !== p && Math.hypot(u - n.x, v - n.z) < gap))
+          continue;
+        x = u;
+        y = v;
+        occupied.push({ x, z: y });
+        break;
+      }
+    }
     c.beginPath();
-    c.arc(p.x, y, 24 / scale, 0, Math.PI * 2);
+    c.arc(x, y, 24 / scale, 0, Math.PI * 2);
     c.fillStyle = "#193537";
     c.fill();
     c.strokeStyle = "#d9f0e6";
     c.lineWidth = 2 / scale;
     c.stroke();
     c.fillStyle = "#f1fff8";
-    c.fillText(String(district), p.x, y + 1 / scale);
+    c.fillText(String(district), x, y + 1 / scale);
   }
 }

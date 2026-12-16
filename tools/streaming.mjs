@@ -43,11 +43,11 @@ globalThis.Worker = class {
     worker = this;
     workers++;
   }
-  postMessage({ i, j, url }) {
+  postMessage({ i, j, url, retry }) {
     const key = address(i, j);
     assert.equal(url, baseURI + `tehran/${i}_${j}.json?v=test`);
     assert(!pending.has(key), "Duplicate in-flight request");
-    pending.set(key, { i, j });
+    pending.set(key, { i, j, retry });
     requested.set(key, { i, j });
     assert(pending.size <= 3, "Too many concurrent page requests");
   }
@@ -137,6 +137,7 @@ assert.deepEqual(
   new Set(pending.keys()),
   new Set([address(-5, 4), address(-7, 4)]),
 );
+assert([...pending.values()].every((r) => r.retry));
 drain();
 assert.equal(streaming.revision, 9);
 assert(seamReady());

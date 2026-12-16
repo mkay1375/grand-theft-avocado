@@ -4,7 +4,7 @@ let path: ReturnType<typeof cityGraph> | undefined;
 self.onmessage = async ({ data: { url, x, z, u, v } }) => {
   try {
     if (!path) {
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(45000) });
       if (!response.ok || !response.body)
         throw Error("Tehran routes unavailable (" + response.status + ")");
       const stream = response.body.pipeThrough(new DecompressionStream("gzip"));

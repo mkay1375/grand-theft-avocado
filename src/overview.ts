@@ -1,5 +1,5 @@
 import { extent } from "./atlas";
-import { loadMap, tehranMap } from "./tehranMap";
+import { loadMap, tehranMap, labels } from "./tehranMap";
 import { bounds, parks, roads, terrain } from "./city";
 import { stops } from "./routes";
 
@@ -36,7 +36,7 @@ export function overview(
       c.save();
       c.translate(dx, dz);
       c.scale(scale, scale);
-      tehranMap(c, dark, scale, stops[stage].node, player, layers);
+      tehranMap(c, dark, scale, layers);
     } else {
       // Shade the relief from the same height field used by the car.
       const relief = document.createElement("canvas");
@@ -105,6 +105,7 @@ export function overview(
     c.lineWidth = city ? 8 / scale : 62;
     c.strokeStyle = "#ffcb32";
     c.stroke();
+    if (city) labels(c, scale, stops[stage].node, player, layers);
     c.restore();
 
     c.textBaseline = "middle";
