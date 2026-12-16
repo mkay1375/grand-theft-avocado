@@ -676,17 +676,25 @@ function toggleSound() {
   el("sound").textContent = label;
   message(label);
 }
+const toggleMap = el("toggle-map");
+let cityView = true;
+function showMap() {
+  const f = driver ?? player;
+  toggleMap.hidden = !inNorth(f.x, f.z) || !("id" in stops[stage].node);
+  if (toggleMap.hidden) cityView = true;
+  toggleMap.textContent = cityView ? "North map" : "All Tehran";
+  overview(el("overview") as HTMLCanvasElement, f, path, stage, cityView);
+}
+toggleMap.onclick = () => {
+  cityView = !cityView;
+  showMap();
+};
 function pause() {
   paused = !paused;
   releaseInput();
   if (paused) {
-    overview(
-      el("overview") as HTMLCanvasElement,
-      driver ?? player,
-      path,
-      stage,
-    );
     menu.showModal();
+    showMap();
     if (gain) gain.gain.value = 0;
     if (sirenGain)
       sirenGain.gain
@@ -1187,7 +1195,10 @@ function navigate(f: Actor) {
     routePending = true;
     cityRoute(f.x, f.z, target.x, target.z)
       .then((points) => {
-        if (version === routeVersion) path = points;
+        if (version === routeVersion) {
+          path = points;
+          if (menu.open) showMap();
+        }
       })
       .catch(() => {
         if (version === routeVersion) routeRetry = t + 5;

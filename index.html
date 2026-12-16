@@ -85,7 +85,7 @@
         id="overview"
         width="1600"
         height="1040"
-        aria-label="District map with current route"
+        aria-label="Tehran map with current route and district numbers"
       ></canvas>
       <div>
         <div class="over">GRAND THEFT AVOCADO &nbsp; / &nbsp; TEHRAN</div>
@@ -106,7 +106,10 @@
             <button id="sound">Sound on</button>
           </div>
         </div>
-        <button id="resume">Resume</button>
+        <div class="map-actions">
+          <button id="resume">Resume</button
+          ><button id="toggle-map">North map</button>
+        </div>
         <details>
           <summary>Save data</summary>
           <button id="reset">Reset route, rial balance and city damage</button>
@@ -117,7 +120,8 @@
             >OpenStreetMap contributors</a
           >
           · <a href="./roads.json" download>Tajrish</a> ·
-          <a href="./north.json" download>North Tehran</a> under
+          <a href="./north.json" download>North Tehran</a> ·
+          <a href="./tehran/index.json" download>22 districts</a> under
           <a
             href="https://opendatacommons.org/licenses/odbl/1-0/"
             target="_blank"

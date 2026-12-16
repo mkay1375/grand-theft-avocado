@@ -483,6 +483,14 @@ dialog[open] {
   align-items: center;
   gap: 30px;
 }
+.map-actions {
+  display: flex;
+  gap: 10px;
+}
+dialog #toggle-map {
+  background: #334047;
+  color: white;
+}
 #overview {
   width: 100%;
   border-radius: 14px;
