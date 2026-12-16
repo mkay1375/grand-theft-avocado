@@ -212,6 +212,19 @@
         }
         console.error(error);
       });
+
+      // Start analytics after load so an unreachable beacon can't delay the page.
+      if (location.hostname === "mkay1375.github.io") {
+        window.addEventListener("load", () => {
+          const beacon = document.createElement("script");
+          beacon.type = "module";
+          beacon.async = true;
+          beacon.src = "https://static.cloudflareinsights.com/beacon.min.js";
+          beacon.dataset.cfBeacon =
+            '{"token":"8031f2b5ad3e42f2a4c3be7b756651dd"}';
+          document.head.append(beacon);
+        });
+      }
     </script>
   </body>
 </html>
