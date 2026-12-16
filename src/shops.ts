@@ -2,10 +2,10 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Batch } from "./batches";
-import { storey } from "./art";
+import { storey, levelsAt } from "./art";
 import type { Thing } from "./city";
 import { Shape } from "./geometry";
-import { blend, scene, surface } from "./render";
+import { blend, scene, surface, mobile } from "./render";
 import { shopMix, storefrontSlot } from "./shopMix";
 
 // One reusable vertex buffer per visible district, not one draw per sign.
@@ -188,7 +188,6 @@ function fixtures(batch: AddBatch, neutral: ReturnType<typeof surface>) {
 
 type Lot = { o: Thing; lod: number; variant: number };
 export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
-  const mobile = matchMedia("(pointer: coarse)").matches;
   const limit = mobile ? 2 : 3;
   const items = fixtures(batch, neutral);
   const cached = new Map<number, Fronts>();
@@ -207,7 +206,7 @@ export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
     lots.push({ o, lod, variant });
   }
   function unit(fronts: Fronts, district: number, { o, variant, lod }: Lot) {
-    const levels = o.h < 17 ? 4 : o.h < 24 ? 6 : o.h < 32 ? 8 : 13;
+    const levels = levelsAt(o.h);
     const sx = o.d / 16,
       sy = o.h / levels / storey,
       sz = o.w / 16;

@@ -8,6 +8,9 @@ import { streets } from "./streets";
 import { surface, mobile } from "./render";
 import { wallMaterials } from "./wallMaterials";
 import { districtAt } from "./architecture";
+import { architecture } from "./architectureTrim";
+import { cityIcons } from "./cityIcons";
+import { shops } from "./shops";
 import { trees } from "./trees";
 import { landmarks } from "./landmarks";
 
@@ -27,6 +30,9 @@ export async function districts() {
   const neutral = surface("trim", "#ffffff", undefined, 0.64, 0.11);
   const finishes = wallMaterials();
   const building = buildings(batch, neutral, finishes.materials);
+  const trim = architecture(batch, neutral);
+  const icon = cityIcons(batch, neutral);
+  const shop = shops(batch, neutral);
   // Level floors need a foundation on the downhill side of each lot.
   const foundation = batch(
     new Shape()
@@ -92,6 +98,7 @@ export async function districts() {
   return (x: number, z: number, time: number, changed: boolean) => {
     road(x, z);
     if (
+      shop.refresh() ||
       changed ||
       revision !== streaming.revision ||
       dist(x, z, px, pz) > 2.5
@@ -115,17 +122,24 @@ export async function districts() {
         if (o.kind === "building") {
           foundation.add(o, o.w, 1, o.d);
           if (o.landmark) landmark(o);
-          else building(o, lod);
+          else if (o.variant === undefined) icon(o, lod, o.district!);
+          else {
+            building(o, lod);
+            trim(o, lod, o.district!, o.variant);
+            shop(o, lod, o.district!, o.variant);
+          }
         } else if (o.kind === "tree") {
           if (lod < 2) grate.addGround(o);
           vegetation.plant(o, lod);
-        } else if (o.kind === "lamp" && lod < 3)
+        } else if (o.kind === "lamp" && lod < 3) {
           lamp.add(o, 1, 1, 1, o.a + (o.style < 0 ? Math.PI : 0));
-        else if (o.kind === "sign") {
+          if (lod < 2) icon(o, lod, (o.district ??= districtAt(o.x, o.z)));
+        } else if (o.kind === "sign") {
           post.add(o);
           board.add(o);
         }
       }
+      shop.upload();
       for (const b of batches) b.upload();
     }
     finishes.update();

@@ -48,6 +48,8 @@ export type Thing = {
   kind: string;
   style: number;
   drop: number;
+  district?: number;
+  variant?: number;
   landmark?: "shrine" | "market";
 };
 export const things: Thing[] = [];

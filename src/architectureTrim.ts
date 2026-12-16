@@ -2,7 +2,7 @@ import type { Batch } from "./batches";
 import type { Thing } from "./city";
 import type { surface } from "./render";
 import { Shape, type Point } from "./geometry";
-import { storey } from "./art";
+import { storey, levelsAt } from "./art";
 import { profiles } from "./architecture";
 
 // Work in the same 16 m module as the building shell. The decorative layers
@@ -11,7 +11,7 @@ import { profiles } from "./architecture";
 function trim(district: number, variant: number) {
   const { motif, body, accent, lots } = profiles[district - 1];
   const [style, h] = lots[variant];
-  const levels = h < 17 ? 4 : h < 24 ? 6 : h < 32 ? 8 : 13;
+  const levels = levelsAt(h);
   const height = levels * storey,
     base = storey + 0.1;
   const shape = new Shape();

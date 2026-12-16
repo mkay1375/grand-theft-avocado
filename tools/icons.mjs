@@ -32,6 +32,8 @@ for (const lot of iconLots) {
   assert.equal(sites.length, 1, "Missing or ambiguous lot " + name);
   const [building] = sites;
   assert(!building.landmark);
+  assert.equal(building.h, height);
+  assert.equal(building.district, district);
   assert.equal(iconAt(building), lot, name);
   assert.equal(iconHeight(building), height, name);
   assert(contains(districts[district - 1].rings, building.x, building.z), name);

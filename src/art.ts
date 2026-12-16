@@ -44,6 +44,11 @@ export function storefront(id: number, right: boolean) {
 // The canvas and the relief mesh share a 16 m frontage and 3.45 m storeys.
 // Bays run left to right. Lower sills are doors onto the balconies.
 export const storey = 3.45;
+// The shell, relief and shop panels must share the same vertical scale.
+export const floorCounts = [3, 5, 7, 12];
+export const floorType = (height: number) =>
+  height < 17 ? 0 : height < 24 ? 1 : height < 32 ? 2 : 3;
+export const levelsAt = (height: number) => floorCounts[floorType(height)] + 1;
 type Elevation = {
   kind: "brick" | "limestone" | "terrace" | "office";
   stone: string;
