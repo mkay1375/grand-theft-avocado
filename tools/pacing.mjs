@@ -15,18 +15,39 @@ const server = await createServer({
         return (
           source
             .replaceAll("requestAnimationFrame(frame);", "")
-            .replace(
-              /\bdraw\([^;]+\);/,
-              "pose = { car: hero.body.position.z, camera: camera.position.z };",
-            ) +
+            .replace(/\bdraw\([^;]+\);/, "pose = captureRide();") +
           `
         let pose;
+        const axles = hero.body.getChildTransformNodes().filter(n => n.name === "axle");
+        function captureRide() {
+          const { x, y, z } = camera.position;
+          const world = hero.body.computeWorldMatrix(true);
+          let gap = 0;
+          for (const axle of axles) {
+            const bottom = axle.position.clone();
+            // Front and rear rolling radii of the original Azar GT.
+            bottom.y -= bottom.z < 0 ? 0.335 : 0.35;
+            const p = Vector3.TransformCoordinates(bottom, world);
+            gap = Math.max(gap, Math.abs(p.y - terrain.height(p.x, p.z)));
+          }
+          return { car: hero.body.position.z, camera: z, gap, count: axles.length,
+            eye: y - 2.73 - terrain.height(x, z),
+            road: hero.body.rotation.x, cabin: hero.chassis.rotation.x,
+            pitch: Math.asin(-hero.chassis.computeWorldMatrix(true).m[9]) };
+        }
         window.pacing = {
-          start() {
+          start(hill = false) {
             for (const o of actors) if (o !== hero) enable(o, false);
             updateAt = Infinity;
             recover();
-            hero.v = 16;
+            if (hill) {
+              // The straight approach to Shariati's 13% climb at Z = 154 m.
+              lead = 0;
+              look = Math.atan2(-1, 18);
+              place(hero, -10 - 11 / 18, 180, look);
+              loadPhysics(hero.x, hero.z);
+            }
+            hero.v = hill ? 25 : 16;
             hero.rb.setLinvel(vec(-sin(hero.a)*hero.v, -cos(hero.a)*hero.v), true);
           },
           recover,
@@ -55,15 +76,17 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => window.pacing);
-  const { moving, parked } = await page.evaluate(() => {
+  const { moving, parked, hill } = await page.evaluate(() => {
     const { start, sample, recover } = window.pacing;
     start();
     const moving = [sample(34)]; // Establish a pair of moving physics poses.
     for (let i = 0; i < 36; i++) moving.push(sample(1000 / 120));
     for (let i = 0; i < 16; i++)
       for (const hz of [37, 50, 75]) moving.push(sample(1000 / hz));
+    start(true);
+    const hill = Array.from({ length: 240 }, () => sample(1000 / 120));
     recover();
-    return { moving, parked: [1, 8, 20, 27].map(sample) };
+    return { moving, hill, parked: [1, 8, 20, 27].map(sample) };
   });
   assert.deepEqual(errors, []);
   let elapsed = 0;
@@ -93,6 +116,32 @@ try {
       "Camera fell out of step",
     );
   }
+  // Check the actual visible rig halfway between ticks as well as on ticks.
+  const peak = (metric) => Math.max(...hill.map(metric));
+  const contact = peak((p) => p.gap);
+  const correction = peak((p) => Math.abs(p.eye));
+  const step = peak((p, i) => {
+    const prev = hill[i - 1] ?? p;
+    return Math.abs(p.pitch - prev.pitch);
+  });
+  console.log("Shariati at 120 Hz", {
+    tyreGapMm: contact * 1000,
+    cameraTravelCm: correction * 100,
+    pitchStepDegrees: (step * 180) / Math.PI,
+  });
+  assert(
+    hill.every((p) => p.count === 4) && contact < 0.002,
+    "Tyre missed road",
+  );
+  assert(
+    peak((p) => p.road) > 0.12 && peak((p) => -p.cabin) > 0.005,
+    "Missing suspension response",
+  );
+  assert(step < 0.0035, "Chassis snapped between frames");
+  assert(
+    correction > 0.02 && correction <= 0.3,
+    "Missing or excessive camera travel",
+  );
   for (const p of parked) {
     assert.equal(p.car, 523);
     assert(

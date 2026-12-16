@@ -112,8 +112,7 @@ export function heightField(bytes: ArrayBuffer) {
 
   // Scratch derivatives for the street builder. Avoid four extra height
   // queries and any object allocation per pavement vertex.
-  let tangent = 0,
-    bendWeight = 0;
+  const partial = { tangent: 0, bendWeight: 0 };
 
   // t is the signed distance in cells from the closest sample. The two
   // straight grades meet at b. Replace just their join with a parabola
@@ -129,17 +128,17 @@ export function heightField(bytes: ArrayBuffer) {
       if (distance < radius) {
         const ratio = t / radius;
         const weight = (radius + t * ratio) * 0.25;
-        tangent = mean + bend * ratio * 0.5;
+        partial.tangent = mean + bend * ratio * 0.5;
         // d(bend * weight)/d(bend) includes the changing arc radius.
-        bendWeight =
+        partial.bendWeight =
           weight +
           ((1 - ratio * ratio) * 1.5 * strength * (1 - strength)) / spacing;
         return b + t * mean + bend * weight;
       }
     }
-    tangent = t < 0 ? b - a : c - b;
-    bendWeight = distance * 0.5;
-    return b + t * tangent;
+    partial.tangent = t < 0 ? b - a : c - b;
+    partial.bendWeight = distance * 0.5;
+    return b + t * partial.tangent;
   }
 
   type Gradient = { dx: number; dz: number };
@@ -160,16 +159,17 @@ export function heightField(bytes: ArrayBuffer) {
     const x = u - i,
       z = v - j;
     const a = join(s[north - left], s[north], s[north + right], x, dx),
-      da = tangent;
+      da = partial.tangent;
     const b = join(s[k - left], s[k], s[k + right], x, dx),
-      db = tangent;
+      db = partial.tangent;
     const c = join(s[south - left], s[south], s[south + right], x, dx),
-      dc = tangent;
+      dc = partial.tangent;
     const y = join(a, b, c, z, dz);
     if (gradient) {
       gradient.dx =
-        (db + z * (dc - da) * 0.5 + bendWeight * (da + dc - 2 * db)) / dx;
-      gradient.dz = tangent / dz;
+        (db + z * (dc - da) * 0.5 + partial.bendWeight * (da + dc - 2 * db)) /
+        dx;
+      gradient.dz = partial.tangent / dz;
     }
     return y;
   }
