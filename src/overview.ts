@@ -1,113 +1,166 @@
 import { extent } from "./atlas";
-import { loadMap, tehranMap, labels } from "./tehranMap";
+import { loadMap, tehranMap, labels, streetTiles, lanes } from "./tehranMap";
 import { bounds, parks, roads, terrain } from "./city";
 import { stops } from "./routes";
+import { mapViewport, type Point } from "./mapViewport";
 
-let request = 0;
-// Draw the full street network only while paused. Keep metres square
-// and leave a margin for the player at any edge of the district.
-export function overview(
+function northRelief(dark: boolean) {
+  const [west, east, north, south] = bounds;
+  // Shade the relief from the same height field used by the car.
+  const relief = document.createElement("canvas");
+  relief.width = Math.ceil((east - west) / 25);
+  relief.height = Math.ceil((south - north) / 25);
+  const surface = relief.getContext("2d")!;
+  const pixels = surface.createImageData(relief.width, relief.height);
+  let index = 0;
+  for (let j = 0; j < relief.height; j++)
+    for (let i = 0; i < relief.width; i++) {
+      const x = west + (i + 0.5) * 25,
+        z = north + (j + 0.5) * 25;
+      const y = terrain.height(x, z);
+      const hill = Math.max(0, Math.min(1, (y - 60) / 350));
+      const light = Math.min(
+        32,
+        Math.max(
+          -26,
+          (terrain.height(x + 15, z + 15) - terrain.height(x - 15, z - 15)) *
+            1.6,
+        ),
+      );
+      const tint = light * (0.15 + hill);
+      pixels.data[index++] = (dark ? 25 + 29 * hill : 220 - 54 * hill) + tint;
+      pixels.data[index++] = (dark ? 34 + 41 * hill : 229 - 33 * hill) + tint;
+      pixels.data[index++] = (dark ? 41 + 36 * hill : 232 - 52 * hill) + tint;
+      pixels.data[index++] = 255;
+    }
+  surface.putImageData(pixels, 0, 0);
+
+  return { dark, relief };
+}
+
+type Display = {
+  player: Point & { a: number };
+  route: Point[];
+  stage: number;
+  city: boolean;
+  pin?: Point;
+};
+
+export function createOverview(
   canvas: HTMLCanvasElement,
-  player: { x: number; z: number; a: number },
-  route: { x: number; z: number }[],
-  stage: number,
-  city = false,
+  mark: (point: Point) => void,
 ) {
-  const current = ++request;
-  const draw = (layers?: Awaited<ReturnType<typeof loadMap>>) => {
-    const c = canvas.getContext("2d")!;
-    const { width, height } = canvas;
-    const [west, east, north, south] = city ? extent : bounds;
-    const scale = Math.min(
-      (width - 112) / (east - west),
-      (height - 112) / (south - north),
-    );
-    const dx = (width - (west + east) * scale) / 2,
-      dz = (height - (north + south) * scale) / 2;
-    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const c = canvas.getContext("2d")!;
+  const theme = matchMedia("(prefers-color-scheme: dark)");
+  const viewport = mapViewport(canvas, mark, redraw);
+  const tiles = streetTiles(redraw);
+  let layers: Awaited<ReturnType<typeof loadMap>> | undefined;
+  let northShade: ReturnType<typeof northRelief> | undefined;
+  let streets: Path2D[] | undefined;
+  let display: Display | undefined;
+  let frame = 0;
+
+  // All inputs, routes and async layers paint the latest viewport together.
+  function redraw() {
+    if (display && !frame) frame = requestAnimationFrame(draw);
+  }
+  theme.addEventListener("change", redraw);
+  new ResizeObserver(redraw).observe(canvas);
+
+  function show(
+    player: Display["player"],
+    route: Point[],
+    stage: number,
+    city: boolean,
+    pin?: Point,
+  ) {
+    const opening = !display;
+    display = { player, route, stage, city, pin };
+    viewport.show(city ? extent : bounds, player, opening);
+    if (city && !layers)
+      void loadMap().then(
+        (data) => {
+          layers = data;
+          redraw();
+        },
+        () => {
+          /* The route and district markers still work offline. */
+        },
+      );
+  }
+  function close() {
+    display = undefined;
+    viewport.close();
+    tiles();
+    cancelAnimationFrame(frame);
+    frame = 0;
+  }
+  function draw() {
+    frame = 0;
+    if (!display) return;
+    const { player, route, stage, city, pin } = display;
+    const view = viewport.view;
+    const ratio = Math.max(1, Math.min(1.55, 540 / canvas.clientWidth));
+    const width = canvas.width / ratio,
+      height = canvas.height / ratio;
+    const scale = view.scale / ratio;
+    const dx = width / 2 - view.x * scale,
+      dz = height / 2 - view.z * scale;
+    const dark = theme.matches;
     const ink = dark ? "#f3f8fa" : "#152932",
       outline = dark ? "#132127" : "#f4f8f5";
     c.save();
+    c.scale(ratio, ratio);
     c.lineJoin = c.lineCap = "round";
-
+    c.fillStyle = dark ? "#162027" : "#e7eaea";
+    c.fillRect(0, 0, width, height);
+    c.save();
+    c.translate(dx, dz);
+    c.scale(scale, scale);
+    const detailed = city && view.scale >= 0.45;
+    const pages = detailed
+      ? tiles(view.x, view.z, width / scale, height / scale)
+      : tiles();
     if (city) {
-      c.fillStyle = dark ? "#162027" : "#e7eaea";
-      c.fillRect(0, 0, width, height);
-      c.save();
-      c.translate(dx, dz);
-      c.scale(scale, scale);
-      tehranMap(c, dark, scale, layers);
+      tehranMap(c, dark, scale, !detailed || pages.includes(undefined), layers);
     } else {
-      // Shade the relief from the same height field used by the car.
-      const relief = document.createElement("canvas");
-      relief.width = width / 4;
-      relief.height = height / 4;
-      const surface = relief.getContext("2d")!;
-      const pixels = surface.createImageData(relief.width, relief.height);
-      let index = 0;
-      for (let j = 0; j < relief.height; j++)
-        for (let i = 0; i < relief.width; i++) {
-          const x = (i * 4 + 2 - dx) / scale,
-            z = (j * 4 + 2 - dz) / scale;
-          const y = terrain.height(x, z);
-          const hill = Math.max(0, Math.min(1, (y - 60) / 350));
-          const light = Math.min(
-            32,
-            Math.max(
-              -26,
-              (terrain.height(x + 15, z + 15) -
-                terrain.height(x - 15, z - 15)) *
-                1.6,
-            ),
-          );
-          const tint = light * (0.15 + hill);
-          pixels.data[index++] =
-            (dark ? 25 + 29 * hill : 220 - 54 * hill) + tint;
-          pixels.data[index++] =
-            (dark ? 34 + 41 * hill : 229 - 33 * hill) + tint;
-          pixels.data[index++] =
-            (dark ? 41 + 36 * hill : 232 - 52 * hill) + tint;
-          pixels.data[index++] = 255;
-        }
-      surface.putImageData(pixels, 0, 0);
-      c.drawImage(relief, 0, 0, width, height);
-
-      c.save();
-      c.translate(dx, dz);
-      c.scale(scale, scale);
+      if (northShade?.dark !== dark) northShade = northRelief(dark);
+      const [west, east, north, south] = bounds;
+      c.drawImage(northShade.relief, west, north, east - west, south - north);
       c.fillStyle = dark ? "#255946" : "#9dd3ad";
       for (const ring of parks) {
         c.beginPath();
         for (const [x, z] of ring) c.lineTo(x, z);
         c.fill();
       }
+    }
+    if (!city || detailed) {
+      streets ??= lanes(roads);
       const colors = dark
-        ? ["#46565f", "#738690", "#a9bbbe"]
-        : ["#f9fbfc", "#a4b3bb", "#7c939c"];
-      for (const [i, w] of [7, 10, 12].entries()) {
-        c.beginPath();
-        for (const [x, z, u, v, roadWidth] of roads)
-          if (roadWidth === w) {
-            c.moveTo(x, z);
-            c.lineTo(u, v);
-          }
-        c.lineWidth = [10, 18, 27][i];
-        c.strokeStyle = colors[i];
-        c.stroke();
+        ? ["#495c65", "#738690", "#a9bbbe"]
+        : ["#fff", "#a4b3bb", "#7c939c"];
+      for (const [i, color] of colors.entries()) {
+        c.lineWidth = Math.max([7, 10, 12][i], [1.5, 2.6, 4][i] / scale);
+        c.strokeStyle = color;
+        c.stroke(streets[i]);
+        for (const page of pages) if (page) c.stroke(page[i]);
       }
     }
     c.beginPath();
     c.moveTo(player.x, player.z);
     for (const n of route) c.lineTo(n.x, n.z);
-    c.lineWidth = city ? 14 / scale : 105;
+    c.lineWidth = 14 / scale;
     c.strokeStyle = "#152128";
     c.stroke();
-    c.lineWidth = city ? 8 / scale : 62;
-    c.strokeStyle = "#ffcb32";
+    c.lineWidth = 8 / scale;
+    c.strokeStyle = pin ? "#42d9ff" : "#ffcb32";
     c.stroke();
-    if (city) labels(c, scale, stops[stage].node, player, layers);
+    if (city) {
+      const markers = [player, stops[stage].node];
+      if (pin) markers.push(pin, { x: pin.x, z: pin.z - 31 / scale });
+      labels(c, scale, markers, layers);
+    }
     c.restore();
-
     c.textBaseline = "middle";
     c.textAlign = "center";
     if (city) {
@@ -174,11 +227,16 @@ export function overview(
     c.closePath();
     c.stroke();
     c.fill();
+
     c.font = "600 29px Inter";
-    const km = city ? 5 : 1;
-    c.strokeText(km + " km", 53 + 500 * km * scale, 56);
-    c.fillText(km + " km", 53 + 500 * km * scale, 56);
-    c.fillRect(53, 82, scale * km * 1000, 6);
+    const metres = [5000, 2000, 1000, 500, 200, 100, 50].find(
+      (m) => m * scale < 220,
+    )!;
+    const units = metres >= 1000 ? metres / 1000 + " km" : metres + " m";
+    c.strokeText(units, 53 + 0.5 * metres * scale, 56);
+    c.fillText(units, 53 + 0.5 * metres * scale, 56);
+    c.fillRect(53, 82, scale * metres, 6);
+    c.save();
     c.translate(dx + player.x * scale, dz + player.z * scale);
     c.rotate(-player.a);
     c.lineWidth = 10;
@@ -192,16 +250,44 @@ export function overview(
     c.closePath();
     c.stroke();
     c.fill();
+
     c.restore();
+    if (pin) {
+      const x = dx + pin.x * scale,
+        z = dz + pin.z * scale;
+      c.beginPath();
+      c.arc(x, z - 31, 22, 0.75 * Math.PI, 2.25 * Math.PI);
+      c.lineTo(x, z);
+      c.closePath();
+      c.lineWidth = 6;
+      c.strokeStyle = "#111d24";
+      c.fillStyle = "#42d9ff";
+      c.stroke();
+      c.fill();
+      c.beginPath();
+      c.arc(x, z - 31, 8, 0, 2 * Math.PI);
+      c.fillStyle = "#111d24";
+      c.fill();
+    }
+    if (view.cursor) {
+      c.beginPath();
+      c.arc(width / 2, height / 2, 10, 0, 2 * Math.PI);
+      c.strokeStyle = "#111d24";
+      c.lineWidth = 9;
+      c.stroke();
+      c.strokeStyle = "white";
+      c.lineWidth = 4;
+      c.stroke();
+    }
+    c.restore();
+  }
+  return {
+    show,
+    close,
+    zoom: (factor: number) => viewport.zoom(factor),
+    fit: viewport.fit,
+    locate: () => {
+      if (display) viewport.locate(display.player);
+    },
   };
-  draw();
-  if (city)
-    void loadMap().then(
-      (layers) => {
-        if (request === current && canvas.closest("dialog")?.open) draw(layers);
-      },
-      () => {
-        /* Continue to show the route and fallback markers. */
-      },
-    );
 }
