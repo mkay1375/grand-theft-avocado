@@ -2,6 +2,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { roads, dist, asphaltOverhang, near, terrain, type Road } from "./city";
 import { Shape, type Point } from "./geometry";
 import { grid } from "./terrain";
+import { inPark, roadsNear } from "./world";
 import { capture, mapped, scene, surface } from "./render";
 import { paving } from "./art";
 import { azimuth, elevation, skyIntensity } from "./panorama";
@@ -113,8 +114,86 @@ function drape(shape: Shape) {
   return shape;
 }
 
+// Build the pavement on the elevation grid directly. Subdivide each span
+// evenly to at most 2.5 m, keeping identical coordinates on adjacent edges.
+function samples(start: number, origin: number, spacing: number) {
+  const points = [start];
+  const end = start + 200;
+  function span(to: number) {
+    const from = points.at(-1)!;
+    const n = Math.ceil((to - from) / 2.5);
+    for (let i = 1; i < n; i++) points.push(from + ((to - from) * i) / n);
+    points.push(to);
+  }
+  for (let i = Math.floor((start - origin) / spacing) + 1; ; i++) {
+    const line = origin + i * spacing;
+    if (line >= end - 1e-8) break;
+    if (line > start + 1e-8) span(line);
+  }
+  span(end);
+  return points;
+}
+
+function pavementTile(left: number, top: number) {
+  const xs = samples(left, grid.x, grid.dx);
+  const zs = samples(top, grid.z, grid.dz).reverse();
+  const shape = new Shape();
+  const { pos, normal, uv, colors, indices } = shape;
+  const repeat = 1100 / 4600;
+  for (let j = 0; j < zs.length; j++) {
+    const z = zs[j];
+    for (let i = 0; i < xs.length; i++) {
+      const x = xs[i],
+        y = terrain.height(x, z);
+      const dx = terrain.grade(x, z, 1, 0),
+        dz = terrain.grade(x, z, 0, 1);
+      const ny = 1 / Math.sqrt(1 + dx * dx + dz * dz);
+      pos.push(x, y - 0.04, z);
+      normal.push(-dx * ny, ny, -dz * ny);
+      uv.push(x * repeat, z * repeat);
+
+      // Leave the original district paved. Outside it, blend into park
+      // greens and muted olive slopes as the foothills gain elevation.
+      const outside = Math.max(-1710 - x, x - 900, -990 - z, z - 1550);
+      const vegetation = outside <= 0 ? 0 : Math.min(1, outside / 20);
+      if (vegetation && inPark(x, z)) {
+        colors.push(
+          1 - 0.66 * vegetation,
+          1 - 0.2 * vegetation,
+          1 - 0.78 * vegetation,
+          1,
+        );
+      } else {
+        const hill =
+          vegetation * Math.max(0, Math.min(1, (y + grid.datum - 1750) / 120));
+        colors.push(
+          1 - 0.51 * hill,
+          1 - (0.67 - 0.41 * ny) * hill,
+          1 - 0.72 * hill,
+          1,
+        );
+      }
+
+      if (i && j) {
+        const n = pos.length / 3 - 1;
+        const a = n - xs.length - 1;
+        // The lower diagonal keeps a twisted patch below the road surface.
+        const diagonal = pos[3 * a + 1] + pos[3 * n + 1];
+        const other = pos[3 * (a + 1) + 1] + pos[3 * (n - 1) + 1];
+        if (diagonal <= other) indices.push(a, a + 1, n, a, n, n - 1);
+        else indices.push(a, a + 1, n - 1, a + 1, n, n - 1);
+      }
+    }
+  }
+  return shape;
+}
+
 // Indexed rows keep the long street segments close to the same curved
 // surface as the pavement. Shared world UVs also line up at intersections.
+const laneShade = Array.from({ length: 10 }, (_, i) => {
+  const wear = Math.abs(i / 10 - 0.5);
+  return 0.97 - 0.21 * Math.exp(-62 * (wear - 0.22) ** 2);
+});
 function patch(
   shape: Shape,
   x: number,
@@ -123,11 +202,10 @@ function patch(
   c: number,
   width: number,
   length: number,
-  lanes = 0,
+  lanes: number,
 ) {
-  const columns = lanes ? lanes * 10 : Math.ceil(width / 2.5);
-  const rows = Math.ceil(length / (lanes ? 2 : 2.5));
-  const repeat = lanes ? 1 / 6 : 1100 / 4600;
+  const columns = lanes * 10;
+  const rows = Math.ceil(length / 2);
   for (let j = 0; j <= rows; j++) {
     const along = length * (1 - j / rows);
     for (let i = 0; i <= columns; i++) {
@@ -135,17 +213,10 @@ function patch(
       const u = x + s * along + c * across,
         v = z + c * along - s * across;
       const n = shape.pos.length / 3;
-      shape.pos.push(u, lanes ? 0 : -0.04, v);
+      shape.pos.push(u, 0, v);
       shape.normal.push(0, 1, 0);
-      shape.uv.push(u * repeat, v * repeat);
-      let shade = 1;
-      if (lanes) {
-        const wear = Math.abs(((i / 10) % 1) - 0.5);
-        shade =
-          i === 0 || i === columns
-            ? 0.47
-            : 0.97 - 0.21 * Math.exp(-62 * (wear - 0.22) ** 2);
-      }
+      shape.uv.push(u / 6, v / 6);
+      const shade = i === 0 || i === columns ? 0.47 : laneShade[i % 10];
       shape.colors.push(shade, shade, shade, 1);
       if (i && j) {
         const a = n - columns - 2;
@@ -160,28 +231,32 @@ export function streets() {
   const pavement = surface("pavement", "#ffffff", paving());
   const roadMat = mapped("asphalt_02"),
     trim = surface("road markings");
-  const tiles = new Map<string, Road[]>();
+  const tiles = new Map<string, { roads: Road[]; radius: number }>();
   const key = (i: number, j: number) => i + "/" + j;
   for (const r of roads) {
-    const k = key(
-      Math.floor((r[0] + r[2]) / 400),
-      Math.floor((r[1] + r[3]) / 400),
+    const [x, z, u, v] = r;
+    const i = Math.floor((x + u) / 400),
+      j = Math.floor((z + v) / 400);
+    const k = key(i, j);
+    const tile = tiles.get(k) ?? { roads: [], radius: 142 };
+    const cx = i * 200 + 100,
+      cz = j * 200 + 100;
+    // Long segments can extend past the tile that owns their midpoint.
+    tile.radius = Math.max(
+      tile.radius,
+      dist(cx, cz, x, z) + 8,
+      dist(cx, cz, u, v) + 8,
     );
-    if (!tiles.has(k)) tiles.set(k, []);
-    tiles.get(k)!.push(r);
+    tile.roads.push(r);
+    tiles.set(k, tile);
   }
-  const junctions = roads.filter(
-    (r) => r[5] !== "Shariati Street" && Math.abs(r[0]) < 320,
-  );
 
   function makeTile(i: number, j: number) {
     const x = i * 200 + 100,
       z = j * 200 + 100;
-    const ground = new Shape(),
-      road = new Shape(),
+    const road = new Shape(),
       mark = new Shape();
-    patch(ground, x, z - 100, 0, 1, 200, 200);
-    for (const [x, z, u, v, w, name] of tiles.get(key(i, j)) ?? []) {
+    for (const [x, z, u, v, w, name] of tiles.get(key(i, j))?.roads ?? []) {
       const l = dist(x, z, u, v),
         s = (u - x) / l,
         c = (v - z) / l;
@@ -226,19 +301,14 @@ export function streets() {
         for (let i = 0; i < l - 2; i += 8)
           stripe(i, Math.min(l, i + 3.1), j, 0.12, "#e8e4d7");
       if (name !== "Shariati Street") continue;
+      const junctions = roadsNear((x + u) / 2, (z + v) / 2, l / 2 + 20).filter(
+        (r) => r[5] !== name,
+      );
       stripe(0, l, 5.48, 0.14, "#efb63b", 0.018);
       stripe(0, l, -5.62, 0.12, "#e8e4d7");
       for (let i = 0; i < l; i += 1.3) {
         const [a, , b] = pt(i, -6.12, 0);
-        if (
-          junctions.some(
-            (r) =>
-              Math.abs(a - r[0]) < 150 &&
-              Math.abs(b - r[1]) < 150 &&
-              near(a, b, r) < r[4] * 0.5 + 2,
-          )
-        )
-          continue;
+        if (junctions.some((r) => near(a, b, r) < r[4] * 0.5 + 2)) continue;
         const tint = Math.round(i / 1.3) % 2 ? "#d9d4c0" : "#137469";
         stripe(i, i + 1.301, -6.12, 0.29, tint, 0.14);
         for (const side of [-1, 1]) {
@@ -259,7 +329,7 @@ export function streets() {
         mark.flat(x, 0.024, 466, 1, 3.4, "#ede8d5");
       }
     }
-    const base = drape(ground).mesh(pavement, false);
+    const base = pavementTile(i * 200, j * 200).mesh(pavement, false);
     capture.push(base);
     const meshes = [base];
     if (road.indices.length) meshes.push(drape(road).mesh(roadMat, false));
@@ -267,29 +337,37 @@ export function streets() {
     return { x, z, meshes };
   }
 
-  // Only tessellate the blocks within sight. Leave a buffer at the fog
-  // boundary so crossing a tile edge doesn't repeatedly rebuild a block.
+  // Install all nearby ground and streets immediately, including after
+  // recovery. Prefetch the outer fog band one tile per frame, nearest first.
   const visible = new Map<string, ReturnType<typeof makeTile>>();
+  const pending: { i: number; j: number; range: number }[] = [];
   let prevX = Infinity,
     prevZ = Infinity;
   return (x: number, z: number) => {
-    if (dist(x, z, prevX, prevZ) < 20) return;
-    prevX = x;
-    prevZ = z;
-    for (const [k, tile] of visible) {
-      if (dist(tile.x, tile.z, x, z) < 820) continue;
-      capture.splice(capture.indexOf(tile.meshes[0]), 1);
-      for (const mesh of tile.meshes) mesh.dispose();
-      visible.delete(k);
-    }
-    const cx = Math.floor(x / 200),
-      cz = Math.floor(z / 200);
-    for (let i = cx - 4; i <= cx + 4; i++)
-      for (let j = cz - 4; j <= cz + 4; j++) {
-        const k = key(i, j);
-        if (visible.has(k) || dist(i * 200 + 100, j * 200 + 100, x, z) > 700)
-          continue;
-        visible.set(k, makeTile(i, j));
+    if (dist(x, z, prevX, prevZ) >= 20) {
+      prevX = x;
+      prevZ = z;
+      pending.length = 0;
+      for (const [k, tile] of visible) {
+        if (dist(tile.x, tile.z, x, z) < 820) continue;
+        capture.splice(capture.indexOf(tile.meshes[0]), 1);
+        for (const mesh of tile.meshes) mesh.dispose();
+        visible.delete(k);
       }
+      const cx = Math.floor(x / 200),
+        cz = Math.floor(z / 200);
+      for (let i = cx - 4; i <= cx + 4; i++)
+        for (let j = cz - 4; j <= cz + 4; j++) {
+          const k = key(i, j);
+          const d = dist(i * 200 + 100, j * 200 + 100, x, z);
+          if (visible.has(k) || d > 700) continue;
+          const range = d - (tiles.get(k)?.radius ?? 142);
+          if (range <= 420) visible.set(k, makeTile(i, j));
+          else pending.push({ i, j, range });
+        }
+      pending.sort((a, b) => b.range - a.range);
+    }
+    const next = pending.pop();
+    if (next) visible.set(key(next.i, next.j), makeTile(next.i, next.j));
   };
 }
