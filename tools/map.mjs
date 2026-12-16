@@ -102,6 +102,16 @@ try {
   assert.equal((await saved()).waypoint, undefined);
   assert.equal((await saved()).stage, 0);
   assert.equal(await page.innerText("#cash"), "1,250,000 IRR");
+  // A transient street-layer failure should heal without leaving this view.
+  await press("h");
+  const detail = "**/tehran/-4_6.json*";
+  await page.route(detail, (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  const first = page.waitForResponse(detail);
+  await click("locate");
+  assert.equal((await first).status(), 503);
+  assert((await page.waitForResponse(detail, { timeout: 8000 })).ok());
   await page.close();
 
   const phone = await start({

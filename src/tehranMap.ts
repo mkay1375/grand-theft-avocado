@@ -41,9 +41,13 @@ export function lanes(roads: Road[]) {
 // Request only street-level detail visible on the paused map. It must not
 // move the simulation's streaming window or displace the player's terrain.
 export function streetTiles(redraw: () => void) {
-  type Tile = { request: AbortController; streets?: ReturnType<typeof lanes> };
+  type Tile = {
+    request: AbortController;
+    streets?: ReturnType<typeof lanes>;
+    retry?: number;
+  };
   const tiles = new Map<number, Tile>();
-  async function load(i: number, j: number, tile: Tile) {
+  async function load(i: number, j: number, tile: Tile, delay = 2000) {
     try {
       const response = await fetch(
         "./tehran/" + i + "_" + j + ".json?v=" + edition,
@@ -52,14 +56,19 @@ export function streetTiles(redraw: () => void) {
             tile.request.signal,
             AbortSignal.timeout(15000),
           ]),
-          cache: "force-cache",
+          cache: tile.retry === undefined ? "force-cache" : "reload",
         },
       );
-      if (!response.ok) return;
+      if (!response.ok) throw Error("Street detail unavailable");
       tile.streets = lanes((await response.json()).roads);
       redraw();
     } catch {
-      // Keep the arterial overview available if the detail page is missing.
+      // Keep the arterial overview while retrying only tiles still on screen.
+      if (!tile.request.signal.aborted)
+        tile.retry = window.setTimeout(
+          () => load(i, j, tile, Math.min(delay * 2, 30000)),
+          delay,
+        );
     }
   }
   return function visible(x = 0, z = 0, width = 0, height = 0) {
@@ -81,6 +90,7 @@ export function streetTiles(redraw: () => void) {
     }
     for (const [key, tile] of tiles)
       if (!wanted.has(key)) {
+        window.clearTimeout(tile.retry);
         tile.request.abort();
         tiles.delete(key);
       }
