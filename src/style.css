@@ -379,7 +379,7 @@ summary {
   background: #ffb996;
 }
 dialog {
-  width: min(1020px, 96vw);
+  width: min(1176px, 96vw);
 }
 dialog[open] {
   display: grid;

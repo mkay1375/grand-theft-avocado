@@ -10,6 +10,7 @@ import {
   surface,
 } from "./render";
 import { Shape } from "./geometry";
+import { overview } from "./overview";
 import { districts } from "./districts";
 import { actorFade, smoothstep } from "./fades";
 import R from "@dimforge/rapier3d-compat";
@@ -40,6 +41,7 @@ import {
   closest,
   closestConnected,
   nearbyNodes,
+  stops,
   route,
   type Node,
 } from "./routes";
@@ -634,7 +636,12 @@ function pause() {
   paused = !paused;
   releaseInput();
   if (paused) {
-    overview();
+    overview(
+      el("overview") as HTMLCanvasElement,
+      driver ?? player,
+      path,
+      stage,
+    );
     menu.showModal();
     if (gain) gain.gain.value = 0;
     if (sirenGain)
@@ -1030,21 +1037,6 @@ function step(dt: number) {
     }
   fragments(dt);
 }
-const stops: [string, number, number][] = [
-  ["Tajrish Square", -450, -201],
-  ["Valiasr Street", -969, -113],
-  ["Darband Street", -40, -368],
-  ["Shariati Street", -22, 523],
-  ["Sadr Expressway", 1096, 2081],
-  ["Imam Ali Expressway", 5185, 1518],
-  ["Ajudaniyeh", 4755, -814],
-  ["Jamshidieh Park", 2859, -2125],
-  ["Qeytarieh", 1517, 1235],
-  ["Darband Square", -729, -1697],
-  ["Velenjak", -3200, -896],
-  ["Evin", -4254, 1365],
-  ["Parkway", -1749, 1535],
-];
 let stage = 0,
   path: Node[] = [],
   nextRoute = 0,
@@ -1094,11 +1086,11 @@ function rials(amount: number) {
 }
 function updateBalance() {
   el("cash").textContent = rials(cash);
-  el("task").textContent = "Reach " + stops[stage][0] + " for " + rials(reward);
+  el("task").textContent =
+    "Reach " + stops[stage].name + " for " + rials(reward);
 }
 updateBalance();
-const targets = stops.map(([, x, z], i) => closestConnected(x, z, i < 4));
-const goal = () => targets[stage];
+const goal = () => stops[stage].node;
 function navigate(f: Actor) {
   const g = goal();
   let min = Infinity;
@@ -1115,7 +1107,7 @@ function navigate(f: Actor) {
     stage = (stage + 1) % stops.length;
     save();
     updateBalance();
-    message("Earned " + rials(reward) + " • Next stop " + stops[stage][0]);
+    message("Earned " + rials(reward) + " • Next stop " + stops[stage].name);
     sound(900);
   }
   path = route(closestConnected(f.x, f.z), goal());
@@ -1203,57 +1195,6 @@ function radar(f: Actor) {
   c.fillStyle = "white";
   c.textAlign = "center";
   c.fillText("N", nx, nz + 8);
-}
-function overview() {
-  const c = (el("overview") as HTMLCanvasElement).getContext("2d")!;
-  const f = driver ?? player;
-  c.fillStyle = "#192025";
-  c.fillRect(0, 0, 1000, 1000);
-  c.save();
-  c.translate(655, 397);
-  c.scale(0.37, 0.37);
-  c.lineJoin = c.lineCap = "round";
-  for (const w of [7, 10, 12]) {
-    c.beginPath();
-    for (const [x, z, u, v, width] of roads)
-      if (width === w) {
-        c.moveTo(x, z);
-        c.lineTo(u, v);
-      }
-    c.lineWidth = w === 7 ? 4 : 9;
-    c.strokeStyle = w === 7 ? "#495256" : "#7b898c";
-    c.stroke();
-  }
-  c.lineWidth = 17;
-  c.strokeStyle = "#ffcb32";
-  c.beginPath();
-  c.moveTo(f.x, f.z);
-  for (const n of path) c.lineTo(n.x, n.z);
-  c.stroke();
-  c.font = "600 44px Inter";
-  c.lineWidth = 15;
-  c.strokeStyle = "#12161c";
-  for (const [i, [name, x, z]] of stops.entries()) {
-    const n = targets[i];
-    c.fillStyle = i === stage ? "#ffcb32" : "#f3f5f8";
-    c.beginPath();
-    c.arc(n.x, n.z, 22, 0, 7);
-    c.fill();
-    c.strokeText(name, n.x + 34, n.z - 30);
-    c.fillText(name, n.x + 34, n.z - 30);
-  }
-  c.translate(f.x, f.z);
-  c.rotate(-f.a);
-  c.fillStyle = "#ccfc54";
-  c.beginPath();
-  c.moveTo(0, -46);
-  c.lineTo(30, 34);
-  c.lineTo(0, 22);
-  c.lineTo(-30, 34);
-  c.closePath();
-  c.stroke();
-  c.fill();
-  c.restore();
 }
 const stars = Array.from({ length: 5 }, () => {
   el("stars").insertAdjacentHTML(
