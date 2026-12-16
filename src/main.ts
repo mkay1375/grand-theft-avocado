@@ -47,6 +47,7 @@ import {
 } from "./routes";
 import { cityRoute } from "./cityRouter";
 import { inside, inNorth } from "./streaming";
+import { prepareTravel } from "./travel";
 import {
   broken,
   destroy,
@@ -522,6 +523,29 @@ function recover() {
   loadPhysics(-22, 523);
   resetRoute();
   message("Shariati Street");
+}
+async function travelTo(target: Point, signal: AbortSignal) {
+  const f = driver ?? player;
+  const checkpoint = stops[stage].node;
+  // Keep the final approach to the paying checkpoint part of gameplay.
+  const occupied = (x: number, z: number) =>
+    dist(x, z, checkpoint.x, checkpoint.z) < 25 ||
+    actors.some((o) => o !== f && o.active && dist(o.x, o.z, x, z) < 7);
+  const { x, z, a } = await prepareTravel(target, occupied, signal);
+  signal.throwIfAborted();
+
+  streaming.update(x, z);
+  place(f, x, z, a);
+  look = a;
+  pitch = driver ? 0.146 : 0.09;
+  followYaw = followPitch = lead = 0;
+  arrived = t;
+  // The first resumed tick rebuilds nearby collisions, traffic and the HUD.
+  updateAt = lastHud = 0;
+  radarX = Infinity;
+  sceneryChanged = true;
+  setWaypoint();
+  message("Arrived near waypoint");
 }
 function enter() {
   followYaw = followPitch = 0;
@@ -1212,12 +1236,12 @@ function navigate(f: Actor) {
   if (dist(g.x, g.z, f.x, f.z) < 19) {
     cash += reward;
     stage = (stage + 1) % stops.length;
+    if (!waypoint) resetRoute();
     save();
     updateBalance();
     message("Earned " + rials(reward) + " • Next stop " + stops[stage].name);
     sound(900);
   }
-  if (!waypoint && g !== stops[stage].node) resetRoute();
   planRoute(f);
   el("street").innerHTML = "";
   el("street").append(street, " ");

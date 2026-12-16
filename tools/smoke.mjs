@@ -96,7 +96,7 @@ try {
   }
   console.log("Legacy rial migration and reload passed");
   await press("h");
-  await page.locator("summary").click();
+  await page.getByText("Save data", { exact: true }).click();
   await page.locator("#reset").click();
   await page.waitForSelector("#model:not(:empty)");
   assert.equal(await balance(), "1,250,000 IRR");
