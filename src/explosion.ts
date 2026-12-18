@@ -92,33 +92,9 @@ const pool = Array.from({ length: graphics.rich ? 4 : 2 }, () => {
 });
 let next = 0;
 
-// Synthesize one short crack and a deeper, low-pass rumble for all wrecks.
-let boom: AudioBuffer | undefined;
-function play(context: AudioContext, distance: number) {
-  if (!boom) {
-    boom = context.createBuffer(1, 22050, 22050);
-    const samples = boom.getChannelData(0);
-    let low = 0;
-    for (let i = 0; i < samples.length; i++) {
-      const t = i / boom.sampleRate,
-        white = rand() * 2 - 1;
-      low += (white - low) * 0.045;
-      samples[i] =
-        white * 0.24 * Math.exp(-32 * t) + low * 1.6 * Math.exp(-5 * t);
-    }
-  }
-  const source = context.createBufferSource(),
-    gain = context.createGain();
-  source.buffer = boom;
-  gain.gain.value = 0.85 / (1 + distance / 16);
-  source.connect(gain).connect(context.destination);
-  source.start();
-  return source;
-}
-
 export function explode(
   { x, z, a }: { x: number; z: number; a: number },
-  context?: AudioContext,
+  play?: (distance: number) => AudioBufferSourceNode | undefined,
 ) {
   const slot = pool[next];
   next = (next + 1) % pool.length;
@@ -130,9 +106,7 @@ export function explode(
   slot.material.setFloat("age", 0);
   slot.mesh.setEnabled(true);
   slot.sound?.stop();
-  slot.sound =
-    context &&
-    play(context, Vector3.Distance(slot.mesh.position, camera.position));
+  slot.sound = play?.(Vector3.Distance(slot.mesh.position, camera.position));
 }
 
 export function updateExplosions(dt: number) {

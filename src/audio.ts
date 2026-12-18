@@ -1,4 +1,10 @@
 import { random } from "./art";
+import streetUrl from "./street.mp3";
+
+// The audio sprite has three male and three female takes in padded slots,
+// followed by the full blast. One download and decode serves the whole crowd.
+const slotSeconds = 1.6;
+const takes = 3;
 
 // The dashboard changes up every 42 km/h. Match those shifts even when the
 // car is coasting downhill, and keep reverse in first.
@@ -76,28 +82,23 @@ export function createMix(ctx: BaseAudioContext) {
     return osc;
   }
 
-  // One noise bed feeds the intake, tyres and passing traffic. Short impacts
-  // read different slices of the same buffer, without downloading samples.
+  // Keep broadband noise out of normal driving. Only skids and short
+  // transients use it. Nearby traffic has its own quieter engine note.
   const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const samples = buffer.getChannelData(0);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
   const noise = ctx.createBufferSource();
   noise.buffer = buffer;
   noise.loop = true;
+  const skid = resonator(950, 14);
+  const tyres = volume();
+  noise.connect(skid).connect(tyres);
   noise.start();
-  function band(hz: number, q: number) {
-    const filter = resonator(hz, q);
-    const gain = volume();
-    noise.connect(filter).connect(gain);
-    return { hz: filter.frequency, gain: gain.gain };
-  }
-  const intake = band(130, 1.1);
-  const road = band(780, 0.65);
-  const skid = band(950, 14);
-  const passing = band(540, 0.8);
+  const trafficMotor = tone(47, [0, 0.35, 1, 0.22, 0.55, 0.16, 0.24]);
+  const passing = volume();
+  trafficMotor.connect(passing);
 
-  // The firing pulses dominate the second harmonic. The weaker half-order
-  // and a changing intake resonance give the exhaust some unevenness.
+  // The firing pulses dominate the second harmonic.
   const engine = tone(
     17,
     [0, 0.34, 1, 0.16, 0.64, 0.09, 0.43, 0.14, 0.29, 0.08, 0.17, 0.04, 0.11],
@@ -106,9 +107,25 @@ export function createMix(ctx: BaseAudioContext) {
   exhaust.type = "lowpass";
   const motor = volume();
   engine.connect(exhaust).connect(motor);
-  const wail = tone(670, [0, 1, 0.26, 0.12, 0.04]);
+
+  // Run the sweep on the audio clock so even fast yelps stay smooth on
+  // slow frames. A short reflection trails the direct sound.
+  const wail = tone(1010, [0, 1, 0.32, 0.43, 0.12, 0.18, 0.04, 0.07]);
+  const sweep = ctx.createOscillator();
+  sweep.frequency.value = 0.32;
+  const range = ctx.createGain();
+  range.gain.value = 390;
+  sweep.connect(range).connect(wail.frequency);
+  sweep.start();
+  const air = ctx.createBiquadFilter();
+  air.type = "lowpass";
   const siren = volume();
-  wail.connect(siren);
+  wail.connect(air).connect(siren);
+  const echo = ctx.createDelay(0.1);
+  echo.delayTime.value = 0.078;
+  const reflection = ctx.createGain();
+  reflection.gain.value = 0.2;
+  air.connect(echo).connect(reflection).connect(siren);
 
   // Two differently tuned diaphragms come up to pitch at slightly
   // different rates and ring out after the switch opens.
@@ -154,9 +171,58 @@ export function createMix(ctx: BaseAudioContext) {
     source.connect(resonator(hz, 0.72)).connect(envelope(level, length));
     source.start(ctx.currentTime, Math.random(), length);
   }
+
+  let street: AudioBuffer | undefined;
+  const voices = new Set<AudioBufferSourceNode>();
+  const nextTake = [0, 0];
+  function stopVoices() {
+    for (const source of voices) source.stop();
+    voices.clear();
+  }
   return {
     horn,
+    stopVoices,
+    async loadSamples() {
+      const response = await fetch(streetUrl);
+      if (!response.ok) throw Error("Street audio " + response.status);
+      street = await ctx.decodeAudioData(await response.arrayBuffer());
+    },
+    scream(female: boolean, distance: number) {
+      if (!street || voices.size >= 3) return;
+      const group = Number(female);
+      const slot = group * takes + nextTake[group];
+      nextTake[group] = (nextTake[group] + 1) % takes;
+      const source = ctx.createBufferSource();
+      source.buffer = street;
+      source.playbackRate.value = 0.94 + Math.random() * 0.12;
+      const level = volume();
+      level.gain.value = 0.38 / (1 + distance / 9);
+      source.connect(level);
+      // Offset simultaneous reactions instead of starting in unison.
+      const when = ctx.currentTime + 0.09 * voices.size;
+      source.start(when, slot * slotSeconds, slotSeconds);
+      voices.add(source);
+      source.onended = () => voices.delete(source);
+      return source;
+    },
+    blast(distance: number) {
+      const gain = 0.82 / (1 + distance / 16);
+      if (!street) {
+        thump(105, gain * 0.65, 0.85);
+        burst(420, gain, 0.7);
+        return;
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = street;
+      source.playbackRate.value = 0.93 + Math.random() * 0.11;
+      const level = volume();
+      level.gain.value = gain;
+      source.connect(level);
+      source.start(ctx.currentTime, 2 * takes * slotSeconds);
+      return source;
+    },
     quiet(on: boolean) {
+      if (on) stopVoices();
       follow(master.gain, on ? 0 : 1, 0.008);
     },
     chime(hz: number, length = 0.18) {
@@ -190,17 +256,16 @@ export function createMix(ctx: BaseAudioContext) {
       follow(engine.frequency, hz, 0.075);
       follow(exhaust.frequency, 390 + hz * 4 + 850 * load);
       follow(motor.gain, power ? 0.061 + 0.063 * load + 0.03 * pace : 0);
-      follow(intake.hz, 110 + 2.2 * hz);
-      follow(intake.gain, power ? 0.17 + 0.38 * load : 0);
-      follow(road.hz, 480 + 770 * pace);
-      follow(road.gain, 0.24 * pace);
-      follow(skid.hz, 820 + 260 * slip + 52 * idle);
-      follow(skid.gain, 0.86 * slip, 0.03);
+      follow(skid.frequency, 820 + 260 * slip + 52 * idle);
+      follow(tyres.gain, 0.86 * slip, 0.03);
     },
     street(traffic: number, patrolDistance: number) {
-      follow(passing.gain, 0.24 * traffic, 0.11);
-      follow(siren.gain, 0.05 * Math.max(0, 1 - patrolDistance / 105));
-      follow(wail.frequency, 735 + 280 * Math.sin(ctx.currentTime * 4.6));
+      follow(trafficMotor.frequency, 47 + 26 * traffic, 0.16);
+      follow(passing.gain, 0.035 * traffic, 0.11);
+      const proximity = Math.max(0, 1 - patrolDistance / 105);
+      follow(siren.gain, 0.088 * proximity);
+      follow(air.frequency, 1450 + 4200 * proximity, 0.14);
+      follow(sweep.frequency, patrolDistance < 27 ? 3.1 : 0.32, 0.23);
     },
   };
 }

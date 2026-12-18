@@ -68,9 +68,9 @@ If the game struggles to start, select **Restart with Low graphics** on the load
 
 Pulse is a compact pistol with a quick follow-up shot. Nova has a longer slide, heavier recoil and more damage per hit. Drag or swipe with two fingers to bring the camera over your shoulder. The crosshair shows where you're aiming, but cover in front of the barrel can block a shot. The camera settles back after firing.
 
-Honk to make nearby civilian drivers give you room and pedestrians run away along their sidewalks. Drivers need space to pull aside or back up. Parked cars stay put and police keep pursuing. Honking works with sound off and never adds wanted stars.
+Honk to make nearby civilian drivers give you room and pedestrians run away along their sidewalks. Nearby pedestrians scream as they start to flee. Drivers need space to pull aside or back up. Parked cars stay put and police keep pursuing. Honking works with sound off and never adds wanted stars.
 
-The lime bar shows player health and the blue bar shows vehicle condition while driving. Both hold 200 HP at full strength. Pedestrians, traffic and police retain 100 HP. A fresh car starts at full strength. If you hit or shoot a car before taking it, it keeps that damage. Getting in or out preserves the health percentage. After 10 seconds without taking damage, the player heals 10 HP per second up to 60 HP. Cars need repairs.
+The lime bar shows player health and the blue bar shows vehicle condition while driving. Both hold 200 HP at full strength. Pedestrians, traffic and police have 100 HP. Driving into a pedestrian is fatal to the pedestrian, including in reverse. A fresh car starts at full strength. If you hit or shoot a car before taking it, it keeps that damage. Getting in or out preserves the health percentage. After 10 seconds without taking damage, the player heals 10 HP per second up to 60 HP. Cars need repairs.
 
 At zero HP, a car explodes once, throwing off sparks and two wheels. The smoke clears in a few seconds. The blast leaves nearby people, vehicles and scenery unharmed.
 
@@ -148,7 +148,7 @@ Production builds append a per-file content hash (`?v=…`) to model, texture, l
 
 The loading test delays required files and simulates a failed download before a reload. The progress bar reflects completed map, model, physics and rendering work. It reaches 100% when the scene is playable. Additional traffic downloads in the background.
 
-The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The horn test checks traffic clearance, sidewalk reactions, keyboard input and audio levels using the browser's offline audio renderer. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
+The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The horn test checks traffic clearance, pedestrian screams, keyboard input and audio levels using the browser's offline audio renderer. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
 The gunfire test checks both pistols, recoil, shot timing, mute and pause, cover, terrain impacts, and the reuse of smoke, flashes, sparks and casings.
 
@@ -219,7 +219,7 @@ Each model has its own mass, power, grip and wheelbase. Steering lock decreases 
 Vehicle contact shadows follow the ground as the chassis leans. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. Portrait mode widens the camera view.
 
 - `src/main.ts` runs the game loop, physics, input, AI, HUD and saves. The scene fades in on arrival and recovery while controls stay active.
-- `src/audio.ts` synthesizes the two-note horn, engine, tyres, passing traffic, sirens, impacts, gunshots and footsteps with Web Audio. Engine pitch follows the gear shown on the dashboard.
+- `src/audio.ts` synthesizes the two-note horn, engine, tyres, passing traffic, sirens, impacts, gunshots and footsteps with Web Audio. Engine pitch follows the gear shown on the dashboard. Patrol sirens switch from a slow wail to a fast yelp at close range. The mixer decodes `src/street.mp3` once for six pedestrian screams and the vehicle explosion.
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
 - `src/fades.ts` fades pedestrians, traffic, patrols and their shadows in at spawn and out as they move into the distance.
 - `src/graphics.ts` selects the rendering budget and adjusts Auto from frame timings. `src/graphicsMenu.ts` connects it to the loading screen and pause menu.
@@ -265,4 +265,4 @@ node tools/cityData.mjs path/to/N35E051.hgt.gz
 
 Each page stores original big-endian elevations in base64 with two extra samples at the edges. The 100 m relief image is used only for the pause map. The [manifest](public/tehran/index.json) lists every page, the district rings and the compressed route graph. Road ownership is by segment midpoint. Parks crossing a page edge appear in every affected page.
 
-Model attribution, material sources, and software and font licenses are in [public/licenses.txt](public/licenses.txt).
+Model attribution, sound and material sources, and software and font licenses are in [public/licenses.txt](public/licenses.txt).

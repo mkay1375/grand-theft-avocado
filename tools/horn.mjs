@@ -17,7 +17,8 @@ const server = await createServer({
           `
           for (const o of actors.slice(2)) enable(o, false);
           window.sim = {
-            hero, player, cars, cops, people, enable, place, closest, damage,
+            hero, player, cars, cops, people, enable, place, closest, damage, crime,
+            get mix() { return mix; },
             get horn() { return !!hornUntil; },
             get wanted() { return wanted; },
             advance(n) {
@@ -186,12 +187,62 @@ try {
   assert(!(await horn()), "Horn stuck after a wreck");
   await page.keyboard.up("b");
 
+  // One response per nearby pedestrian per panic, even across a held
+  // horn, repeated crimes and a trip across the 20 m hearing boundary.
+  await press("r");
+  await page.evaluate(() => {
+    const { hero, people, enable, place, mix } = window.sim;
+    for (const p of people) enable(p, false);
+    for (const [i, offset] of [6, -8, 24].entries()) {
+      const p = people[i];
+      place(p, hero.x + offset, hero.z - 2, 0);
+      p.walk = {
+        path: { x: p.x, z: p.z - 30, dx: 0, dz: 1, length: 60 },
+        dir: -1,
+      };
+    }
+    const play = mix.scream;
+    window.calls = [];
+    mix.scream = (female, range) => {
+      window.calls.push(female);
+      return play(female, range);
+    };
+  });
+  const calls = () => page.evaluate(() => window.calls);
+  await page.keyboard.down("b");
+  await advance(30);
+  await page.keyboard.up("b");
+  await page.evaluate(() => {
+    const { hero, place, advance, crime } = window.sim;
+    crime(1);
+    place(hero, -22, 560, 0);
+    advance(2);
+    place(hero, -22, 523, 0);
+    advance(2);
+  });
+  assert.deepEqual(await calls(), [true, false]);
+  const panicAgain = () =>
+    page.evaluate(() => {
+      const { people, crime, advance } = window.sim;
+      for (const p of people) p.panic = 0;
+      advance(1);
+      crime(1);
+      advance(1);
+    });
+  await press("m");
+  await panicAgain();
+  assert.deepEqual(await calls(), [true, false]);
+  await press("m");
+  await panicAgain();
+  assert.deepEqual(await calls(), [true, false, true, false]);
+
   // Render the actual Web Audio graph without using a microphone or speakers.
   const levels = await page.evaluate(async () => {
     const { createMix } = await import("/src/audio.ts");
     const rate = 44100;
-    const ctx = new OfflineAudioContext(1, rate * 2, rate);
+    const ctx = new OfflineAudioContext(1, rate * 12, rate);
     const mix = createMix(ctx);
+    await mix.loadSamples();
     mix.horn(true);
     function at(t, fn) {
       ctx.suspend(t).then(() => {
@@ -207,6 +258,23 @@ try {
       mix.horn(true);
       mix.impact(20);
     });
+    at(2, () => {
+      mix.horn(false);
+      mix.drive(0, 0, false, 0);
+      mix.quiet(false);
+      mix.street(0, 70);
+    });
+    at(4, () => mix.street(0, 8));
+    at(5, () => mix.street(0, Infinity));
+    at(5.5, () => mix.blast(5));
+    at(8, () => mix.scream(false, 5));
+    let capped = false;
+    at(10, () => {
+      for (let i = 0; i < 3; i++) mix.scream(true, 5);
+      capped = !mix.scream(false, 5);
+    });
+    at(10.6, () => mix.quiet(true));
+    at(10.9, () => mix.quiet(false));
     const data = (await ctx.startRendering()).getChannelData(0);
     function rms(t) {
       const segment = data.slice(t * rate, (t + 0.1) * rate);
@@ -214,7 +282,28 @@ try {
         segment.reduce((sum, v) => sum + v * v, 0) / segment.length,
       );
     }
+    // Two renders with independently randomized tyre noise must match
+    // sample for sample in normal driving, even alongside traffic.
+    async function cruise() {
+      const road = new OfflineAudioContext(1, rate, rate);
+      const car = createMix(road);
+      car.drive(30, 315, true, 0);
+      car.street(0.8, Infinity);
+      return (await road.startRendering()).getChannelData(0);
+    }
+    const a = await cruise(),
+      b = await cruise();
     return {
+      clean: a.every((v, i) => v === b[i]) && a.some((v) => Math.abs(v) > 0.01),
+      far: rms(3),
+      near: rms(4.8),
+      gone: rms(5.4),
+      blast: rms(5.55),
+      tail: rms(6.6),
+      male: rms(8.2),
+      female: rms(10.3),
+      stopped: rms(11),
+      capped,
       horn: rms(0.18),
       released: rms(0.58),
       idle: rms(0.88),
@@ -222,6 +311,13 @@ try {
       muted: rms(1.8),
     };
   });
+  assert(levels.clean);
+  assert(
+    levels.near > levels.far && levels.far > 0.005 && levels.gone < 0.0005,
+  );
+  assert(levels.blast > levels.tail && levels.tail > 0.005);
+  assert(levels.male > 0.01 && levels.female > 0.01);
+  assert(levels.capped && levels.stopped < 0.0005);
   assert(levels.horn > levels.idle && levels.idle > 0.002);
   assert(levels.released < 0.0005 && levels.muted < 0.0005);
   assert(levels.accelerating > levels.idle);

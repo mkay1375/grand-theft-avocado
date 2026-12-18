@@ -139,7 +139,7 @@ type Actor = Visual & {
   ai: boolean;
   goal: Node;
   prev: Node;
-  walk?: { path: Sidewalk; dir: number };
+  walk?: { path: Sidewalk; dir: number; screamed?: boolean };
   yieldToHorn?: { side: number; until: number; backing: boolean };
   panic: number;
   wait: number;
@@ -169,11 +169,14 @@ function spawn(
   const shape = auto
     ? R.ColliderDesc.cuboid(1, 0.68, 2.25).setTranslation(0, 0.71, 0)
     : R.ColliderDesc.capsule(0.57, 0.3).setTranslation(0, 0.87, 0);
+  // A pedestrian can already be touching a stopped car when it starts
+  // moving. Request actual pushes too, not just the first contact.
+  const forces = !auto && ai ? R.ActiveEvents.CONTACT_FORCE_EVENTS : 0;
   const c = world.createCollider(
     shape
       .setMass(model.handling?.mass ?? 78)
       .setFriction(0.3)
-      .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS),
+      .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | forces),
     rb,
   );
 
@@ -418,19 +421,25 @@ let t = 0,
 // also require a gesture for construction, so allow a retry there.
 function openAudio() {
   try {
-    return new AudioContext();
+    const context = new AudioContext();
+    const mix = createMix(context);
+    void mix
+      .loadSamples()
+      .catch((e) => console.warn("Street audio unavailable", e));
+    return { context, mix };
   } catch {
     return undefined;
   }
 }
-let context = openAudio();
+let device = openAudio();
 let mix: ReturnType<typeof createMix> | undefined;
 function audio() {
   if (muted) return;
-  context ??= openAudio();
-  if (!context) return;
+  device ??= openAudio();
+  if (!device) return;
+  const { context } = device;
   if (context.state === "suspended") void context.resume();
-  mix ??= createMix(context);
+  mix = device.mix;
 }
 function message(s: string) {
   el("message").textContent = s;
@@ -564,8 +573,7 @@ function recoveryCost() {
   return recoveryFee(cash, player.hp, Math.min(current, original));
 }
 function recover() {
-  clearExplosions();
-  resetGunfire();
+  resetEffects();
   stopHorn();
   repair = shownOffer = undefined;
   const fee = recoveryCost();
@@ -612,8 +620,7 @@ async function travelTo(target: Point, signal: AbortSignal) {
   const { x, z, a } = await prepareTravel(target, occupied, signal);
   signal.throwIfAborted();
 
-  clearExplosions();
-  resetGunfire();
+  resetEffects();
   repair = shownOffer = undefined;
   streaming.update(x, z);
   place(f, x, z, a);
@@ -710,7 +717,7 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
     return;
   }
   if (o.chassis) {
-    explode(o, muted || !mix ? undefined : context);
+    explode(o, muted ? undefined : mix?.blast);
     o.breakWheels?.();
   }
   if (o === player || o === driver) {
@@ -740,7 +747,9 @@ function silenceShots() {
   for (const source of playing) source.stop();
   playing.clear();
 }
-function resetGunfire() {
+function resetEffects() {
+  clearExplosions();
+  mix?.stopVoices();
   silenceShots();
   effects.clear();
   queued = undefined;
@@ -997,7 +1006,7 @@ document.addEventListener("visibilitychange", () => {
 });
 // Touch browsers may grant audio activation only on release.
 window.addEventListener("pointerup", () => {
-  if (context?.state === "suspended") void context.resume();
+  if (device?.context.state === "suspended") void device.context.resume();
 });
 function lookingAround() {
   return lookPointer !== undefined || t < panUntil;
@@ -1101,16 +1110,18 @@ function drive(o: Actor, dt: number) {
   o.a += turn;
   o.brake = !!hand || braking;
   o.v = f;
-  o.rb.setLinvel(
-    vec(-sin(o.a) * f + cos(o.a) * side, -cos(o.a) * f - sin(o.a) * side),
-    true,
+  const velocity = vec(
+    -sin(o.a) * f + cos(o.a) * side,
+    -cos(o.a) * f - sin(o.a) * side,
   );
+  o.rb.setLinvel(velocity, true);
   if (!lookingAround()) {
     followYaw = delta(o.a - look) * dt * 6;
     followPitch = (0.146 - pitch) * dt * 4;
     look += followYaw;
     pitch += followPitch;
   }
+  return velocity;
 }
 function walk(o: Actor) {
   if (touch.held("fire")) fire();
@@ -1180,8 +1191,13 @@ function pedestrian(o: Actor, f: Actor, dt: number) {
   const walk = o.walk!,
     path = walk.path;
   const distance = along(path, o);
-  const fleeing = o.panic > 0 && dist(o.x, o.z, f.x, f.z) < 20;
+  const range = dist(o.x, o.z, f.x, f.z);
+  const fleeing = o.panic > 0 && range < 20;
+  if (o.panic <= 0) walk.screamed = false;
   if (fleeing) {
+    if (!walk.screamed && !muted)
+      mix?.scream(o.model.endsWith("-woman"), range);
+    walk.screamed = true;
     const away = (o.x - f.x) * path.dx + (o.z - f.z) * path.dz;
     if (Math.abs(away) > 0.01) walk.dir = Math.sign(away);
   } else if (distance < 0.15) walk.dir = 1;
@@ -1345,12 +1361,13 @@ function step(dt: number) {
     loadPhysics(f.x, f.z);
     populate(f);
   }
+  let driving: ReturnType<typeof drive> | undefined;
   for (const o of actors) {
     o.wait -= dt;
     if (!o.active) continue;
     o.motion.remember(o.body);
     if (o === f && !failed) {
-      if (driver) drive(o, dt);
+      if (driver) driving = drive(o, dt);
       else walk(o);
     } else if (o.ai) autopilot(o, f, dt);
     else {
@@ -1361,6 +1378,26 @@ function step(dt: number) {
     o.rb.setRotation(up(o.a), true);
   }
   world.step(events);
+  events.drainContactForceEvents((event) => {
+    if (!driver || failed || !driving) return;
+    const a = hits.get(event.collider1()),
+      b = hits.get(event.collider2());
+    const victim = a === driver ? b : b === driver ? a : null;
+    if (!victim || !("walk" in victim) || !victim.walk || !victim.active)
+      return;
+    // The normal points from the first collider to the second. Require
+    // motion into the pedestrian, including a sideways skid. A walker
+    // pushing a parked car moves it in the opposite direction.
+    const n = event.maxForceDirection();
+    const toward =
+      (driving.x * n.x + driving.z * n.z) * (a === driver ? 1 : -1);
+    if (toward < 0.1) return;
+    const impact = Math.hypot(driving.x, driving.z) + Math.abs(victim.v) * 0.55;
+    damage(victim, victim.hp);
+    crime(1);
+    if (impact >= 4.5) damage(driver, impact * 0.61);
+    mix?.impact(impact);
+  });
   events.drainCollisionEvents((a, b, begin) => {
     if (!begin) return;
     const p = hits.get(a),
@@ -1371,7 +1408,7 @@ function step(dt: number) {
       p.walk.dir *= -1;
       q.walk.dir *= -1;
     }
-    if (!other || failed) return;
+    if (!other || failed || (driver && "walk" in other && other.walk)) return;
     if (Math.abs(f.v) < 1 && !("police" in other && other.police)) return;
     const impact =
       Math.abs(f.v) + ("rb" in other ? Math.abs(other.v) * 0.55 : 0);

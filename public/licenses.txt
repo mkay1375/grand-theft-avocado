@@ -27,6 +27,19 @@ and the male-young, male-old and female-young Caucasian macrodetail targets.
 Original copyright (C) 2014 Manuel Bastioni and (C) 2020 Data Collection AB,
 Joel Palmius and Jonas Hauquier. These files were released under CC0 in 2020.
 
+Street sounds • Freesound • CC0 • https://creativecommons.org/publicdomain/zero/1.0/
+The six screams are trimmed, level-matched and packed in street.mp3 in this order.
+Klangkobold • Panic-stricken screaming #1 • https://freesound.org/people/Klangkobold/sounds/547961/
+Guy110 • Male Scream • https://freesound.org/people/Guy110/sounds/353189/
+Klangkobold • Panic-stricken screaming #2 • https://freesound.org/people/Klangkobold/sounds/547964/
+tomattka • Girl Screaming_01.wav • https://freesound.org/people/tomattka/sounds/400183/
+CalGre • Female Scream.wav • https://freesound.org/people/CalGre/sounds/467126/
+DigestContent • Female Scream • https://freesound.org/people/DigestContent/sounds/449702/
+
+The last sound layers a short car explosion with a deeper blast.
+qubodup / Ñado • Explosion 1 (Burning Car rec by Ñado) • https://freesound.org/people/qubodup/sounds/843247/
+SamsterBirdies • Explosion large • https://freesound.org/people/SamsterBirdies/sounds/587886/
+
 Tehran streets, parks, boundaries and routing data © OpenStreetMap contributors
 Open Database License 1.0 • https://www.openstreetmap.org/copyright
 Derived data in roads.json, north.json and tehran/ (see tehran/index.json).
