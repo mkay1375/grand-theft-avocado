@@ -21,6 +21,18 @@ npm run dev
 
 Open the local URL printed by Vite. All gameplay runs in the browser. The static files need an HTTP server for the road dataset, HDR sky lighting, materials and glTF models. Only the optional live radio uses an external service.
 
+## Install the game
+
+Open the [live game](https://mkay1375.github.io/grand-theft-avocado/) and choose **Install game** in the pause menu when your browser offers it. You can also use the browser's install command. On iPhone and iPad, use **Share → Add to Home Screen** in Safari.
+
+The installed app opens in its own window. Keep an internet connection to load the game and stream Tehran as you travel. If you launch offline, reconnect and choose **Try again**.
+
+## Full screen and camera
+
+Choose **Full screen** in the pause menu or press **G** during play. Move the mouse to look around without holding a button. The map and radio dial release the cursor while open. Press **G** again to leave full screen. If the browser blocks pointer lock, move the mouse over the game to look around.
+
+Choose **Close**, **Normal** or **Far** under **Camera distance** in the pause menu, or press **V** to cycle while playing. The same choice applies on foot and in a vehicle. The browser remembers it between visits. Aiming still brings the camera over your shoulder.
+
 ## Touch controls
 
 Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the map, sound and car recovery.
@@ -41,6 +53,9 @@ Swipe with two fingers over the game to look around without clicking. While driv
 | B | Tap or hold the horn while driving |
 | F | Exit at low speed or enter a nearby vehicle |
 | Left Shift | Sprint on foot |
+| G | Enter or leave full screen |
+| V | Cycle camera distance |
+| Mouse movement in full screen | Look around |
 | Two-finger swipe or right mouse drag | Look around and aim |
 | 1 / 2 | Select Pulse or Nova on foot |
 | Left click | Fire on foot |
@@ -115,6 +130,7 @@ node tools/curves.mjs
 node tools/suspension.mjs
 node tools/rideCamera.mjs
 node tools/pacing.mjs
+node tools/view.mjs
 node tools/network.mjs
 node tools/blocks.mjs
 node tools/routing.mjs
@@ -152,6 +168,8 @@ npm run preview
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
 
 The curve, suspension and camera tests cover steady climbs, crests, dips, tyre contact, spring settling and terrain seams. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals and the first frame after recovery.
+
+The view test checks the production site under the GitHub Pages subpath with a temporary Chrome profile. It verifies installability, offline launch and retry, full screen with and without pointer lock, menu interaction and camera preference persistence.
 
 Production builds append a per-file content hash (`?v=…`) to model, texture, lighting and startup map URLs. The loading screen, game and download links share the same versions. Replacing a file changes its URL on the next build. Unchanged files keep their URLs. The streamed Tehran data continues to use its shared map edition. The development server uses plain paths for the individual files.
 

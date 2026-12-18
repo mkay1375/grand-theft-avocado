@@ -1,0 +1,21 @@
+{
+  "name": "Grand Theft Avocado",
+  "short_name": "Avocado",
+  "description": "Drive and explore all 22 districts of Tehran.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#171c20",
+  "background_color": "#171c20",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

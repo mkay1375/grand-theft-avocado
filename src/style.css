@@ -699,6 +699,7 @@ h1 {
   color: var(--accent);
 }
 .travel-actions,
+.play-actions,
 .touch .touch-actions {
   display: flex;
   gap: 8px;
@@ -714,11 +715,34 @@ h1 {
   background: var(--cyan);
   color: #101820;
 }
+.play-actions {
+  margin: 10px 0;
+}
 #resume {
-  width: 100%;
-  margin: 10px 0 16px;
+  flex: 1;
   background: var(--lime);
   color: #101820;
+}
+#fullscreen:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#fullscreen[aria-pressed="true"] path {
+  d: path("M9 4v5H3m18 0h-6V4m0 16v-5h6M3 15h6v5");
+}
+#install {
+  width: 100%;
+  margin-top: 6px;
+}
+.camera-setting {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 14px 0;
+}
+#distance {
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 8px;
 }
 details {
   color: var(--muted);
@@ -738,26 +762,29 @@ summary {
   margin: 8px 0 0;
   line-height: 1.45;
 }
-#graphics label {
+#graphics label,
+.presets label {
   display: flex;
   align-items: center;
   min-height: 44px;
   cursor: pointer;
 }
 #quality {
-  display: grid;
   grid-template-columns: 1fr 1fr 1.4fr 1fr;
+}
+.presets {
+  display: grid;
   padding: 3px;
   background: var(--surface);
   border-radius: 10px;
 }
-#quality label {
+.presets label {
   position: relative;
   justify-content: center;
   border-radius: 7px;
   font-size: 12px;
 }
-#quality input {
+.presets input {
   position: absolute;
   inset: 0;
   margin: 0;
@@ -766,10 +793,10 @@ summary {
   opacity: 0;
   cursor: pointer;
 }
-#quality label:has(:focus-visible) {
+.presets label:has(:focus-visible) {
   outline: 3px solid var(--accent);
 }
-#quality label:has(:checked),
+.presets label:has(:checked),
 #apply-graphics {
   background: var(--cyan);
   color: #101820;
@@ -821,7 +848,7 @@ footer {
   .waypoint-info {
     margin: 8px 0;
   }
-  #resume {
+  .play-actions {
     margin: 8px 0;
   }
   dialog button {
