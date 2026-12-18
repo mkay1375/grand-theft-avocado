@@ -4,7 +4,7 @@ A single-player 3D driving sandbox built with Babylon.js for desktop and mobile 
 
 ## Map and fast travel
 
-Press H or Escape, or tap Pause. Drag the map to pan. Zoom with the wheel, a pinch or the + and − buttons. Center on player zooms to your location. Fit whole map restores the full view. With the map focused, use the arrow keys to pan, + and − to zoom, Home to fit and Enter to mark the center.
+Press H or Escape, or tap Pause. Drag the map or swipe sideways with two fingers on a trackpad to pan. Zoom with vertical scrolling, a pinch or the + and − buttons. Center on player zooms to your location. Fit whole map restores the full view. With the map focused, use the arrow keys to pan, + and − to zoom, Home to fit and Enter to mark the center.
 
 Click or tap a location to set a waypoint on the nearest connected street. Mark another spot to replace it. The cyan route appears on the pause map and radar. Resume to follow it on foot or by car. Reach the waypoint or choose Clear to return to the yellow checkpoint route.
 
@@ -29,7 +29,9 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 - **Services** — Tap the offer near a shop or garage. Tap the first aid kit on foot to use it.
 - **On foot** — Move with the stick and push to the edge to sprint. Tap Swap to switch pistols. Hold Fire and drag to aim while firing. Tap Enter near a car.
 
-## Keyboard and mouse
+## Keyboard, mouse and trackpad
+
+Swipe with two fingers over the game to look around without clicking. While driving, the camera eases back behind the car after you stop swiping. On foot, your aim stays where you left it.
 
 | Input | Action |
 | --- | --- |
@@ -39,7 +41,7 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 | B | Tap or hold the horn while driving |
 | F | Exit at low speed or enter a nearby vehicle |
 | Left Shift | Sprint on foot |
-| Right mouse drag | Look around and aim |
+| Two-finger swipe or right mouse drag | Look around and aim |
 | 1 / 2 | Select Pulse or Nova on foot |
 | Left click | Fire on foot |
 | E | Buy at a shop on foot or repair a stopped car at a garage |
@@ -50,7 +52,7 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 
 ## Gameplay and saves
 
-Pulse is a compact pistol with a quick follow-up shot. Nova has a longer slide, heavier recoil and more damage per hit. Drag to bring the camera over your shoulder. The crosshair shows where you're aiming, but cover in front of the barrel can block a shot. The camera settles back after firing.
+Pulse is a compact pistol with a quick follow-up shot. Nova has a longer slide, heavier recoil and more damage per hit. Drag or swipe with two fingers to bring the camera over your shoulder. The crosshair shows where you're aiming, but cover in front of the barrel can block a shot. The camera settles back after firing.
 
 Honk to make nearby civilian drivers give you room and pedestrians run away along their sidewalks. Drivers need space to pull aside or back up. Parked cars stay put and police keep pursuing. Honking works with sound off and never adds wanted stars.
 

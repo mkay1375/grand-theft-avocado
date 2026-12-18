@@ -5,6 +5,10 @@
 * {
   box-sizing: border-box;
 }
+html {
+  /* Keep horizontal trackpad gestures out of browser history. */
+  overscroll-behavior-x: none;
+}
 body {
   margin: 0;
   overflow: hidden;

@@ -50,8 +50,9 @@ try {
     y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.wheel(0, -250);
+  await page.mouse.wheel(-box.width * 0.05, 0);
   await page.mouse.down();
-  await page.mouse.move(x + box.width * 0.1, y, { steps: 5 });
+  await page.mouse.move(x + box.width * 0.05, y, { steps: 5 });
   await page.mouse.up();
   assert.equal(await saved(), null, "Drag set a waypoint");
 

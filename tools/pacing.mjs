@@ -51,6 +51,7 @@ const server = await createServer({
             hero.rb.setLinvel(vec(-sin(hero.a)*hero.v, -cos(hero.a)*hero.v), true);
           },
           recover,
+          view: () => ({ yaw: look, pitch, driving: !!driver, wanted, focus }),
           obstructed() {
             // A low overhead obstacle forces a close view in the middle of the curve.
             lead = look = 0;
@@ -104,6 +105,68 @@ try {
     recover();
     return { moving, hill, close, parked: [1, 8, 20, 27].map(sample) };
   });
+  const swipe = await page.evaluate(() => {
+    const { view, sample } = window.pacing;
+    const game = document.querySelector("#game");
+    const pan = (options = {}) =>
+      !game.dispatchEvent(
+        new WheelEvent("wheel", {
+          cancelable: true,
+          bubbles: true,
+          deltaX: 100,
+          deltaY: -40,
+          ...options,
+        }),
+      );
+    const before = view();
+    const consumed = pan();
+    const turned = view();
+    sample(100);
+    const held = view();
+    for (let i = 0; i < 15; i++) sample(100);
+    const centered = view();
+    const press = (code) =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { code }));
+    press("KeyF");
+    const foot = view();
+    pan();
+    sample(100);
+    const aimed = view();
+    pan({ ctrlKey: true }); // Trackpad pinch
+    press("KeyH");
+    pan();
+    return {
+      overscroll: getComputedStyle(document.documentElement)
+        .overscrollBehaviorX,
+      consumed,
+      before,
+      turned,
+      held,
+      centered,
+      foot,
+      aimed,
+      paused: view(),
+    };
+  });
+  assert.equal(swipe.overscroll, "none");
+  assert(swipe.consumed, "Browser received the trackpad gesture");
+  assert.notEqual(swipe.turned.yaw, swipe.before.yaw);
+  assert.notEqual(swipe.turned.pitch, swipe.before.pitch);
+  assert.deepEqual(swipe.held, swipe.turned, "Chase camera fought the swipe");
+  assert(Math.abs(swipe.centered.yaw - swipe.before.yaw) < 0.01);
+  assert(Math.abs(swipe.centered.pitch - swipe.before.pitch) < 0.01);
+  assert(!swipe.aimed.driving);
+  assert.notEqual(swipe.aimed.yaw, swipe.foot.yaw);
+  assert(
+    swipe.aimed.focus > swipe.foot.focus,
+    "Swipe did not engage shoulder aim",
+  );
+  assert.equal(swipe.aimed.wanted, 0, "Aiming fired a shot");
+  assert.deepEqual(
+    swipe.paused,
+    swipe.aimed,
+    "Pinch or pause moved the camera",
+  );
   assert.deepEqual(errors, []);
   let elapsed = 0;
   const first = moving[0],
