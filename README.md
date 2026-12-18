@@ -111,7 +111,9 @@ Use the radar to find nearby services. Approach a storefront from the street and
 | Green cross | Buy one first aid kit at a pharmacy. Use it later on foot to restore up to 100 HP. | 600,000 Toman |
 | Blue wrench | Lose any wanted stars and stop by a garage for a three-second repair. Pay only when it finishes. | Up to 2,000,000 Toman, proportional to damage |
 
-Manual recovery returns you to Shariati Street in the original car. If you or your car need healing or repairs, it costs 2,000,000 Toman or your remaining balance, whichever is less. Automatic recovery after a wreck or knockout is free.
+After a wreck or knockout, you respawn on foot at full health outside the nearest accessible pharmacy. Your original car is parked nearby when there is room. If no pharmacy is available, you respawn near where you went down. The fee is 500,000 Toman or your remaining balance, whichever is less.
+
+Manual recovery returns you to Shariati Street in the original car. If you or your car need healing or repairs, it costs 2,000,000 Toman or your remaining balance, whichever is less.
 
 Crashing into cars or destroying scenery in a collision still causes damage but leaves your wanted level unchanged.
 

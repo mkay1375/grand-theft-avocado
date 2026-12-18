@@ -1,22 +1,50 @@
 import { dist, type Thing } from "./city";
+import type { Point } from "./mapViewport";
+import { onStreet, servicePoints } from "./servicePoints";
 import { inside } from "./streaming";
 import { roadsNear, streaming, thingsNear } from "./world";
 
-// A 3 m radius covers the corners of the 2 × 4.5 m vehicle collider.
-function blocked(x: number, z: number, o: Thing) {
+function blocked(x: number, z: number, o: Thing, clearance: number) {
   const dx = x - o.x,
     dz = z - o.z;
   const c = Math.cos(o.a),
     s = Math.sin(o.a);
   return (
     o.hp > 0 &&
-    Math.abs(dx * c - dz * s) <= o.w / 2 + 3 &&
-    Math.abs(dx * s + dz * c) <= o.d / 2 + 3
+    Math.abs(dx * c - dz * s) <= o.w / 2 + clearance &&
+    Math.abs(dx * s + dz * c) <= o.d / 2 + clearance
   );
 }
 
+export function pharmacySpawn(origin: Point, checkpoint: Point) {
+  const distance = (p: Point) => dist(origin.x, origin.z, p.x, p.z);
+  // Search beyond the radar in sparse districts, using only loaded streets.
+  for (const radius of [180, 400, 750]) {
+    const lots = thingsNear(origin.x, origin.z, radius + 25);
+    const roads = roadsNear(origin.x, origin.z, radius + 25);
+    const pharmacies = servicePoints(lots, roads)
+      .filter((p) => p.kind === "pharmacy" && distance(p) <= radius)
+      .sort((a, b) => distance(a) - distance(b));
+    for (const p of pharmacies) {
+      // Face the entrance, clear of projecting shops, trees and moving traffic.
+      for (const offset of [4, 3, 2, 5, 6]) {
+        const x = p.x + offset * p.nx,
+          z = p.z + offset * p.nz;
+        if (
+          inside(x, z) &&
+          streaming.ready(x, z, 800) &&
+          dist(x, z, checkpoint.x, checkpoint.z) >= 25 &&
+          !onStreet(x, z, roads, 0.6) &&
+          !lots.some((o) => blocked(x, z, o, 0.8))
+        )
+          return { x, z, a: Math.atan2(p.nx, p.nz) };
+      }
+    }
+  }
+}
+
 export async function prepareTravel(
-  target: { x: number; z: number },
+  target: Point,
   occupied: (x: number, z: number) => boolean,
   signal: AbortSignal,
 ) {
@@ -27,6 +55,25 @@ export async function prepareTravel(
   const radius = 60;
   await streaming.preload(tx, tz, 1000 + radius, signal);
   signal.throwIfAborted();
+  const spot = roadSpot(target, radius, occupied);
+  if (!spot) throw Error("No clear road here. Choose another point.");
+  return spot;
+}
+
+export function parkingNear(player: Point) {
+  // Keep the car out of the walking camera's way.
+  return roadSpot(
+    player,
+    30,
+    (x, z) => dist(x, z, player.x, player.z) < 6 || !streaming.ready(x, z, 800),
+  );
+}
+
+function roadSpot(
+  { x: tx, z: tz }: Point,
+  radius: number,
+  occupied: (x: number, z: number) => boolean,
+) {
   const scenery = thingsNear(tx, tz, radius + 25);
   let best = Infinity;
   let spot: { x: number; z: number; a: number } | undefined;
@@ -46,7 +93,8 @@ export async function prepareTravel(
         !inside(x - 3, z + 3) ||
         !inside(x + 3, z + 3) ||
         occupied(x, z) ||
-        scenery.some((o) => blocked(x, z, o))
+        // A 3 m radius covers the corners of the 2 × 4.5 m vehicle collider.
+        scenery.some((o) => blocked(x, z, o, 3))
       )
         continue;
       // Face traffic on one-way roads and the pin on two-way roads.
@@ -60,6 +108,5 @@ export async function prepareTravel(
       spot = { x, z, a };
     }
   }
-  if (!spot) throw Error("No clear road here. Choose another point.");
   return spot;
 }

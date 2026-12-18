@@ -17,9 +17,9 @@ export function repairBay(lot: Thing, side: number) {
   return shutters.get(lot)?.has(side) ?? false;
 }
 
-function onStreet(x: number, z: number, roads: Road[]) {
+export function onStreet(x: number, z: number, roads: Road[], margin = 0) {
   for (const [a, b, u, v, w] of roads) {
-    const radius = w / 2;
+    const radius = w / 2 + margin;
     if (
       x < Math.min(a, u) - radius ||
       x > Math.max(a, u) + radius ||

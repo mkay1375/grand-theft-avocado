@@ -29,6 +29,10 @@ function drain() {
 const {
   module: {
     prepareTravel,
+    pharmacySpawn,
+    servicePoints,
+    nearbyService,
+    onStreet,
     streaming,
     roadsNear,
     stops,
@@ -46,7 +50,8 @@ const {
           return (
             source +
             `
-            export { streaming, roadsNear, thingsNear };
+            export { streaming, roadsNear, thingsNear, servicePoints, onStreet };
+            export { nearbyService } from "./servicePoints";
             export { stops } from "./routes";
             export { near, terrain } from "./city";
           `
@@ -77,7 +82,36 @@ for (const { name, node } of stops) {
   );
   streaming.update(x, z);
   drain();
+  const spot = pharmacySpawn(node, node);
+  assert(spot, "No pharmacy spawn near " + name);
+  const roads = roadsNear(spot.x, spot.z, 205);
+  const services = servicePoints(thingsNear(spot.x, spot.z, 180), roads);
+  assert.equal(nearbyService(services, spot, false)?.kind, "pharmacy", name);
+  assert(!onStreet(spot.x, spot.z, roads), name);
+  assert(distance(spot.x, spot.z) >= 25, name);
+  assert(streaming.ready(spot.x, spot.z, 800), name);
 }
+
+// Prefer the closest door even if another shop is nearer. A destroyed
+// pharmacy must immediately stop being a respawn destination.
+const home = { x: -22, z: 523 };
+const services = servicePoints(
+  thingsNear(home.x, home.z, 205),
+  roadsNear(home.x, home.z, 205),
+);
+const distance = (p) => Math.hypot(p.x - home.x, p.z - home.z);
+const nearest = services
+  .filter((p) => p.kind === "pharmacy")
+  .sort((a, b) => distance(a) - distance(b))[0];
+const respawn = () => pharmacySpawn(home, stops[0].node);
+assert.equal(nearbyService(services, respawn(), false), nearest);
+const hp = nearest.lot.hp;
+nearest.lot.hp = 0;
+const alternate = respawn();
+assert(
+  alternate && Math.hypot(alternate.x - nearest.x, alternate.z - nearest.z) > 8,
+);
+nearest.lot.hp = hp;
 
 // Start from a streamed district. Partial loads, failures, cancellation
 // and late arrivals must leave the original position safe to resume.
@@ -128,6 +162,9 @@ await assert.rejects(
   prepareTravel({ x: 100000, z: 0 }, free, signal),
   /inside Tehran/,
 );
-console.log("Fast travel, collision clearance and interrupted trips passed", {
-  stops: stops.length,
-});
+console.log(
+  "Fast travel, pharmacy spawns, clearance and interrupted trips passed",
+  {
+    stops: stops.length,
+  },
+);

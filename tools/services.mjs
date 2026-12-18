@@ -20,6 +20,22 @@ const server = await createServer({
             window.sim = {
               injure(amount) { damage(driver ?? player, amount); },
               setWanted(value) { wanted = value; },
+              moveTo(x, z) {
+                place(driver ?? player, x, z, 0);
+                loadPhysics(x, z);
+              },
+              respawnState() {
+                const shop = nearbyService(services, player, false);
+                return {
+                  onFoot: !driver && player.active,
+                  shop: shop?.kind,
+                  wanted,
+                  parked: hero.active && hero.hp === npcHP &&
+                    dist(hero.x, hero.z, player.x, player.z) <= 30,
+                  saved: JSON.parse(localStorage.getItem(saveKey)).cash,
+                  x: player.x, z: player.z,
+                };
+              },
               reachCheckpoint() {
                 const f = driver ?? player;
                 const { x, z } = stops[stage].node;
@@ -84,6 +100,10 @@ try {
   assert.equal(
     await page.locator("#recovery-limit").textContent(),
     "2,000,000 Toman",
+  );
+  assert.equal(
+    await page.locator("#respawn-limit").textContent(),
+    "500,000 Toman",
   );
   await press("f");
   await injure(180);
@@ -152,11 +172,46 @@ try {
   await injure(10);
   await press("r");
   await check(200, 700_000);
+
+  async function checkRespawn(x, z, cash, ticks) {
+    await check(200, cash, { ticks });
+    const state = await page.evaluate(() => window.sim.respawnState());
+    assert(state.onFoot && state.parked);
+    assert.equal(state.wanted, 0);
+    assert.equal(state.shop, "pharmacy");
+    assert.equal(state.saved, cash);
+    assert(Math.hypot(state.x - x, state.z - z) < 350);
+  }
+  // Wreck the car far from home, then die on foot with less than the fee.
+  await page.evaluate(() => {
+    window.sim.moveTo(2031, 1511);
+    window.sim.setWanted(3);
+  });
   await injure(200);
-  await check(200, 700_000, { ticks: 100 });
+  await checkRespawn(2031, 1511, 200_000, 100);
+  const message = page.locator("#message");
+  assert.equal(await message.textContent(), "Pharmacy · −500,000 Toman");
+  await injure(200);
+  await check(0, 0, { ticks: 10 });
+  await press("r");
+  await checkRespawn(2031, 1511, 0, 100);
+  assert.equal(await message.textContent(), "Pharmacy · −200,000 Toman");
+  await injure(200);
+  await checkRespawn(2031, 1511, 0, 100);
+  assert.equal(await message.textContent(), "Pharmacy");
+  // No streets or pharmacies on this stretch of the northern hillside.
+  await page.evaluate(() => window.sim.moveTo(-3800, -2320));
+  await injure(200);
+  await check(200, 0, { ticks: 100 });
+  const fallback = await page.evaluate(() => window.sim.respawnState());
+  assert(fallback.onFoot && !fallback.shop);
+  assert(Math.hypot(fallback.x + 3800, fallback.z + 2320) < 10);
+  await press("r");
+  await check(200, 0);
+  assert.equal(await message.textContent(), "Shariati Street");
   assert.deepEqual(errors, []);
   console.log(
-    "Checkpoint rewards, shakes, saved kits, repairs and recovery passed",
+    "Checkpoint rewards, shakes, saved kits, repairs, recovery and pharmacy respawns passed",
   );
 } finally {
   await browser?.close();

@@ -188,8 +188,8 @@ async function verify() {
   advance(60);
   render();
   check(
-    blast.isEnabled() && hero.hp === 200,
-    "Missing smoke or unintended damage",
+    blast.isEnabled() && hero.hp === 100,
+    "Missing smoke or damage to the parked car",
   );
   advance(90);
   check(!burning().length, "Explosion did not expire");

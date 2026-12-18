@@ -32,6 +32,7 @@ import {
   recoveryFee,
   regenerate,
   repairSpeed,
+  respawnPrice,
   type ServiceKind,
   tomans,
   transferHP,
@@ -84,7 +85,7 @@ import {
 } from "./routes";
 import { cityRoute } from "./cityRouter";
 import { inside, inNorth } from "./streaming";
-import { prepareTravel } from "./travel";
+import { parkingNear, pharmacySpawn, prepareTravel } from "./travel";
 import {
   broken,
   destroy,
@@ -212,7 +213,8 @@ function spawn(
   hits.set(c.handle, actor);
   return actor;
 }
-const hero = spawn(-22, 523, -0.05, car("#e52617"), false);
+const home = { x: -22, z: 523, a: -0.05 };
+const hero = spawn(home.x, home.z, home.a, car("#e52617"), false);
 const player = spawn(0, 0, 0, person(), false);
 let driver: Actor | null = hero;
 let parked = hero;
@@ -412,14 +414,14 @@ let t = 0,
   msgUntil = 0,
   gun = 0,
   cool = 0,
-  look = -0.05,
+  look = home.a,
   pitch = 0.146,
   followYaw = 0,
   followPitch = 0,
   panUntil = 0,
   paused = false,
-  muted = false,
-  failed = 0;
+  muted = false;
+let failed: (Point & { until: number; fee: number }) | undefined;
 // Opening the audio device can block for hundreds of milliseconds. Do it
 // while loading, but wait for a gesture to start any sound. Some browsers
 // also require a gesture for construction, so allow a retry there.
@@ -583,29 +585,54 @@ function updateAudio(f: Actor) {
   mix.horn(!!hornUntil);
 }
 function recoveryCost() {
-  if (failed) return 0;
   // Getting out must not waive the fee. Compare both cars on the same
   // scale, including the original car that recovery always restores.
   const current = driver?.hp ?? transferHP(parked.hp, true);
   const original = driver === hero ? hero.hp : transferHP(hero.hp, true);
   return recoveryFee(cash, player.hp, Math.min(current, original));
 }
+function chargeRecovery(fee: number) {
+  if (!fee) return;
+  cash -= fee;
+  save();
+  updateBalance();
+}
+function respawnSpot(origin: Point) {
+  const checkpoint = stops[stage].node;
+  const pharmacy = pharmacySpawn(origin, checkpoint);
+  if (pharmacy) return { ...pharmacy, label: "Pharmacy" };
+
+  // Even a district with no intact shops should keep the player nearby.
+  let best = Infinity;
+  let spot = { x: origin.x, z: origin.z, a: look };
+  for (const path of localPaths(origin.x, origin.z)) {
+    const { x, z } = point(path, along(path, origin));
+    const d = dist(x, z, origin.x, origin.z);
+    if (
+      d < best &&
+      inside(x, z) &&
+      streaming.ready(x, z, 800) &&
+      dist(x, z, checkpoint.x, checkpoint.z) >= 25
+    ) {
+      best = d;
+      spot = { x, z, a: Math.atan2(-path.dx, -path.dz) };
+    }
+  }
+  return { ...spot, label: "Recovered" };
+}
 function recover() {
   radio.dial.cancel();
   resetEffects();
   stopHorn();
   repair = shownOffer = undefined;
-  const fee = recoveryCost();
-  if (fee) {
-    cash -= fee;
-    save();
-    updateBalance();
-  }
+  const respawn = failed && respawnSpot(failed);
+  const fee = failed?.fee ?? recoveryCost();
+  if (!failed) chargeRecovery(fee);
   panUntil = 0;
   followYaw = followPitch = 0;
   arrived = t;
-  enable(player, false);
-  player.hp = hero.hp = playerHP;
+  player.hp = playerHP;
+  hero.hp = respawn ? npcHP : playerHP;
   parked = hero;
   driver?.restoreWheels?.();
   if (driver && driver !== hero) {
@@ -613,21 +640,33 @@ function recover() {
     driver.ai = true;
     enable(driver, false);
   }
+  const parking = (respawn && parkingNear(respawn)) ?? home;
   for (const o of actors.slice(2))
-    if (o.active && (o.police || dist(o.x, o.z, -22, 523) < 8))
+    if (
+      o.active &&
+      (o.police ||
+        dist(o.x, o.z, parking.x, parking.z) < 8 ||
+        (respawn && dist(o.x, o.z, respawn.x, respawn.z) < 8))
+    )
       enable(o, false);
-  place(hero, -22, 523, -0.05);
+  place(hero, parking.x, parking.z, parking.a);
   hero.ai = false;
-  driver = hero;
-  look = -0.05;
-  pitch = 0.146;
-  failed = 0;
+  if (respawn) place(player, respawn.x, respawn.z, respawn.a);
+  else enable(player, false);
+  driver = respawn ? null : hero;
+  const f = driver ?? player;
+  look = f.a;
+  pitch = driver ? 0.146 : 0.09;
+  failed = undefined;
   wanted = 0;
   policeTrackUntil = 0;
   lastPoliceContact = -Infinity;
-  loadPhysics(-22, 523);
+  loadPhysics(f.x, f.z);
+  sceneryChanged = true;
+  lastHud = 0;
   resetRoute();
-  message(fee ? "Shariati Street · −" + tomans(fee) : "Shariati Street");
+  const label = respawn?.label ?? "Shariati Street";
+  message(fee ? label + " · −" + tomans(fee) : label);
 }
 async function travelTo(target: Point, signal: AbortSignal) {
   const f = driver ?? player;
@@ -743,7 +782,11 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
   }
   if (o === player || o === driver) {
     stopHorn();
-    failed = t + 1.6;
+    // Capture the impact before the wreck coasts, and charge once even if
+    // the player reloads or uses Recover during the fade.
+    const fee = clamp(cash, 0, respawnPrice);
+    failed = { x: o.x, z: o.z, until: t + 1.6, fee };
+    chargeRecovery(fee);
     message(o === driver ? "Wrecked" : "Down");
   } else {
     // The five-second wreck fits inside the nine-second respawn delay.
@@ -845,6 +888,7 @@ function shoot(muzzle: Vector3, view: Vector3, heavy: boolean) {
 }
 const menu = el("menu") as HTMLDialogElement;
 el("recovery-limit").textContent = tomans(fullRepair);
+el("respawn-limit").textContent = tomans(respawnPrice);
 const view = viewControls(canvas, pause, message);
 const touch = touchControls({
   pause,
@@ -979,10 +1023,12 @@ function pause() {
   updateRadio();
   if (paused) {
     silenceExplosions();
-    const fee = recoveryCost();
-    el("recover").textContent = fee
-      ? "Recover · " + tomans(fee)
-      : "Recover car";
+    const fee = failed ? 0 : recoveryCost();
+    el("recover").textContent = failed
+      ? "Respawn"
+      : fee
+        ? "Recover · " + tomans(fee)
+        : "Recover car";
     silenceShots();
     menu.showModal();
     if (!path.length && !routePending) planRoute(driver ?? player);
@@ -1408,7 +1454,7 @@ function step(dt: number) {
   if (hornUntil && t >= hornUntil && !down("KeyB", "horn")) hornUntil = 0;
   if (hornUntil && driver) clearWay(driver);
   followYaw = followPitch = 0;
-  if (failed && t > failed) recover();
+  if (failed && t > failed.until) recover();
   const f = driver ?? player;
   if (wanted > 0 && t >= policeTrackUntil && t - lastPoliceContact > 9) {
     wanted = Math.max(0, wanted - dt * 0.42);
@@ -1807,7 +1853,7 @@ const stars = Array.from({ length: 5 }, () => {
   return el("stars").lastElementChild!;
 });
 function hud(f: Actor) {
-  if (t >= nextRoute) navigate(f);
+  if (!failed && t >= nextRoute) navigate(f);
   radar(f);
   // Keep the driving view clear while passing garages at speed.
   const point =
@@ -1931,7 +1977,7 @@ function frame(now: number) {
   // Fade the world under the HUD. Controls and physics remain live.
   const reveal = Math.min(
     smoothstep(t - arrived, 0, 0.65),
-    failed ? smoothstep(failed - t, 0, 0.4) : 1,
+    failed ? smoothstep(failed.until - t, 0, 0.4) : 1,
   );
   if (reveal < 1 || canvas.style.opacity)
     canvas.style.opacity = reveal === 1 ? "" : String(reveal);

@@ -6,6 +6,7 @@ const shakeHP = playerHP * 0.3;
 // One checkpoint pays for both supplies. Two cover a full repair.
 const shakePrice = 400_000;
 const kitPrice = 600_000;
+export const respawnPrice = 500_000;
 export const checkpointReward = shakePrice + kitPrice;
 export const fullRepair = 2 * checkpointReward;
 const repairStep = 10_000;
