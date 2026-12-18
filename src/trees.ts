@@ -2,7 +2,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { color, loadModel, mapped, scene, shadow } from "./render";
-import { Batch } from "./batches";
+import { Batch, instance } from "./batches";
 import { Shape } from "./geometry";
 import type { Thing } from "./city";
 
@@ -90,11 +90,11 @@ export async function trees(batches: Batch[]) {
     });
   });
   return {
-    plant(o: Thing, lod: number) {
+    plant(o: Thing, lod: number, add = instance) {
       const size = o.h / (o.style === 1 ? 14.5 : 11.91);
       const width = size * (o.style === 2 ? 0.86 : 0.73);
       for (const b of species[o.style][lod])
-        b.add(o, width, size, width, o.a + o.h / 2, -0.05);
+        add(b, o, width, size, width, o.a + o.h / 2, -0.05);
     },
     wind(t: number) {
       for (const b of crowns) b.breeze(t);

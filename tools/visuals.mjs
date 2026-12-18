@@ -332,9 +332,26 @@ try {
     checkBuildings(hero.x, hero.z);
     const building = things[794];
     damage(building, 500);
+    const walls = scene.meshes.filter(
+      (m) =>
+        m.name === "fragment" &&
+        m.isEnabled() &&
+        m.material.name.startsWith("facade"),
+    );
+    check(
+      walls.length >= 8 &&
+        walls.every(
+          (m) => m.material.albedoTexture && m.isVerticesDataPresent("uv"),
+        ),
+      "Missing broken facade",
+    );
+    const wallHeight = walls[0].position.y;
     for (let i = 0; i < 180; i++) tick();
     stream(hero.x, hero.z, 6, true);
-    check(building.drop >= building.h, "Building did not fall");
+    check(
+      building.hp === 0 && walls[0].position.y < wallHeight,
+      "Building did not fall",
+    );
     checkBuildings(hero.x, hero.z);
 
     const nearby = people.find((p) => child(p, "glasses"));

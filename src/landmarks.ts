@@ -1,7 +1,7 @@
 import { Shape, type Point } from "./geometry";
 import { surface, mapped } from "./render";
 import { paint } from "./art";
-import { Batch } from "./batches";
+import { Batch, instance } from "./batches";
 import type { Thing } from "./city";
 
 // Distinct silhouettes on two existing lots facing the square. These are
@@ -304,9 +304,9 @@ export function landmarks(batches: Batch[]) {
   }
   const temple = make(true),
     market = make(false);
-  return (o: Thing) => {
+  return (o: Thing, add = instance) => {
     const shrine = o.landmark === "shrine";
     for (const b of shrine ? temple : market)
-      b.add(o, o.d / 14, 1, o.w / 13, o.a + Math.PI / 2);
+      add(b, o, o.d / 14, 1, o.w / 13, o.a + Math.PI / 2);
   };
 }

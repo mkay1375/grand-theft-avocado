@@ -82,7 +82,6 @@ export function generateBlock(
       h,
       hp: 280,
       style: Math.floor(rand() * 4),
-      drop: 0,
     });
   }
   function plant(x: number, z: number, a: number, lampSide = 0, plane = false) {
@@ -100,7 +99,6 @@ export function generateBlock(
       h: lampSide ? 9 : 10 + rand() * 6,
       hp: lampSide ? 20 : 28,
       style: lampSide || (plane ? 2 : Math.floor(rand() * 3)),
-      drop: 0,
     });
   }
 

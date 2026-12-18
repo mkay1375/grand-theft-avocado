@@ -1,5 +1,6 @@
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Axis, Space } from "@babylonjs/core/Maths/math.axis";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
@@ -38,6 +39,9 @@ export type Visual = {
   body: TransformNode;
   chassis?: TransformNode;
   handling?: { mass: number; power: number; grip: number; wheelbase: number };
+  breakWheels?: () => void;
+  updateBrokenWheels?: (dt: number) => void;
+  restoreWheels?: () => void;
   resetSuspension?: () => void;
   presentSuspension?: (back: number) => void;
   model: string;
@@ -185,7 +189,15 @@ export function car(hex: string, index = 8, police = false): Visual {
       );
       const front = wheel.name.startsWith("Wheel_F");
       const corner = (front ? 0 : 2) + Number(wheel.name.endsWith("R"));
-      return { pivot, level, front, corner, radius: pivot.position.y, spin: 0 };
+      return {
+        wheel,
+        pivot,
+        level,
+        front,
+        corner,
+        radius: pivot.position.y,
+        spin: 0,
+      };
     });
 
   const wheelbase =
@@ -238,10 +250,84 @@ export function car(hex: string, index = 8, police = false): Visual {
   const ride = suspension(body, chassis, wheels, terrain.height);
   let previous = 0,
     lastLevel = -2;
+  const loose: {
+    wheel: TransformNode;
+    pivot: TransformNode;
+    rest: Quaternion;
+    radius: number;
+    velocity: Vector3;
+    fallAxis: Vector3;
+    lean: number;
+    spin: number;
+  }[] = [];
+  function selectLevel(level: number) {
+    if (level === lastLevel || loose.length) return;
+    for (const node of levels) node.setEnabled(node.name === "Detail" + level);
+    for (const w of wheels) w.pivot.setEnabled(w.level === level);
+    lastLevel = level;
+  }
   return {
     body,
     chassis,
     handling: { mass, power: police ? 196 : power, grip, wheelbase },
+    breakWheels() {
+      if (loose.length) return;
+      if (lastLevel === -2) selectLevel(wheels[0].level);
+      // Leave the suspension pivots in place. Only the two diagonally
+      // opposite tyres in the visible model leave their axles.
+      for (const { wheel, pivot, level, corner, front, radius } of wheels) {
+        if (level !== lastLevel || (corner !== 0 && corner !== 3)) continue;
+        const rest = wheel.rotationQuaternion!.clone();
+        wheel.setParent(null);
+        const axle = wheel.getDirection(Axis.X).normalize();
+        const fallAxis = new Vector3(-axle.z, 0, axle.x).normalize();
+        const velocity = axle.scale(3.2).addInPlace(fallAxis.scale(2.5));
+        velocity.y = front ? 5.2 : 4.1;
+        loose.push({
+          wheel,
+          pivot,
+          rest,
+          radius,
+          velocity,
+          fallAxis,
+          lean: Math.asin(axle.y),
+          spin: 2.5 / radius,
+        });
+      }
+    },
+    updateBrokenWheels(dt) {
+      for (const part of loose) {
+        if (!part.spin) continue;
+        const { wheel, velocity, fallAxis, radius } = part;
+        const p = wheel.position;
+        velocity.y -= 14 * dt;
+        velocity.scaleAndAddToRef(dt, p);
+        const tilt = Math.min(1.35 * dt, Math.PI / 2 - part.lean);
+        part.lean += tilt;
+        wheel.rotate(Axis.X, part.spin * dt);
+        wheel.rotate(fallAxis, tilt, Space.WORLD);
+        // As the tyre tips onto its side the hub settles at half its width.
+        const floor =
+          terrain.height(p.x, p.z) +
+          0.11 +
+          (radius - 0.11) * Math.cos(part.lean);
+        if (p.y > floor) continue;
+        p.y = floor;
+        velocity.scaleInPlace(0.52);
+        velocity.y = Math.abs(velocity.y);
+        part.spin *= 0.72;
+        if (velocity.y < 0.2 && !tilt) part.spin = 0;
+      }
+    },
+    restoreWheels() {
+      for (const { wheel, pivot, rest } of loose) {
+        wheel.parent = pivot;
+        wheel.position.setAll(0);
+        wheel.scaling.set(sx, sy, sy);
+        wheel.rotationQuaternion = rest;
+      }
+      loose.length = 0;
+    },
     resetSuspension() {
       previous = 0;
       ride.reset();
@@ -249,14 +335,9 @@ export function car(hex: string, index = 8, police = false): Visual {
     presentSuspension: ride.present,
     model: police ? "PATROL" : name,
     animate({ time, dt, v, brake, handbrake, steer, distance, occupied }) {
-      const level = levels.length ? Math.min(detail(distance), 2) : -1;
+      selectLevel(levels.length ? Math.min(detail(distance), 2) : -1);
+      const level = lastLevel;
       occupant.setEnabled(occupied && level <= 0);
-      if (level !== lastLevel) {
-        for (const node of levels)
-          node.setEnabled(node.name === "Detail" + level);
-        for (const w of wheels) w.pivot.setEnabled(w.level === level);
-        lastLevel = level;
-      }
       const accel = clamp((v - previous) / dt, -21, 14);
       previous = v;
       const curvature = Math.tan(steer) / wheelbase;
