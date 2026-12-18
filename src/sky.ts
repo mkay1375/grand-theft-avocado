@@ -19,6 +19,10 @@ export class Sky extends MaterialPluginBase {
     super(material, "Sky", 100, undefined, true, true);
   }
 
+  getClassName() {
+    return "Sky";
+  }
+
   getUniforms() {
     return {
       ubo: [

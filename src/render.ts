@@ -157,9 +157,9 @@ export function moveSun(x: number, y: number, z: number, time = 0) {
   if (lunar) sun.diffuse.copyFrom(moonlight);
   else Color3.LerpToRef(daylightColor, goldenHour, twilight, sun.diffuse);
   sun.intensity = lunar
-    ? 0.45 * smoothstep(-height, 0, 0.25)
+    ? 0.59 * smoothstep(-height, 0, 0.25)
     : 4.8 * smoothstep(height, 0, 0.38);
-  scene.environmentIntensity = 0.095 + 1.145 * day;
+  scene.environmentIntensity = 0.15 + 1.09 * day;
   Color3.LerpToRef(nightFog, dayFog, day, scene.fogColor);
   Color3.LerpToRef(
     scene.fogColor,
@@ -216,9 +216,9 @@ if (probe) {
   probe.renderList = capture;
   probe.refreshRate = 0;
 }
+const lastCapture = new Vector3();
 let lastX = Infinity,
-  lastZ = Infinity,
-  lastCapture = new Vector3();
+  lastZ = Infinity;
 export function draw(x: number, y: number, z: number) {
   // Refresh parked reflections too, at most once per 2 degrees of sky motion.
   if (

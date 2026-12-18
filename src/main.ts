@@ -5,6 +5,7 @@ import {
   silenceExplosions,
   updateExplosions,
 } from "./explosion";
+import { updateBeams } from "./beams";
 import { updateFragments } from "./fracture";
 import {
   scene,
@@ -2005,6 +2006,7 @@ function frame(now: number) {
   }
   moveSun(x, y, z, time);
   stream(x, z, t, sceneryChanged);
+  updateBeams(x, z, failed ? null : (driver?.body ?? null));
   sceneryChanged = false;
   draw(x, y, z);
   if (back) for (const o of actors) if (o.active) o.motion.restore(o.body);

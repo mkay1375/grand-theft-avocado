@@ -5,7 +5,7 @@ float day = skySun.w;
 float twilight = skyBaked.w;
 #ifdef ALBEDO
 // Feather a different cloud bank over the sun baked into the southwest sky.
-float cover = smoothstep(0.9, 0.965, dot(ray, skyBaked.xyz));
+float cover = smoothstep(0.71, 0.94, dot(ray, skyBaked.xyz));
 vec3 clouds = texture2D(albedoSampler, vAlbedoUV + vec2(0.72, 0.)).rgb;
 surfaceAlbedo = mix(surfaceAlbedo, toLinearSpace(clouds) * vAlbedoInfos.y, cover);
 #endif
