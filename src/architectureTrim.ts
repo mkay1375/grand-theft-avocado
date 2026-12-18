@@ -85,7 +85,7 @@ function trim(district: number, variant: number) {
         const columns =
           variant === 0 || variant === 3
             ? [7.71]
-            : [7.71, style === 0 ? 2.89 : 4.12];
+            : [7.71, style === 0 ? 2.89 : 4.17];
         for (const offset of columns) {
           const x = side * offset,
             w = offset === 7.71 ? 0.54 : 0.38;
@@ -94,7 +94,7 @@ function trim(district: number, variant: number) {
           // Stagger the corner returns clear of the stonework on the next face.
           box(body, x, base + 0.29, 0.48, w + 0.14, 0.58, 0.89);
           box(body, x, height - 0.58, 0.49, w + 0.4, 0.42, 0.96);
-          box(accent, x, height - 0.83, 0.49, w + 0.21, 0.085, 0.92);
+          box(accent, x, height - 0.83, 0.49, w + 0.16, 0.085, 0.92);
         }
       }
       box(accent, 0, height + 0.04, 0.49, 17.9, 0.12, 1.21);
@@ -130,19 +130,21 @@ function trim(district: number, variant: number) {
       const n = 5 + variant + (district % 3);
       const bottom = base + (variant === 4 ? storey : 0);
       const top = height + (district === 2 ? 1.42 : 0.34);
-      // Keep the ends inside the crossbars and the face behind the balcony.
+      // Keep the slats clear of the masonry and stagger their edges
+      // from the balcony rails. Both ends sit inside the crossbars.
+      const pitch = 0.25;
       for (let j = 0; j < n; j++)
         box(
           j % 4 === 3 ? accent : body,
-          x + (j - (n - 1) / 2) * 0.245,
+          x + (j - (n - 1) / 2) * pitch,
           (top + bottom) / 2,
-          0.71,
+          0.75,
           0.14,
           top - bottom - 0.26,
-          1.02,
+          0.94,
         );
       for (const y of [bottom + 0.13, top - 0.13])
-        box(accent, x, y, 0.68, n * 0.245 + 0.33, 0.26, 1.3);
+        box(accent, x, y, 0.68, n * pitch + 0.33, 0.26, 1.3);
       post(accent, -side * 7.7, district === 4 ? 0.74 : 0.43, 0.89);
       for (let i = 2; i < levels; i += district === 13 ? 2 : 1)
         box(body, -side * 4, i * storey - 0.17, 0.51, 8.67, 0.21, 1.08);
