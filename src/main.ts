@@ -6,16 +6,9 @@ import {
   updateExplosions,
 } from "./explosion";
 import { updateFragments } from "./fracture";
-import {
-  scene,
-  camera,
-  canvas,
-  daylight,
-  draw,
-  moveSun,
-  surface,
-} from "./render";
-import { Shape } from "./geometry";
+import { scene, camera, canvas, daylight, draw, moveSun } from "./render";
+import { sidearms } from "./sidearms";
+import { gunfire, groundHit } from "./gunfire";
 import { Motion } from "./motion";
 import { createMix, gear } from "./audio";
 import {
@@ -203,7 +196,7 @@ function spawn(
   return actor;
 }
 const hero = spawn(-22, 523, -0.05, car("#e52617"), false);
-const player = spawn(0, 0, 0, person("#232933"), false);
+const player = spawn(0, 0, 0, person(), false);
 let driver: Actor | null = hero;
 let parked = hero;
 function enable(o: Actor, on: boolean) {
@@ -563,6 +556,7 @@ function recoveryCost() {
 }
 function recover() {
   clearExplosions();
+  resetGunfire();
   stopHorn();
   repair = shownOffer = undefined;
   const fee = recoveryCost();
@@ -610,6 +604,7 @@ async function travelTo(target: Point, signal: AbortSignal) {
   signal.throwIfAborted();
 
   clearExplosions();
+  resetGunfire();
   repair = shownOffer = undefined;
   streaming.update(x, z);
   place(f, x, z, a);
@@ -653,6 +648,7 @@ function enter() {
       repair = shownOffer = undefined;
       stopHorn();
       driver = null;
+      panUntil = 0;
       look = o.a;
       pitch = 0.09;
       return;
@@ -686,6 +682,7 @@ function enter() {
     driver = o;
     shownOffer = undefined;
     enable(player, false);
+    panUntil = 0;
     look = o.a;
     pitch = 0.146;
   }
@@ -723,46 +720,89 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
     wrecks.add(o);
   }
 }
-const blaster = new Shape()
-  .box("#ffffff", 0, 0, 0, 0.115, 0.145, 0.41)
-  .mesh(surface("effect", "#4b525b"), false);
-blaster.parent = player.body
-  .getChildTransformNodes()
-  .find((n) => n.name === "Hand_R")!;
-blaster.position.set(-0.049, -0.056, 0.1);
+const poseGun = sidearms(player.body);
+const effects = gunfire();
+let queued: number | undefined,
+  lastShot = -Infinity,
+  lastGun = 0,
+  focus = 0;
+const playing = new Set<AudioBufferSourceNode>();
+function silenceShots() {
+  for (const source of playing) source.stop();
+  playing.clear();
+}
+function resetGunfire() {
+  silenceShots();
+  effects.clear();
+  queued = undefined;
+  lastShot = -Infinity;
+  focus = cool = 0;
+}
 function fire() {
-  if (driver || t < cool || failed) return;
+  if (driver || failed || paused || queued !== undefined || t < cool) return;
   cool = t + (gun ? 0.57 : 0.19);
-  crime(0.26);
-  mix?.fire(!!gun);
-  const dir = camera.getDirection(new Vector3(0, 0, -1)),
-    start = camera.position.add(dir.scale(3.1));
-  const hit = world.castRay(
-    new R.Ray(start, dir),
-    125,
+  queued = gun;
+}
+
+function trace(from: Vector3, dir: Vector3, range: number) {
+  const hit = world.castRayAndGetNormal(
+    new R.Ray(from, dir),
+    range,
     true,
     undefined,
     undefined,
     player.c,
   );
-  const end = start.add(dir.scale(hit?.timeOfImpact ?? 125));
-  const effect = surface("flash", gun ? "#63c7ff" : "#fdf088");
-  effect.unlit = true;
-  const beam = new Shape()
-    .box("#ffffff", 0, 0, 0, 0.034, 0.034, 1)
-    .mesh(effect, false, false);
-  const pos = blaster.getAbsolutePosition();
-  Vector3.LerpToRef(pos, end, 0.5, beam.position);
-  beam.scaling.z = Vector3.Distance(pos, end);
-  beam.lookAt(end);
-  setTimeout(() => {
-    beam.dispose();
-    effect.dispose();
-  }, 85);
-  if (hit) {
-    const target = hits.get(hit.collider.handle);
-    if (target) damage(target, gun ? 80 : 26, dir.x, dir.z);
+  const ground = groundHit(from, dir, hit?.timeOfImpact ?? range);
+  const end = from.add(dir.scale(ground ?? hit?.timeOfImpact ?? range));
+  if (ground !== undefined) return { end, normal: Vector3.Up() };
+  if (!hit) return { end };
+  const { x, y, z } = hit.normal;
+  return {
+    end,
+    normal: new Vector3(x, y, z),
+    target: hits.get(hit.collider.handle),
+  };
+}
+
+// Resolve input with the camera and hands from the same displayed frame.
+// The reticle picks a destination. Cover between chest and muzzle, or
+// between muzzle and reticle, can still intercept the round.
+function shoot(muzzle: Vector3, view: Vector3, heavy: boolean) {
+  crime(0.26);
+  if (mix && !muted) {
+    const source = mix.fire(heavy);
+    playing.add(source);
+    source.onended = () => playing.delete(source);
   }
+  const chest = player.body.position.add(new Vector3(0, 1.4, 0));
+  const barrel = muzzle.subtract(chest);
+  const blocked = trace(chest, barrel.clone().normalize(), barrel.length());
+  const aim = trace(
+    camera.position,
+    view,
+    125 + Vector3.Distance(camera.position, muzzle),
+  );
+  const ray = aim.end.subtract(muzzle);
+  // Do not turn back toward an obstacle between the eye and the player.
+  if (Vector3.Dot(ray, view) <= 0) ray.copyFrom(view).scaleInPlace(125);
+  const dir = ray.normalizeToNew();
+  const hit = blocked.normal ? blocked : trace(muzzle, dir, 125);
+  // If the extended hand clips into a wall, keep the flash on our side.
+  const origin = blocked.normal
+    ? blocked.end.subtract(dir.scale(0.09))
+    : muzzle;
+  effects.shoot(origin, dir, heavy);
+  const { target, normal, end } = hit;
+  if (normal && (!target || "kind" in target || target.chassis)) {
+    const metal =
+      target &&
+      ("kind" in target
+        ? target.kind === "lamp" || target.kind === "sign"
+        : !!target.chassis);
+    effects.impact(end, normal, !!metal);
+  }
+  if (target) damage(target, heavy ? 80 : 26, dir.x, dir.z);
 }
 const menu = el("menu") as HTMLDialogElement;
 const touch = touchControls({
@@ -782,6 +822,7 @@ let lookPointer: number | undefined,
   lastX = 0,
   lastY = 0;
 function releaseInput() {
+  queued = undefined;
   stopHorn();
   keys.clear();
   touch.clear();
@@ -791,7 +832,10 @@ function releaseInput() {
 function toggleSound() {
   muted = !muted;
   if (!muted) audio();
-  else silenceExplosions();
+  else {
+    silenceExplosions();
+    silenceShots();
+  }
   mix?.quiet(muted || paused);
   const label = muted ? "Sound off" : "Sound on";
   el("sound").textContent = label;
@@ -893,6 +937,7 @@ function pause() {
     silenceExplosions();
     const fee = recoveryCost();
     el("recover").textContent = fee ? "Recover · " + rials(fee) : "Recover car";
+    silenceShots();
     menu.showModal();
     if (!path.length && !routePending) planRoute(driver ?? player);
     showMap();
@@ -943,6 +988,9 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pointerup", () => {
   if (context?.state === "suspended") void context.resume();
 });
+function lookingAround() {
+  return lookPointer !== undefined || t < panUntil;
+}
 function turnCamera(dx: number, dy: number) {
   followYaw = followPitch = 0;
   look -= dx * 0.005;
@@ -955,8 +1003,8 @@ canvas.onwheel = (e) => {
   if (!dx && !dy) return;
   turnCamera(dx, dy);
   // A trackpad swipe has no pointerup. Leave time to lift and swipe again
-  // before the chase camera eases back behind the car.
-  if (driver) panUntil = t + 0.65;
+  // before the chase camera recenters or the player lowers the pistol.
+  panUntil = t + 0.65;
 };
 canvas.onpointerdown = (e) => {
   if (lookPointer !== undefined || paused) return;
@@ -976,6 +1024,8 @@ canvas.onpointerup =
     };
 canvas.onpointermove = (e) => {
   if (lookPointer !== e.pointerId || paused) return;
+  // A second mouse button changes a held pointer via pointermove.
+  if (e.pointerType === "mouse" && e.button === 0 && e.buttons & 1) fire();
   turnCamera(e.clientX - lastX, e.clientY - lastY);
   lastX = e.clientX;
   lastY = e.clientY;
@@ -1044,7 +1094,7 @@ function drive(o: Actor, dt: number) {
     vec(-sin(o.a) * f + cos(o.a) * side, -cos(o.a) * f - sin(o.a) * side),
     true,
   );
-  if (lookPointer === undefined && t >= panUntil) {
+  if (!lookingAround()) {
     followYaw = delta(o.a - look) * dt * 6;
     followPitch = (0.146 - pitch) * dt * 4;
     look += followYaw;
@@ -1384,7 +1434,12 @@ function step(dt: number) {
           nextStep = t + clamp(1.52 / pace, 0.24, 0.48);
         }
         const heading =
-          pace > 0.15 ? Math.atan2(-velocity.x, -velocity.z) : o.a;
+          pace > 0.15 &&
+          !lookingAround() &&
+          queued === undefined &&
+          t - lastShot > 0.85
+            ? Math.atan2(-velocity.x, -velocity.z)
+            : o.a;
         o.body.rotation.y += clamp(
           delta(heading - o.body.rotation.y),
           -dt * 12,
@@ -1394,7 +1449,7 @@ function step(dt: number) {
       o.animate({
         time: t,
         dt,
-        occupied: o.ai || o === driver,
+        occupant: o === driver ? "player" : o.ai ? "traffic" : null,
         a: o.body.rotation.y,
         v: pace,
         steer: o.steer,
@@ -1754,20 +1809,49 @@ function frame(now: number) {
       if (o.active) o.motion.present(o.body, !!o.chassis, back);
   const { x, y, z } = f.body.position;
   const yaw = look - followYaw * back;
-  const d = driver ? 6.96 : 3.85,
-    h = driver ? 2.73 : 2.08;
-  const side = driver ? 0 : 0.63;
+  effects.update(dt);
+  const shot = driver || failed ? undefined : queued;
+  queued = undefined;
+  const time = t - lead;
+  if (shot !== undefined) {
+    lastShot = time;
+    lastGun = shot;
+  }
+  if (driver || failed) {
+    focus = 0;
+    lastShot = -Infinity;
+  }
+  const age = time - lastShot;
+  const aiming = lookingAround() || age < 0.85;
+  if (!driver && !failed)
+    focus += (Number(aiming) - focus) * (1 - Math.exp(-dt * 9));
+  const kick =
+    (lastGun ? 0.21 : 0.115) *
+    Math.min(1, age / 0.033) *
+    Math.exp(-Math.max(0, age - 0.033) / (lastGun ? 0.084 : 0.046));
+  const d = driver
+      ? 6.96
+      : 2.05 - (innerWidth < innerHeight ? 1.05 : 1.43) * focus,
+    h = driver ? 2.73 : 1.65;
+  const side = driver ? 0 : clamp((0.7 * innerWidth) / innerHeight, 0.36, 0.54);
   const offset = cameraOffset.set(
     sin(yaw) * d + cos(yaw) * side,
     0,
     cos(yaw) * d - sin(yaw) * side,
   );
-  let aimOffset = 0;
+  let aimOffset = 0,
+    viewPitch = 0;
   if (driver) {
     ride.sample(terrain.height, x, y, z, offset.x, offset.z);
     offset.y = ride.eye - y;
     aimOffset = ride.target - y;
-  } else offset.y = terrain.height(x + offset.x, z + offset.z) - y;
+  } else {
+    // Move along the sightline while shouldering the pistol.
+    const grade = terrain.grade(x, z, sin(yaw), cos(yaw));
+    const slope = Math.tan(pitch) + grade;
+    offset.y = d * slope;
+    viewPitch = Math.atan(slope) - kick * 0.095;
+  }
   // Only terrain follow is filtered. Cast from the actual actor to the
   // adjusted eye and shorten the boom immediately when obstructed.
   const collision = world.castRay(
@@ -1791,10 +1875,11 @@ function frame(now: number) {
     // squared. Aim back toward the car as a wall pushes the camera in.
     aimOffset *= fraction * fraction;
   }
-  const viewPitch =
-    pitch -
-    followPitch * back +
-    Math.atan2(offset.y - aimOffset, Math.hypot(offset.x, offset.z));
+  if (driver)
+    viewPitch =
+      pitch -
+      followPitch * back +
+      Math.atan2(offset.y - aimOffset, Math.hypot(offset.x, offset.z));
   camera.position.set(x + offset.x, y + h + offset.y, z + offset.z);
   camera.setTarget(
     cameraTarget.set(
@@ -1803,6 +1888,23 @@ function frame(now: number) {
       camera.position.z - cos(yaw) * cos(viewPitch),
     ),
   );
+  if (!driver) {
+    const slide =
+      lastGun === gun
+        ? 0.042 *
+          Math.min(1, age / 0.023) *
+          Math.max(0, 1 - (age - 0.023) / 0.064)
+        : 0;
+    const muzzle = poseGun(
+      shot ?? gun,
+      aiming ? yaw : player.body.rotation.y,
+      viewPitch + (aiming ? 0 : 0.048 * (1 - focus)),
+      kick,
+      slide,
+    );
+    if (shot !== undefined)
+      shoot(muzzle, cameraTarget.subtract(camera.position).normalize(), !!shot);
+  }
   moveSun(x, y, z);
   stream(x, z, t, sceneryChanged);
   sceneryChanged = false;

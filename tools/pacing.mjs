@@ -51,7 +51,7 @@ const server = await createServer({
             hero.rb.setLinvel(vec(-sin(hero.a)*hero.v, -cos(hero.a)*hero.v), true);
           },
           recover,
-          view: () => ({ yaw: look, pitch, driving: !!driver, wanted }),
+          view: () => ({ yaw: look, pitch, driving: !!driver, wanted, focus }),
           obstructed() {
             // A low overhead obstacle forces a close view in the middle of the curve.
             lead = look = 0;
@@ -130,6 +130,7 @@ try {
     press("KeyF");
     const foot = view();
     pan();
+    sample(100);
     const aimed = view();
     pan({ ctrlKey: true }); // Trackpad pinch
     press("KeyH");
@@ -156,6 +157,10 @@ try {
   assert(Math.abs(swipe.centered.pitch - swipe.before.pitch) < 0.01);
   assert(!swipe.aimed.driving);
   assert.notEqual(swipe.aimed.yaw, swipe.foot.yaw);
+  assert(
+    swipe.aimed.focus > swipe.foot.focus,
+    "Swipe did not engage shoulder aim",
+  );
   assert.equal(swipe.aimed.wanted, 0, "Aiming fired a shot");
   assert.deepEqual(
     swipe.paused,

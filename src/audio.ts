@@ -1,10 +1,45 @@
+import { random } from "./art";
+
 // The dashboard changes up every 42 km/h. Match those shifts even when the
 // car is coasting downhill, and keep reverse in first.
 export function gear(speed: number) {
   return 1 + Math.floor(Math.round(Math.abs(speed) * 3.6) / 42);
 }
 
+// Synthesize once per pistol. The short crack sits above a lower pressure
+// pulse, two mechanical clicks and a band-limited street reflection.
+function gunshot(context: BaseAudioContext, heavy: boolean) {
+  const index = Number(heavy);
+  const rate = context.sampleRate;
+  const buffer = context.createBuffer(1, Math.ceil(rate * 0.56), rate);
+  const pcm = buffer.getChannelData(0);
+  const rand = random(382 + index);
+  let low = 0,
+    mid = 0;
+  const decay = (t: number, d: number) => (t < 0 ? 0 : Math.exp(-t / d));
+  for (let i = 0; i < pcm.length; i++) {
+    const t = i / rate,
+      n = rand() * 2 - 1;
+    mid += (n - mid) * (1 - Math.exp(-12000 / rate));
+    low += (mid - low) * (1 - Math.exp(-1600 / rate));
+    const crack =
+      0.46 * n * decay(t, 0.007) + mid * decay(t, heavy ? 0.035 : 0.021);
+    const thump = Math.sin(
+      2 * Math.PI * ((heavy ? 63 : 101) * t + 2.7 * (1 - decay(t, 0.013))),
+    );
+    const body = (0.33 * thump + 1.5 * low) * decay(t, heavy ? 0.055 : 0.032);
+    const clicks =
+      (n - mid) * 0.16 * (decay(t - 0.032, 0.004) + decay(t - 0.084, 0.006));
+    const echo =
+      (low * 0.65 + mid * 0.1) *
+      (decay(t - 0.068, 0.11) + decay(t - 0.117, 0.078));
+    pcm[i] = 0.64 * Math.tanh(crack + body + clicks + echo);
+  }
+  return buffer;
+}
+
 export function createMix(ctx: BaseAudioContext) {
+  const reports: AudioBuffer[] = [];
   const master = ctx.createGain();
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -12;
@@ -134,9 +169,12 @@ export function createMix(ctx: BaseAudioContext) {
       burst(3600, force * 0.47, 0.12);
     },
     fire(heavy: boolean) {
-      burst(2400, 0.7, 0.12);
-      burst(510, 0.55, heavy ? 0.68 : 0.34);
-      thump(heavy ? 135 : 215, heavy ? 0.42 : 0.28, heavy ? 0.42 : 0.23);
+      const source = ctx.createBufferSource();
+      source.buffer = reports[Number(heavy)] ??= gunshot(ctx, heavy);
+      source.playbackRate.value = 0.96 + Math.random() * 0.08;
+      source.connect(master);
+      source.start();
+      return source;
     },
     step(speed: number) {
       thump(115 + Math.random() * 20, 0.04 + speed * 0.007, 0.13);

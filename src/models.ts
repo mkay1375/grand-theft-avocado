@@ -22,6 +22,7 @@ import { suspension } from "./suspension";
 import { detail } from "./districts";
 import { clamp, terrain } from "./city";
 import { preparePortraits, facialDetail, spectacles } from "./portraits";
+import { playerPortrait } from "./playerPortrait";
 import { tailor, jacket } from "./tailoring";
 
 export type Pose = {
@@ -33,7 +34,7 @@ export type Pose = {
   distance: number;
   time: number;
   dt: number;
-  occupied: boolean;
+  occupant: "player" | "traffic" | null;
 };
 export type Visual = {
   body: TransformNode;
@@ -132,18 +133,42 @@ function instance(file: string, parent: TransformNode) {
   }
   return { root, model };
 }
-// Pose the shared rig in local seat space and move it with the cabin.
-function seated(parent: TransformNode, index: number) {
-  const { root } = instance("casual-man", parent);
+const playerShirt = "#232933";
+let playerDriver: TransformNode | undefined;
+
+// Only one vehicle carries the player. Move one detailed seated rig between
+// cabins and leave the lightweight traffic drivers on their own seats.
+function driverSeat(parent: TransformNode, index: number) {
+  const seat = new TransformNode("seated driver", scene);
+  seat.parent = parent;
   const coupe = index === 8;
   const pickup = index === 5;
-  root.name = "seated driver";
-  root.scaling.setAll(coupe ? 0.82 : 0.88);
-  root.position.set(
+  seat.scaling.setAll(coupe ? 0.82 : 0.88);
+  seat.position.set(
     -0.365,
     coupe ? -0.32 : pickup || index === 6 ? -0.145 : -0.24,
     pickup ? -0.204 : 0.14,
   );
+  const traffic = seated(seat, false);
+  return (occupant: Pose["occupant"]) => {
+    seat.setEnabled(!!occupant);
+    if (!occupant) return;
+    traffic.setEnabled(occupant === "traffic");
+    if (occupant === "player") {
+      playerDriver ??= seated(seat, true);
+      if (playerDriver.parent !== seat) playerDriver.parent = seat;
+    }
+    if (playerDriver?.parent === seat)
+      playerDriver.setEnabled(occupant === "player");
+  };
+}
+
+function seated(seat: TransformNode, player: boolean) {
+  const { root } = instance("casual-man", seat);
+  if (player) {
+    const close = dress(root, "casual-man", playerShirt, -1, false);
+    close(true);
+  }
   for (const node of root.getChildTransformNodes()) {
     const s = node.name.endsWith("_R") ? 1 : -1;
     const pose = (x: number, y = 0, z = 0) =>
@@ -242,7 +267,7 @@ export function car(hex: string, index = 8, police = false): Visual {
       m.albedoTexture = plates;
     }
   }
-  const occupant = seated(chassis, index);
+  const seat = driverSeat(chassis, index);
   const reverse = reverseLights(root, file);
   const blink = police ? patrolTrim(chassis) : [];
   if (index === 0) taxiTrim(chassis);
@@ -334,10 +359,10 @@ export function car(hex: string, index = 8, police = false): Visual {
     },
     presentSuspension: ride.present,
     model: police ? "PATROL" : name,
-    animate({ time, dt, v, brake, handbrake, steer, distance, occupied }) {
+    animate({ time, dt, v, brake, handbrake, steer, distance, occupant }) {
       selectLevel(levels.length ? Math.min(detail(distance), 2) : -1);
       const level = lastLevel;
-      occupant.setEnabled(occupied && level <= 0);
+      seat(level <= 0 ? occupant : null);
       const accel = clamp((v - previous) / dt, -21, 14);
       previous = v;
       const curvature = Math.tan(steer) / wheelbase;
@@ -363,7 +388,7 @@ export function car(hex: string, index = 8, police = false): Visual {
           Quaternion.FromEulerAngles(0, 0, -steer * 10),
         );
       stop?.emissiveColor.set(brake ? 4.2 : 0.12, brake ? 0.065 : 0.003, 0.002);
-      reverse.setEnabled(occupied && v < -0.1);
+      reverse.setEnabled(!!occupant && v < -0.1);
       blink.forEach((lamp, i) =>
         lamp.setEnabled(Math.sin(time * 16) > 0 === (i === 0)),
       );
@@ -438,10 +463,13 @@ function closeUp(
   portrait.scaling.set(1.075, female ? 1.01 : 1.04, female ? 1.09 : 1.06);
   portrait.position.z = female ? 0.003 : 0.008;
   const complexion = surface("complexion");
-  complexion.albedoTexture = facialDetail(
-    portrait,
-    !female && !older && (id < 0 || id % 3 === 1),
-  );
+  complexion.albedoTexture =
+    id < 0
+      ? playerPortrait(
+          portrait,
+          parts.find((m) => m.material?.name.startsWith("Hair_")) as Mesh,
+        )
+      : facialDetail(portrait, !female && !older && id % 3 === 1);
   complexion.albedoColor.set(
     pigment.r / 0.638,
     pigment.g / 0.309,
@@ -494,29 +522,32 @@ function closeUp(
   };
 }
 
-export function person(hex: string, id = -1): Visual {
-  const file =
-    id < 0 ? "casual-man" : outfits[id < 18 ? id % 6 : id % outfits.length];
-  const body = new TransformNode(file, scene);
-  const { root, model } = instance(file, body);
-  const older = id >= 0 && !file.endsWith("-woman") && id % 5 === 1;
-  const width = id < 0 ? 1 : 0.94 + ((id * 7) % 9) * 0.034;
-  root.scaling.set(width, id < 0 ? 1 : 0.935 + ((id * 5) % 8) * 0.016, width);
+function dress(
+  root: TransformNode,
+  file: string,
+  hex: string,
+  id: number,
+  older: boolean,
+) {
   const suit = ["#3f4959", "#484c53", "#293349", "#514d44"][Math.abs(id) % 4];
-  const complexion = [
-    "#e0ad8e",
-    "#cf9270",
-    "#be8261",
-    "#8f563e",
-    "#ba7957",
-    "#d69c78",
-    "#a96f51",
-  ][id < 0 ? 1 : id % 7];
-  const hairColor = older
-    ? "#938984"
-    : ["#281b16", "#34261e", "#171411", "#39251c", "#562e22"][
-        id < 0 ? 2 : id % 5
-      ];
+  const complexion =
+    id < 0
+      ? "#ca8d76"
+      : [
+          "#e0ad8e",
+          "#cf9270",
+          "#be8261",
+          "#8f563e",
+          "#ba7957",
+          "#d69c78",
+          "#a96f51",
+        ][id % 7];
+  const hairColor =
+    id < 0
+      ? "#100f17"
+      : older
+        ? "#938984"
+        : ["#281b16", "#34261e", "#171411", "#39251c", "#562e22"][id % 5];
   const meshes = root.getChildMeshes();
   const head = root.getChildTransformNodes().find((n) => n.name === "Head")!;
   head.position.y -= file.endsWith("-woman") ? 0.026 : 0.019;
@@ -562,7 +593,19 @@ export function person(hex: string, id = -1): Visual {
   }
   if (covered)
     scarf(head, ["#3b3d56", "#7e3842", "#203637", "#bd9363"][id % 4]);
-  const close = closeUp(root, file, older, id);
+  return closeUp(root, file, older, id);
+}
+
+export function person(hex = playerShirt, id = -1): Visual {
+  const file =
+    id < 0 ? "casual-man" : outfits[id < 18 ? id % 6 : id % outfits.length];
+  const body = new TransformNode(file, scene);
+  const { root, model } = instance(file, body);
+  const older = id >= 0 && !file.endsWith("-woman") && id % 5 === 1;
+  const width = id < 0 ? 1 : 0.94 + ((id * 7) % 9) * 0.034;
+  root.scaling.set(width, id < 0 ? 1 : 0.935 + ((id * 5) % 8) * 0.016, width);
+  const meshes = root.getChildMeshes();
+  const close = dress(root, file, hex, id, older);
   const groups = model.animationGroups;
   const clips = ["Idle", "Walk", "Run"].map((key) =>
     groups.find((a) => a.name === key)!,
