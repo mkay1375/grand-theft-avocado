@@ -135,7 +135,7 @@ Older saves keep the same number of checkpoint rewards, including partial reward
 
 The green percentage under the speedometer shows the local grade in the direction of travel. Positive values indicate a climb. At rest it reads the slope ahead, and in reverse it reads the slope behind. A 6% climb gains 6 m per 100 horizontal metres. Gravity affects acceleration, coasting and braking. A stopped car holds its position.
 
-Carry speed over a crest to jump. Slow passes and dips keep the tyres on the road. Once all four wheels lift, the car keeps its momentum. Steering, throttle and braking have no effect until a tyre touches down. The same rules apply to traffic and patrol cars.
+Carry speed over a crest to jump. Slow passes and dips keep the tyres on the road. Once all four wheels lift, the car keeps its momentum. Steering, throttle and braking have no effect until a tyre touches down. The same rules apply to traffic and patrol cars. The first tyre to touch down triggers a single thump. Higher jumps and faster landings make it louder and deeper. The body pitches and rolls toward the landing surface, compresses over several frames and rebounds briefly while the tyres stay planted.
 
 ## Build and test
 
@@ -267,10 +267,10 @@ Car paint uses a shared metallic flake texture under a clear coat. The HDR envir
 
 Each model has its own mass, power, grip and wheelbase. Steering lock decreases with speed. The inside front wheel turns more sharply and each tyre spins according to its own radius and path through a corner. The handbrake locks the rear wheels. Holding the opposite pedal brakes to a stop before changing direction.
 
-Vehicle contact shadows follow the ground as the chassis leans. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. Portrait mode widens the camera view.
+Vehicle contact shadows follow the road even during a jump. They spread and soften as the car rises, including on Low graphics. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. Portrait mode widens the camera view.
 
 - `src/main.ts` runs the game loop, physics, input, AI, HUD and saves. The scene fades in on arrival and recovery while controls stay active.
-- `src/audio.ts` synthesizes the two-note horn, engine, tyres, passing traffic, sirens, impacts, gunshots and footsteps with Web Audio. Engine pitch follows the gear shown on the dashboard. Patrol sirens switch from a slow wail to a fast yelp at close range. The mixer decodes `src/street.mp3` once for six pedestrian screams and the vehicle explosion.
+- `src/audio.ts` synthesizes the two-note horn, engine, tyres, passing traffic, sirens, impacts, gunshots and footsteps with Web Audio. Engine pitch follows the gear shown on the dashboard. Patrol sirens switch from a slow wail to a fast yelp at close range. The mixer decodes `src/street.mp3` once for six pedestrian screams and the vehicle explosion. Cars share one decoded `src/landing.wav` sample with distance attenuation for nearby traffic.
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
 - `src/fades.ts` fades pedestrians, traffic, patrols and their shadows in at spawn and out as they move into the distance.
 - `src/graphics.ts` selects the rendering budget and adjusts Auto from frame timings. `src/graphicsMenu.ts` connects it to the loading screen and pause menu.

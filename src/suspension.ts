@@ -12,10 +12,17 @@ class Spring {
     this.speed = 0;
   }
 
-  step(dt: number, rest: number, load: number, omega: number, travel: number) {
+  step(
+    dt: number,
+    rest: number,
+    load: number,
+    omega: number,
+    travel: number,
+    damping: number,
+  ) {
     this.previous = this.value;
     this.speed +=
-      dt * omega * (omega * (rest + load - this.value) - 1.65 * this.speed);
+      dt * omega * (omega * (rest + load - this.value) - damping * this.speed);
     this.value += dt * this.speed;
     if (Math.abs(this.value - rest) > travel) {
       this.value = rest + Math.sign(this.value - rest) * travel;
@@ -122,6 +129,7 @@ export function suspension(
   chassis: TransformNode,
   wheels: Wheel[],
   height: (x: number, z: number) => number,
+  projectShadow?: (clearance: number, pitch: number, roll: number) => void,
 ) {
   // All detail levels share four footprints in FL, FR, RL, RR order.
   const corners = wheels
@@ -139,6 +147,14 @@ export function suspension(
     pitch = new Spring(),
     roll = new Spring();
   let clearance = 0,
+    previousClearance = 0,
+    roadPitch = 0,
+    roadRoll = 0,
+    previousPitch = 0,
+    previousRoll = 0,
+    peak = 0,
+    landing = 0,
+    settling = 0,
     airborne = false,
     lastSpeed = 0,
     ready = false;
@@ -154,6 +170,15 @@ export function suspension(
     chassis.position.y = heave.sample(back);
     chassis.rotation.x = pitch.sample(back) - body.rotation.x;
     chassis.rotation.z = roll.sample(back) - body.rotation.z;
+    // The displayed body can be halfway through takeoff or touchdown.
+    if (clearance || previousClearance) {
+      const { x, y, z } = body.position;
+      projectShadow?.(
+        back ? Math.max(0, y - height(x, z)) : clearance,
+        roadPitch + (previousPitch - roadPitch) * back,
+        roadRoll + (previousRoll - roadRoll) * back,
+      );
+    }
   }
 
   function update(dt: number, acceleration: number, lean: number, lod: number) {
@@ -196,8 +221,17 @@ export function suspension(
           2,
       );
     flight.step(ready ? dt : 0, body, tilt, bank);
+    // Reuse the sampled road angles for the shadow, even when the
+    // airborne pose below replaces the body's pitch and roll.
+    previousPitch = roadPitch;
+    previousRoll = roadRoll;
+    roadPitch = p;
+    roadRoll = r;
+    previousClearance = ready ? clearance : 0;
     clearance = flight.y - y;
-    airborne = flight.aboveRoad && !flight.onObstacle;
+    const wasAirborne = airborne;
+    const supported = !flight.aboveRoad || flight.onObstacle;
+    airborne = !supported;
     if (!ready) {
       previous.set(current);
       heave.reset(lift);
@@ -206,15 +240,33 @@ export function suspension(
       lastSpeed = 0;
       ready = true;
     } else {
-      // Solve heave relative to the moving road. Only a change of vertical
-      // speed loads the springs, so climbing at steady speed adds no sag.
+      // The first tyre can touch before the body reaches the support
+      // plane. Load heave only when the plane arrests the vertical motion.
+      if (settling > 0) settling = Math.max(0, settling - dt);
+      if (supported) {
+        const impact =
+          (flight.speed - lastSpeed) * (flight.onObstacle ? 1 : cp * cr);
+        if (peak && impact > 0) {
+          // A progressive bump stop absorbs the excess energy instead of
+          // exhausting all suspension travel in a single tick.
+          heave.speed -= impact / (1 + impact / 3);
+          settling = 0.4;
+        } else heave.speed -= impact;
+      }
+      // Allow one small rebound after a jump, keeping the usual damping
+      // on ordinary grade changes. The wheels still track their own floors.
+      heave.step(
+        dt,
+        flight.aboveRoad ? 0 : lift,
+        flight.aboveRoad ? 0 : -Math.abs(acceleration) * 0.0009,
+        15,
+        settling ? 0.075 : 0.055,
+        settling ? 0.94 : 1.65,
+      );
+      const damping = settling ? 1.1 : 1.65;
       if (flight.aboveRoad) {
-        // The axles unload in free fall. Only the change of velocity on
-        // contact compresses the springs, with travel limited by the stops.
-        if (flight.onObstacle) heave.speed -= flight.speed - lastSpeed;
-        heave.step(dt, 0, 0, 15, 0.055);
-        pitch.step(dt, flight.pitch, 0, 17, 0.05);
-        roll.step(dt, flight.roll, 0, 18, 0.065);
+        pitch.step(dt, flight.pitch, 0, 17, 0.05, damping);
+        roll.step(dt, flight.roll, 0, 18, 0.065, damping);
         body.position.y = flight.y;
         // Ease the axles back into the road plane near touchdown. Reuse
         // the four samples and limit extension so tyres leave the ground.
@@ -235,17 +287,34 @@ export function suspension(
           if (current[i] > -droop) airborne = false;
         }
       } else {
-        heave.speed -= (flight.speed - lastSpeed) * cp * cr;
-        heave.step(dt, lift, -Math.abs(acceleration) * 0.0009, 15, 0.055);
-        pitch.step(dt, tilt, acceleration * 0.00155, 17, 0.05);
-        roll.step(dt, bank, lean, 18, 0.065);
+        pitch.step(dt, tilt, acceleration * 0.00155, 17, 0.05, damping);
+        roll.step(dt, bank, lean, 18, 0.065, damping);
       }
       lastSpeed = flight.speed;
     }
+    // Only the first returning tyre triggers a landing. Measure the fall
+    // relative to the road so even an uphill jump can land hard.
+    landing = 0;
+    if (airborne) peak = Math.max(peak, clearance);
+    else if (wasAirborne && peak > 0) {
+      const drop = Math.max(0, peak - clearance);
+      const closing = Math.max(0, previousClearance - clearance) / dt;
+      landing = Math.min(
+        1,
+        0.65 * Math.sqrt(drop / 1.5) + (0.35 * closing) / 5.5,
+      );
+      // A low axle or corner takes the load first. Its upward reaction
+      // rotates the cabin toward the four-wheel support plane.
+      pitch.speed +=
+        ((flight.onObstacle ? 0 : tilt) - pitch.value) * 8 * landing;
+      roll.speed += ((flight.onObstacle ? 0 : bank) - roll.value) * 8 * landing;
+    }
+    if (supported) peak = 0;
     present(0);
   }
 
   function reset() {
+    peak = settling = 0;
     ready = false;
     update(0, 0, 0, level);
   }
@@ -258,6 +327,9 @@ export function suspension(
     },
     get clearance() {
       return clearance;
+    },
+    get landing() {
+      return landing;
     },
     get airborne() {
       return airborne;

@@ -34,8 +34,19 @@ const server = await createServer({
             lowest = Math.min(lowest, clearance);
           }
           const subject = (driver ?? player).body.position;
+          const ground = terrain.height(subject.x, subject.z);
+          const patch = shade.computeWorldMatrix(true);
+          const origin = patch.getTranslation();
+          const normal = Vector3.TransformNormal(new Vector3(0, 1, 0), patch);
+          const road = new Vector3(
+            -terrain.grade(subject.x, subject.z, 1, 0), 1,
+            -terrain.grade(subject.x, subject.z, 0, 1)
+          ).normalize();
           return { car: hero.body.position.z, camera: z, gap, count: axles.length,
-            lowest, shadow: shade.isVisible, elevation: subject.y, rise: subject.y - terrain.height(subject.x, subject.z),
+            lowest, elevation: subject.y, rise: subject.y - ground,
+            shadow: shade.isVisible && shade.isEnabled() ? shade.visibility : 0,
+            drift: Math.hypot(origin.x - subject.x, origin.y - ground, origin.z - subject.z),
+            tilt: Vector3.Distance(normal, road),
             distance: (x - subject.x) * sin(look) + (z - subject.z) * cos(look),
             eye: y - 2.73 - terrain.height(x, z),
             road: hero.body.rotation.x, cabin: hero.chassis.rotation.x,
@@ -136,6 +147,7 @@ const server = await createServer({
             if (!pose) throw Error("Missing draw");
             return { ...pose, ms, t, speed: hero.v, z: hero.z,
               yaw: hero.a, airborne: hero.suspension.airborne, charge: nitro.fraction,
+              landing: hero.suspension.landing,
               bodyY: hero.body.position.y, colliderY: hero.rb.translation().y,
               spring: hero.chassis.position.y,
               body: hero.body.position.z, physics: hero.rb.translation().z };
@@ -206,9 +218,24 @@ try {
   );
   assert(air.length > 60 && height > 0.45 && height < 1);
   assert(air.some((p) => p.lowest > 0.35 && p.eye > 0.15));
+  for (const [i, p] of jump.entries()) {
+    assert(
+      p.shadow > 0 && p.drift < 0.001 && p.tilt < 0.001,
+      "Contact shadow left the road " + JSON.stringify(p),
+    );
+    if (i)
+      assert(
+        Math.abs(p.shadow - jump[i - 1].shadow) < 0.06,
+        "Shadow popped during takeoff or landing",
+      );
+  }
   assert(
-    air.every((p) => !p.shadow) && reset.shadow,
-    "Floating contact shadow",
+    air.some((p) => p.shadow < 0.8),
+    "Shadow did not soften with height",
+  );
+  assert(
+    jump.at(-1).shadow === 1 && reset.shadow === 1 && reset.drift < 0.001,
+    "Landing or recovery retained the jump shadow",
   );
   assert(air[0].pitch > air.at(-1).pitch + 0.05, "Nose stayed up");
   for (const p of air) {
@@ -226,6 +253,12 @@ try {
     );
   }
   const landing = jump.slice(jump.lastIndexOf(air.at(-1)) + 1);
+  assert(landing[0].landing > 0 && reset.landing === 0);
+  assert.equal(
+    new Set(jump.filter((p) => p.landing).map((p) => p.t)).size,
+    1,
+    "Expected one landing tick, regardless of render rate",
+  );
   assert(
     landing.some((p) => p.spring < -0.02),
     "No landing compression",

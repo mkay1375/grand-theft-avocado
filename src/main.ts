@@ -455,7 +455,7 @@ function openAudio() {
     const mix = createMix(context);
     void mix
       .loadSamples()
-      .catch((e) => console.warn("Street audio unavailable", e));
+      .catch((e) => console.warn("Audio sample unavailable", e));
     return { context, mix };
   } catch {
     return undefined;
@@ -855,7 +855,7 @@ function resetEffects() {
   stopNitro();
   boostCamera(0, false, false);
   clearExplosions();
-  mix?.stopVoices();
+  mix?.stopSamples();
   silenceShots();
   effects.clear();
   queued = undefined;
@@ -1640,13 +1640,15 @@ function step(dt: number) {
         o.body.rotation.z = slope.roll;
       }
       const distance = dist(o.x, o.z, f.x, f.z);
+      let visibility = 1;
       if (o.fade) {
         o.age += dt;
-        const visibility = Math.min(
-          smoothstep(o.age, 0, 0.65),
-          1 - smoothstep(distance, 122, recycleDistance),
-        );
-        o.fade(o.ai ? visibility : 1);
+        if (o.ai)
+          visibility = Math.min(
+            smoothstep(o.age, 0, 0.65),
+            1 - smoothstep(distance, 122, recycleDistance),
+          );
+        o.fade(visibility);
       }
       // Face the direction of travel without rotating the camera or
       // changing input. A blocked player should settle back to idle.
@@ -1684,7 +1686,10 @@ function step(dt: number) {
           !o.suspension?.airborne &&
           !!down("Space", "handbrake"),
         distance,
+        visibility,
       });
+      if (!muted && !failed && o.suspension?.landing)
+        mix?.land(o.suspension.landing, distance);
       o.rb.setTranslation(vec(o.x, o.z, o.body.position.y), true);
     }
   if (driver && !failed) nitro.passes(driver, cars);

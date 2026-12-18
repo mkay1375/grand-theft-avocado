@@ -40,6 +40,10 @@ The last sound layers a short car explosion with a deeper blast.
 qubodup / Ñado • Explosion 1 (Burning Car rec by Ñado) • https://freesound.org/people/qubodup/sounds/843247/
 SamsterBirdies • Explosion large • https://freesound.org/people/SamsterBirdies/sounds/587886/
 
+The landing.wav effect mixes filtered, pitch-adjusted excerpts of two CC0 recordings.
+orlandorizo • Car rolling on asphalt .wav • https://freesound.org/people/orlandorizo/sounds/591079/
+Breviceps • Passing car + road bump • https://freesound.org/people/Breviceps/sounds/508170/
+
 Tehran streets, parks, boundaries and routing data © OpenStreetMap contributors
 Open Database License 1.0 • https://www.openstreetmap.org/copyright
 Derived data in roads.json, north.json and tehran/ (see tehran/index.json).
