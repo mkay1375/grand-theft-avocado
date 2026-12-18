@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { preview } from "vite";
 import { chromium } from "playwright";
+import { expectedAsset } from "./expectedAsset.mjs";
 
 // Exercise the production page including WebGL creation and real reloads.
 const server = await preview({
@@ -33,9 +34,9 @@ try {
   const save = () =>
     page.evaluate(() => localStorage.getItem("avocado.tehran.v1"));
 
-  // Block the first boot so the recovery button has to work without main.ts.
+  // The Low shortcut must work even when the game cannot finish booting.
   await page.route(
-    "**/north.json",
+    url + expectedAsset("north.json"),
     (route) => route.fulfill({ status: 503, json: {} }),
     { times: 1 },
   );

@@ -284,6 +284,9 @@ aside {
   font: var(--sport);
   font-size: 24px;
 }
+#fps:empty {
+  display: none;
+}
 #fps {
   position: absolute;
   bottom: calc(100% + 6px);
