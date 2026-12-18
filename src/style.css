@@ -844,9 +844,15 @@ footer {
   align-items: center;
   gap: 8px;
 }
-#actions button {
+#actions button,
+#horn {
   width: var(--pad);
   height: var(--pad);
+}
+#horn {
+  position: absolute;
+  left: calc(var(--left) + 2.22 * var(--pad) + 10px);
+  bottom: calc(var(--bottom) + 1.22 * var(--pad) + 8px);
 }
 #actions #gas,
 #actions #fire {

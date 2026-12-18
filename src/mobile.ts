@@ -2,6 +2,7 @@ interface Actions {
   pause(): void;
   interact(): void;
   swap(): void;
+  honk(): void;
   fire(): void;
   look(dx: number, dy: number): void;
   audio(): void;
@@ -18,6 +19,7 @@ export function touchControls(actions: Actions) {
     y: 0,
     held: (id: string) => held.has(id),
     clear,
+    release,
     setDriving(driving: boolean) {
       clear();
       panel.classList.toggle("walking", !driving);
@@ -67,7 +69,7 @@ export function touchControls(actions: Actions) {
   }
 
   // Each finger owns its control until it lifts, even outside the button.
-  for (const id of ["stick", "gas", "brake", "handbrake", "fire"]) {
+  for (const id of ["stick", "gas", "brake", "handbrake", "horn", "fire"]) {
     const target = el(id);
     let x = 0,
       y = 0;
@@ -77,6 +79,7 @@ export function touchControls(actions: Actions) {
       held.set(id, e.pointerId);
       target.classList.add("held");
       if (id === "stick") moveStick(e);
+      if (id === "horn") actions.honk();
       if (id === "fire") {
         x = e.clientX;
         y = e.clientY;
