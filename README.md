@@ -78,6 +78,7 @@ npm run build
 npm test
 node tools/health.mjs
 node tools/servicePoints.mjs
+node tools/services.mjs
 node tools/loading.mjs
 node tools/curves.mjs
 node tools/suspension.mjs

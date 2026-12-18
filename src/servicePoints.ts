@@ -102,16 +102,15 @@ function symbol(color: string, path: string) {
     ctx.fill((shape ??= new Path2D(path)));
   };
 }
+export const wrench =
+  "M-8 5L0 -3Q-2 -10 6 -10L2 -6L6 -2L10 -6Q10 2 3 0L-5 8Q-9 10 -8 5Z";
 const symbols = {
   juice: symbol(
     "#ffad52",
     "M-7 -4h14l-2 13h-10z M-8 -8h7l3 -4h5v3h-4l-1 1h6v3h-16z",
   ),
   pharmacy: symbol("#57ffad", "M-3 -9h6v6h6v6h-6v6h-6v-6h-6v-6h6z"),
-  garage: symbol(
-    "#70d8ff",
-    "M-8 5L0 -3Q-2 -10 6 -10L2 -6L6 -2L10 -6Q10 2 3 0L-5 8Q-9 10 -8 5Z",
-  ),
+  garage: symbol("#70d8ff", wrench),
 };
 
 // The radar is already in world space. Keep the nearest visible symbol of

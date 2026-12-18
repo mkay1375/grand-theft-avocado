@@ -2,12 +2,12 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Batch } from "./batches";
-import { storey, levelsAt } from "./art";
+import { paint, storey, levelsAt } from "./art";
 import type { Thing } from "./city";
 import { Shape } from "./geometry";
 import { blend, scene, surface, mobile } from "./render";
 import { shopMix, storefronts } from "./shopMix";
-import { repairBay } from "./servicePoints";
+import { repairBay, wrench } from "./servicePoints";
 
 // One reusable vertex buffer per visible district, not one draw per sign.
 // Positions, normals and UVs only change with the surrounding scenery.
@@ -144,13 +144,36 @@ function fixtures(batch: AddBatch, neutral: ReturnType<typeof surface>) {
     .box("#57ffad", -3.23, 2.82, 0.42, 0.16, 0.68, 0.11)
     .box("#57ffad", -3.23, 2.82, 0.42, 0.68, 0.16, 0.11);
   // Share one illuminated wrench sign across all active garage shutters.
-  const ink = "#132b35";
+  const fascia = surface(
+    "repair sign",
+    "#ffffff",
+    paint(512, 96, (c) => {
+      c.fillStyle = "#102639";
+      c.fillRect(0, 0, 512, 96);
+      c.fillStyle = "#105284";
+      c.fillRect(5, 5, 502, 86);
+      c.fillStyle = "#70d8ff";
+      c.fillRect(5, 5, 87, 86);
+      c.fillRect(92, 83, 415, 8);
+      c.font = "700 64px Vazirmatn";
+      c.textAlign = "center";
+      c.fillStyle = "#fff8de";
+      c.fillText("تعمیرگاه خودرو", 299, 61, 380);
+      c.translate(48, 48);
+      c.scale(3.2, 3.2);
+      c.fillStyle = "#102639";
+      c.fill(new Path2D(wrench));
+    }),
+  );
+  fascia.unlit = true;
   const garage = new Shape()
-    .box(ink, 0, 2.77, 0.16, 5.6, 1.08, 0.12)
-    .box("#70d8ff", 0, 2.77, 0.24, 5.48, 0.96, 0.08)
-    .box(ink, -0.23, 2.77, 0.3, 1.6, 0.22, 0.05)
-    .box(ink, 0.54, 2.77, 0.3, 0.27, 0.64, 0.05);
-  for (const y of [2.52, 3.02]) garage.box(ink, 0.85, y, 0.3, 0.43, 0.15, 0.05);
+    .box("#ffffff", 0, 2.77, 0.18, 5.6, 1.08, 0.22, 0, 0)
+    .quad(
+      [-2.8, 2.23, 0.3],
+      [2.8, 2.23, 0.3],
+      [2.8, 3.31, 0.3],
+      [-2.8, 3.31, 0.3],
+    );
   const canopy = (color: string) => {
     const canopy = new Shape();
     for (let k = 0; k < 14; k++) {
@@ -189,7 +212,7 @@ function fixtures(batch: AddBatch, neutral: ReturnType<typeof surface>) {
     pane: batch(pane.mesh(glass, false)),
     lamps: batch(light.mesh(lamps, false, false)),
     cross: batch(cross.mesh(lamps, false, false)),
-    garage: batch(garage.mesh(lamps, false, false)),
+    garage: batch(garage.mesh(fascia, false, false)),
     green: canopy("#205847"),
     red: canopy("#9f3b2e"),
     produce: batch(produce.mesh(neutral)),
