@@ -102,7 +102,7 @@ try {
   assert.match(await page.innerText("#model"), /AZAR/);
   assert.equal((await saved()).waypoint, undefined);
   assert.equal((await saved()).stage, 0);
-  assert.equal(await page.innerText("#cash"), "1,250,000 IRR");
+  assert.equal(await page.innerText("#cash"), "125,000 Toman");
   // A transient street-layer failure should heal without leaving this view.
   await press("h");
   const detail = "**/tehran/-4_6.json*";
@@ -164,7 +164,7 @@ try {
     () => parseInt(document.querySelector("#meters").textContent) < 90,
   );
   assert(parseInt(await phone.innerText("#meters")) >= 19);
-  assert.equal(await phone.innerText("#cash"), "1,250,000 IRR");
+  assert.equal(await phone.innerText("#cash"), "125,000 Toman");
   assert.deepEqual(errors, []);
   console.log(
     "Map gestures, saved waypoints, rerouting, cancellation and fast travel passed",

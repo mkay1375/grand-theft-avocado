@@ -31,7 +31,7 @@ import {
   regenerate,
   repairSpeed,
   type ServiceKind,
-  rials,
+  tomans,
   transferHP,
   useKit,
 } from "./health";
@@ -400,13 +400,13 @@ function fragments(dt: number) {
     if (w.age > 5) clearWreck(w);
   }
 }
-const reward = 500_000;
+const reward = 50_000;
 let t = 0,
   policeTrackUntil = 0,
   lastPoliceContact = -Infinity,
   lastHit = -Infinity,
   wanted = 0,
-  cash = 1_250_000,
+  cash = 125_000,
   kit = false,
   msgUntil = 0,
   gun = 0,
@@ -493,7 +493,7 @@ function completeService(kind: ServiceKind) {
       : kind === "juice"
         ? "Avocado shake"
         : "First aid kit";
-  message(label + " · −" + rials(price));
+  message(label + " · −" + tomans(price));
   mix?.chime(940);
 }
 function requestService() {
@@ -626,7 +626,7 @@ function recover() {
   lastPoliceContact = -Infinity;
   loadPhysics(-22, 523);
   resetRoute();
-  message(fee ? "Shariati Street · −" + rials(fee) : "Shariati Street");
+  message(fee ? "Shariati Street · −" + tomans(fee) : "Shariati Street");
 }
 async function travelTo(target: Point, signal: AbortSignal) {
   const f = driver ?? player;
@@ -978,7 +978,9 @@ function pause() {
   if (paused) {
     silenceExplosions();
     const fee = recoveryCost();
-    el("recover").textContent = fee ? "Recover · " + rials(fee) : "Recover car";
+    el("recover").textContent = fee
+      ? "Recover · " + tomans(fee)
+      : "Recover car";
     silenceShots();
     menu.showModal();
     if (!path.length && !routePending) planRoute(driver ?? player);
@@ -1580,7 +1582,7 @@ function save() {
       saveKey,
       JSON.stringify({
         cash,
-        currency: "IRR",
+        currency: "TOMAN",
         kit,
         stage,
         // Local graph nodes also carry cyclic links to their neighbours.
@@ -1610,11 +1612,14 @@ try {
       inside(pin.x, pin.z)
     )
       waypoint = waypointAt(pin);
-    // Older saves used 1,250 starting units and a 500-unit reward.
+    // Unmarked saves started at 1,250 units, before balances were in rials.
     const legacy = progress.currency === undefined;
-    cash = legacy ? progress.cash * 1000 : progress.cash;
+    const inRials = progress.currency === "IRR";
+    cash = progress.cash;
+    if (legacy) cash *= 100;
+    else if (inRials) cash /= 10;
     restoreDamage(progress.broken);
-    if (legacy) save();
+    if (legacy || inRials) save();
   }
 } catch {
   /* Ignore incomplete saves. */
@@ -1626,9 +1631,9 @@ el("reset").onclick = () => {
   location.reload();
 };
 function updateBalance() {
-  el("cash").textContent = rials(cash);
+  el("cash").textContent = tomans(cash);
   el("task").textContent =
-    "Reach " + stops[stage].name + " for " + rials(reward);
+    "Reach " + stops[stage].name + " for " + tomans(reward);
 }
 updateBalance();
 const goal = () => waypoint ?? stops[stage].node;
@@ -1668,7 +1673,7 @@ function navigate(f: Actor) {
     if (!waypoint) resetRoute();
     save();
     updateBalance();
-    message("Earned " + rials(reward) + " • Next stop " + stops[stage].name);
+    message("Earned " + tomans(reward) + " • Next stop " + stops[stage].name);
     mix?.chime(900);
   }
   planRoute(f);

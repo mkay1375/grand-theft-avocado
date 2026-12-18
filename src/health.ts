@@ -1,7 +1,7 @@
 export const playerHP = 200;
 export const npcHP = 100;
 export const repairSpeed = 0.6;
-const fullRepair = 300_000;
+const fullRepair = 30_000;
 const shakeHP = playerHP * 0.3;
 
 // Change the car's capacity without changing its condition. Repeated
@@ -31,8 +31,8 @@ export function recoveryFee(
   return Math.max(0, Math.min(fullRepair, cash));
 }
 
-export function rials(amount: number) {
-  return amount.toLocaleString("en-US") + " IRR";
+export function tomans(amount: number) {
+  return amount.toLocaleString("en-US") + " Toman";
 }
 
 export type ServiceKind = "juice" | "pharmacy" | "garage";
@@ -53,21 +53,21 @@ export function offer(kind: ServiceKind, state: State) {
   switch (kind) {
     case "juice":
       label = "Avocado shake";
-      price = 50_000;
+      price = 5_000;
       hint = "+30% · ";
       if (hp >= playerHP) reason = "Full health";
       break;
     case "pharmacy":
       label = "First aid kit";
-      price = 150_000;
+      price = 15_000;
       hint = "+50% · ";
       if (kit) reason = "Already carrying one";
       break;
     case "garage":
       label = "Repair car";
-      // Round up to whole thousands, including for very small dents.
+      // Round up to the next 100 tomans, even for very small dents.
       const missing = playerHP - Math.max(0, Math.min(playerHP, carHP));
-      price = Math.ceil((missing * fullRepair) / playerHP / 1000) * 1000;
+      price = Math.ceil((missing * fullRepair) / playerHP / 100) * 100;
       if (carHP <= 0) reason = "Wrecked";
       else if (carHP >= playerHP) reason = "No damage";
       else if (wanted > 0) reason = "Lose the police";
@@ -75,13 +75,13 @@ export function offer(kind: ServiceKind, state: State) {
       break;
   }
   if (hp <= 0) reason = "Down";
-  if (!reason && cash < price) reason = "Need " + rials(price);
+  if (!reason && cash < price) reason = "Need " + tomans(price);
   return {
     kind,
     label,
     price,
     disabled: !!reason,
-    detail: reason || hint + rials(price),
+    detail: reason || hint + tomans(price),
   };
 }
 

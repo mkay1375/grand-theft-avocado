@@ -30,7 +30,7 @@ try {
   await page.waitForSelector("#load", { state: "detached" });
   await page.waitForSelector("#model:not(:empty)");
   const balance = () => page.locator("#cash").textContent();
-  assert.equal(await balance(), "1,250,000 IRR");
+  assert.equal(await balance(), "125,000 Toman");
   assert(await page.locator("#stars").isHidden());
   const press = (key) => page.keyboard.press(key);
   const wait = async (s) => page.waitForFunction(s, null, { timeout: 15000 });
@@ -56,7 +56,7 @@ try {
   await page.waitForSelector("#menu[open]");
   assert.equal(
     await page.locator("#task").textContent(),
-    "Reach Tajrish Square for 500,000 IRR",
+    "Reach Tajrish Square for 50,000 Toman",
   );
   await page.screenshot({ path: "/tmp/overview.png" });
   await press("Escape");
@@ -81,25 +81,35 @@ try {
   const saved = await readSave();
   console.log("Damage save", saved);
   assert(saved?.broken.length > 0);
-  assert.equal(saved.currency, "IRR");
-  await page.evaluate((broken) => {
-    localStorage.setItem(
-      "avocado.tehran.v1",
-      JSON.stringify({ cash: 1750, stage: 1, broken }),
+  assert.equal(saved.currency, "TOMAN");
+  for (const previous of [
+    { cash: 1750 },
+    { cash: 1_750_000, currency: "IRR", kit: true },
+  ]) {
+    await page.evaluate(
+      (progress) => {
+        localStorage.setItem("avocado.tehran.v1", JSON.stringify(progress));
+      },
+      { ...previous, stage: 1, broken: saved.broken },
     );
-  }, saved.broken);
-  for (let i = 0; i < 2; i++) {
-    await page.reload();
-    await page.waitForSelector("#model:not(:empty)");
-    assert.equal(await balance(), "1,750,000 IRR");
-    assert.deepEqual(await readSave(), { ...saved, cash: 1_750_000, stage: 1 });
+    for (let i = 0; i < 2; i++) {
+      await page.reload();
+      await page.waitForSelector("#model:not(:empty)");
+      assert.equal(await balance(), "175,000 Toman");
+      assert.deepEqual(await readSave(), {
+        ...saved,
+        cash: 175_000,
+        stage: 1,
+        kit: previous.kit ?? false,
+      });
+    }
   }
-  console.log("Legacy rial migration and reload passed");
+  console.log("Legacy and rial balances converted to tomans exactly once");
   await press("h");
   await page.getByText("Save data", { exact: true }).click();
   await page.locator("#reset").click();
   await page.waitForSelector("#model:not(:empty)");
-  assert.equal(await balance(), "1,250,000 IRR");
+  assert.equal(await balance(), "125,000 Toman");
   assert.equal(
     await page.evaluate(() => localStorage.getItem("avocado.tehran.v1")),
     null,

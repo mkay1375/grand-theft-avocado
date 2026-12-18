@@ -28,15 +28,15 @@ assert.equal(useKit(0), 0);
 assert.equal(useKit(25), 125);
 assert.equal(useKit(175), playerHP);
 
-assert.equal(recoveryFee(500_000, 200, 200), 0);
-assert.equal(recoveryFee(500_000, 200, 180), 300_000);
-assert.equal(recoveryFee(100_000, 90, 200), 100_000);
+assert.equal(recoveryFee(50_000, 200, 200), 0);
+assert.equal(recoveryFee(50_000, 200, 180), 30_000);
+assert.equal(recoveryFee(10_000, 90, 200), 10_000);
 assert.equal(recoveryFee(0, 0, 0), 0);
 
 const state = Object.freeze({
   hp: 100,
   carHP: 110,
-  cash: 300_000,
+  cash: 30_000,
   kit: false,
   wanted: 0,
   speed: 0,
@@ -50,11 +50,15 @@ for (const kind of ["juice", "pharmacy", "garage"]) {
   blocked(kind, { hp: 0 });
   blocked(kind, { cash: offer(kind, state).price - 1 });
 }
-assert.equal(offer("juice", state).detail, "+30% · 50,000 IRR");
+assert.equal(offer("juice", state).detail, "+30% · 5,000 Toman");
+assert.equal(
+  offer("pharmacy", { ...state, cash: 0 }).detail,
+  "Need 15,000 Toman",
+);
 assert.deepEqual(purchase("juice", state), {
   hp: 160,
   carHP: 110,
-  cash: 250_000,
+  cash: 25_000,
   kit: false,
 });
 assert.equal(purchase("juice", { ...state, hp: 199 }).hp, playerHP);
@@ -63,7 +67,7 @@ blocked("juice", { hp: playerHP });
 assert.deepEqual(purchase("pharmacy", { ...state, hp: playerHP }), {
   hp: playerHP,
   carHP: 110,
-  cash: 150_000,
+  cash: 15_000,
   kit: true,
 });
 blocked("pharmacy", { kit: true });
@@ -71,13 +75,13 @@ blocked("pharmacy", { kit: true });
 assert.deepEqual(purchase("garage", { ...state, kit: true }), {
   hp: 100,
   carHP: playerHP,
-  cash: 165_000,
+  cash: 16_500,
   kit: true,
 });
-// Keep exact-thousand quotes stable even near full health.
-assert.equal(offer("garage", { ...state, carHP: 198 }).price, 3_000);
-assert.equal(offer("garage", { ...state, carHP: 199.9 }).price, 1_000);
-assert.equal(offer("garage", { ...state, carHP: 0.01 }).price, 300_000);
+// Round small dents up to 100 tomans without increasing exact quotes.
+assert.equal(offer("garage", { ...state, carHP: 198 }).price, 300);
+assert.equal(offer("garage", { ...state, carHP: 199.9 }).price, 100);
+assert.equal(offer("garage", { ...state, carHP: 0.01 }).price, 30_000);
 blocked("garage", { carHP: 0 });
 blocked("garage", { carHP: playerHP });
 blocked("garage", { wanted: 0.01 });

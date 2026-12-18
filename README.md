@@ -1,6 +1,6 @@
 # Grand Theft Avocado
 
-A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set across all 22 districts of Tehran. Start on Shariati Street with 1,250,000 IRR and follow the yellow route to earn 500,000 IRR at each checkpoint. The first four stops are Tajrish Square, Valiasr Street, Darband Street and Shariati Street. The circuit continues through Sadr, Imam Ali, Ajudaniyeh, Jamshidieh, Qeytarieh, Darband Square, Velenjak, Evin and Parkway. From Parkway the route visits one checkpoint in each of the 22 districts and loops back to Tajrish. Press H or tap Pause for the city map. The numbered circles identify districts, the green arrow shows your position and the yellow line leads to the next stop. Choose North map for a closer look when the car and the route are both in the original area.
+A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set across all 22 districts of Tehran. Start on Shariati Street with 125,000 Toman and follow the yellow route to earn 50,000 Toman at each checkpoint. The first four stops are Tajrish Square, Valiasr Street, Darband Street and Shariati Street. The circuit continues through Sadr, Imam Ali, Ajudaniyeh, Jamshidieh, Qeytarieh, Darband Square, Velenjak, Evin and Parkway. From Parkway the route visits one checkpoint in each of the 22 districts and loops back to Tajrish. Press H or tap Pause for the city map. The numbered circles identify districts, the green arrow shows your position and the yellow line leads to the next stop. Choose North map for a closer look when the car and the route are both in the original area.
 
 ## Map and fast travel
 
@@ -107,19 +107,19 @@ Use the radar to find nearby services. Approach a storefront from the street and
 
 | Radar | Service | Cost |
 | --- | --- | --- |
-| Orange cup | Walk to a juice bar for an avocado shake that restores up to 60 HP. | 50,000 IRR |
-| Green cross | Buy one first aid kit at a pharmacy. Use it later on foot to restore up to 100 HP. | 150,000 IRR |
-| Blue wrench | Lose any wanted stars and stop by a garage for a three-second repair. Pay only when it finishes. | Up to 300,000 IRR, proportional to damage |
+| Orange cup | Walk to a juice bar for an avocado shake that restores up to 60 HP. | 5,000 Toman |
+| Green cross | Buy one first aid kit at a pharmacy. Use it later on foot to restore up to 100 HP. | 15,000 Toman |
+| Blue wrench | Lose any wanted stars and stop by a garage for a three-second repair. Pay only when it finishes. | Up to 30,000 Toman, proportional to damage |
 
-Manual recovery returns you to Shariati Street in the original car. If you or your car need healing or repairs, it costs 300,000 IRR or your remaining balance, whichever is less. Automatic recovery after a wreck or knockout is free.
+Manual recovery returns you to Shariati Street in the original car. If you or your car need healing or repairs, it costs 30,000 Toman or your remaining balance, whichever is less. Automatic recovery after a wreck or knockout is free.
 
 Crashing into cars or destroying scenery in a collision still causes damage but leaves your wanted level unchanged.
 
 Stealing a vehicle, firing a shot or hitting a pedestrian raises your wanted level up to five stars. Police track your position for 10 seconds after each crime. After that, only patrols within 50 meters can track you. Keep clear of patrols and avoid new crimes to lose stars. The stars disappear when your wanted level reaches zero.
 
-Local storage keeps your active waypoint, checkpoint progress, the rial balance, your first aid kit and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
+Local storage keeps your active waypoint, checkpoint progress, your balance, your first aid kit and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
 
-The HUD, checkpoint rewards and pause menu show Iranian rials with English digits and the IRR currency code. Existing saves automatically receive 1,000 game rials per old currency unit once, preserving the number of checkpoints earned.
+The game shows amounts in tomans. When you load an older save, the game converts your balance once at 10 rials per toman. Saves from before the switch to rials receive 100 tomans per original unit.
 
 The green percentage under the speedometer shows the local grade in the direction of travel. Positive values indicate a climb. At rest it reads the slope ahead, and in reverse it reads the slope behind. A 6% climb gains 6 m per 100 horizontal metres. Gravity affects acceleration, coasting and braking. A stopped car holds its position.
 

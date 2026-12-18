@@ -77,23 +77,23 @@ try {
   await injure(180);
   await visit("juice");
   await press("e");
-  await check(80, 1_200_000);
+  await check(80, 120_000);
   await visit("pharmacy");
   await service.tap();
-  await check(80, 1_050_000, { kit: true });
+  await check(80, 105_000, { kit: true });
   assert(await service.isDisabled());
   await press("e");
-  await check(80, 1_050_000, { kit: true });
+  await check(80, 105_000, { kit: true });
 
   await page.reload();
   await ready();
   await press("f");
   await injure(170);
-  await check(30, 1_050_000, { kit: true });
+  await check(30, 105_000, { kit: true });
   await kit.tap();
-  await check(130, 1_050_000);
+  await check(130, 105_000);
   await press("q");
-  await check(130, 1_050_000);
+  await check(130, 105_000);
   assert(await kit.isHidden());
   assert.equal(
     await page.evaluate(
@@ -104,7 +104,7 @@ try {
   await visit("pharmacy");
   await press("e");
   await press("q");
-  await check(200, 900_000);
+  await check(200, 90_000);
 
   await press("r");
   await injure(100);
@@ -112,27 +112,27 @@ try {
   await visit("garage");
   assert(await service.isDisabled());
   await press("e");
-  await check(100, 900_000);
+  await check(100, 90_000);
   await page.evaluate(() => window.sim.setWanted(0));
-  await check(100, 900_000);
+  await check(100, 90_000);
   await service.tap();
-  await check(100, 900_000, { repairing: true, ticks: 30 });
+  await check(100, 90_000, { repairing: true, ticks: 30 });
   await injure(20);
-  await check(80, 900_000, { ticks: 1 });
+  await check(80, 90_000, { ticks: 1 });
 
   // The new quote is charged once, on the very last tick.
-  assert.equal(await service.locator("small").textContent(), "180,000 IRR");
+  assert.equal(await service.locator("small").textContent(), "18,000 Toman");
   await press("e");
-  await check(80, 900_000, { repairing: true, ticks: 179 });
-  await check(200, 720_000, { ticks: 1 });
+  await check(80, 90_000, { repairing: true, ticks: 179 });
+  await check(200, 72_000, { ticks: 1 });
   await press("e");
-  await check(200, 720_000);
+  await check(200, 72_000);
 
   await injure(10);
   await press("r");
-  await check(200, 420_000);
+  await check(200, 42_000);
   await injure(200);
-  await check(200, 420_000, { ticks: 100 });
+  await check(200, 42_000, { ticks: 100 });
   assert.deepEqual(errors, []);
   console.log(
     "Shakes, saved kits, interrupted and completed repairs, and recovery passed",
