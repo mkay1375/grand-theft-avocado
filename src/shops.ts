@@ -6,7 +6,8 @@ import { storey, levelsAt } from "./art";
 import type { Thing } from "./city";
 import { Shape } from "./geometry";
 import { blend, scene, surface, mobile } from "./render";
-import { shopMix, storefrontSlot } from "./shopMix";
+import { shopMix, storefronts } from "./shopMix";
+import { repairBay } from "./servicePoints";
 
 // One reusable vertex buffer per visible district, not one draw per sign.
 // Positions, normals and UVs only change with the surrounding scenery.
@@ -142,6 +143,14 @@ function fixtures(batch: AddBatch, neutral: ReturnType<typeof surface>) {
   const cross = new Shape()
     .box("#57ffad", -3.23, 2.82, 0.42, 0.16, 0.68, 0.11)
     .box("#57ffad", -3.23, 2.82, 0.42, 0.68, 0.16, 0.11);
+  // Share one illuminated wrench sign across all active garage shutters.
+  const ink = "#132b35";
+  const garage = new Shape()
+    .box(ink, 0, 2.77, 0.16, 5.6, 1.08, 0.12)
+    .box("#70d8ff", 0, 2.77, 0.24, 5.48, 0.96, 0.08)
+    .box(ink, -0.23, 2.77, 0.3, 1.6, 0.22, 0.05)
+    .box(ink, 0.54, 2.77, 0.3, 0.27, 0.64, 0.05);
+  for (const y of [2.52, 3.02]) garage.box(ink, 0.85, y, 0.3, 0.43, 0.15, 0.05);
   const canopy = (color: string) => {
     const canopy = new Shape();
     for (let k = 0; k < 14; k++) {
@@ -180,6 +189,7 @@ function fixtures(batch: AddBatch, neutral: ReturnType<typeof surface>) {
     pane: batch(pane.mesh(glass, false)),
     lamps: batch(light.mesh(lamps, false, false)),
     cross: batch(cross.mesh(lamps, false, false)),
+    garage: batch(garage.mesh(lamps, false, false)),
     green: canopy("#205847"),
     red: canopy("#9f3b2e"),
     produce: batch(produce.mesh(neutral)),
@@ -210,35 +220,24 @@ export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
     const sx = o.d / 16,
       sy = o.h / levels / storey,
       sz = o.w / 16;
-    for (const side of [-1, 1]) {
-      const a = o.a + (side * Math.PI) / 2,
-        c = Math.cos(a),
-        s = Math.sin(a);
-      for (const right of [false, true]) {
-        const x = (right ? 4 : -4) * sx,
-          z = 8 * sz;
-        const center = {
-          ...o,
-          x: o.x + x * c + z * s,
-          z: o.z - x * s + z * c,
-          a,
-        };
-        const slot = storefrontSlot(o.x, o.z, district, variant, side, right);
-        fronts.add(center, slot, sx, sy, sz);
-        if (slot >= 15 || lod !== 0) continue;
-        const trade = shopMix[district - 1][slot];
-        items.frames.add(center, sx, sy, sz);
-        items.pane.add(center, sx, sy, sz);
-        items.lamps.add(center, sx, sy, sz);
-        if (trade === "pharmacy") items.cross.add(center, sx, sy, sz);
-        if (trade === "cafe" || trade === "florist")
-          items.green.add(center, sx, sy, sz);
-        if (trade === "kitchen" || trade === "juice")
-          items.red.add(center, sx, sy, sz);
-        if (trade === "produce" || trade === "nuts")
-          items.produce.add(center, sx, sy, sz);
-      }
-    }
+    storefronts(o, district, variant, (x, z, a, side, slot) => {
+      const center = { ...o, x, z, a };
+      fronts.add(center, slot, sx, sy, sz);
+      if (slot === 15 && repairBay(o, side))
+        items.garage.add(center, sx, sy, sz);
+      if (slot >= 15 || lod !== 0) return;
+      const trade = shopMix[district - 1][slot];
+      items.frames.add(center, sx, sy, sz);
+      items.pane.add(center, sx, sy, sz);
+      items.lamps.add(center, sx, sy, sz);
+      if (trade === "pharmacy") items.cross.add(center, sx, sy, sz);
+      if (trade === "cafe" || trade === "florist")
+        items.green.add(center, sx, sy, sz);
+      if (trade === "kitchen" || trade === "juice")
+        items.red.add(center, sx, sy, sz);
+      if (trade === "produce" || trade === "nuts")
+        items.produce.add(center, sx, sy, sz);
+    });
   }
   visit.refresh = () => {
     const retry = performance.now();
