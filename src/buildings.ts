@@ -122,28 +122,34 @@ function wallPieces(count: number, small: boolean) {
           ? levels
           : Math.max(1.05, ((band + 0.65 + rand() * 0.7) * levels) / bands),
       );
-      const part = new Shape();
+      // Leave one course whole and split the others at different bays.
+      const seam = band === side % bands ? 4 : 1 + Math.floor(rand() * 3);
+      let part = new Shape();
       pieces.push(part);
-      // The residential entrance uses the extra row below the shop strip.
-      if (!s && !band)
-        part.quad(
-          point(-8, 0, 0),
-          point(8, 0, 0),
-          point(8, storey, 0),
-          point(-8, storey, 0),
-          "#ffffff",
-          1,
-          1 / rows,
-          0,
-          levels / rows,
-        );
       for (let i = 0; i < 4; i++) {
+        if (i === seam) {
+          part = new Shape();
+          pieces.push(part);
+        }
         const x = 4 * i - 8;
         const a = point(x, bottom[i] * storey, 0),
           b = point(x + 4, bottom[i + 1] * storey, 0),
           c = point(x + 4, top[i + 1] * storey, 0),
           d = point(x, top[i] * storey, 0);
         const base = !s && !band;
+        // The residential entrance uses the extra row below the shop strip.
+        if (base)
+          part.quad(
+            a,
+            b,
+            point(x + 4, storey, 0),
+            point(x, storey, 0),
+            "#ffffff",
+            0.25,
+            1 / rows,
+            i / 4,
+            levels / rows,
+          );
         const uv = part.uv.length;
         part.quad(
           base ? point(x, storey, 0) : a,
@@ -165,8 +171,8 @@ function wallPieces(count: number, small: boolean) {
         part.quad(q, p, t, r, "#b4a99e", 0, 0);
         part.quad(a, p, q, b, plaster, 0, 0);
         part.quad(d, c, r, t, plaster, 0, 0);
-        if (i === 0) part.quad(a, d, t, p, plaster, 0, 0);
-        if (i === 3) part.quad(b, q, r, c, plaster, 0, 0);
+        if (i === 0 || i === seam) part.quad(a, d, t, p, plaster, 0, 0);
+        if (i === 3 || i + 1 === seam) part.quad(b, q, r, c, plaster, 0, 0);
       }
       bottom = top;
     }

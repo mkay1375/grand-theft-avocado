@@ -87,16 +87,18 @@ export class Shape {
     this.quad([l, b, k], [r, b, k], [r, b, f], [l, b, f], tint, u, u);
     return this;
   }
-  mesh(mat: Material, cast = true, receive = true, name = mat.name) {
-    const m = new Mesh(name, scene);
-    Object.assign(this.data, {
+  vertices() {
+    return Object.assign(this.data, {
       positions: this.pos,
       normals: this.normal,
       indices: this.indices,
       uvs: this.uv,
       colors: this.colors,
     });
-    this.data.applyToMesh(m);
+  }
+  mesh(mat: Material, cast = true, receive = true, name = mat.name) {
+    const m = new Mesh(name, scene);
+    this.vertices().applyToMesh(m);
     m.sideOrientation = Material.CounterClockWiseSideOrientation;
     m.material = mat;
     m.receiveShadows = receive;

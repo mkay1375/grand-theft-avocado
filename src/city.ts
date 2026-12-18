@@ -47,7 +47,6 @@ export type Thing = {
   hp: number;
   kind: string;
   style: number;
-  drop: number;
   district?: number;
   variant?: number;
   landmark?: "shrine" | "market";
@@ -89,7 +88,6 @@ function layout() {
       hp,
       kind,
       style: 0,
-      drop: 0,
     };
     things.push(item);
     return item;

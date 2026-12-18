@@ -3,6 +3,20 @@ import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { capture } from "./render";
 import { terrain, type Thing } from "./city";
 
+// Broken props reuse the same model selection and local transforms, with
+// a different destination for the geometry instead of a static instance.
+export function instance(
+  batch: Batch,
+  o: Thing,
+  sx = 1,
+  sy = 1,
+  sz = 1,
+  a = o.a,
+  y = 0,
+) {
+  batch.add(o, sx, sy, sz, a, y);
+}
+
 // Only the visible district occupies GPU instance buffers. Reuse the buffers
 // across changes of district, detail level and saved destruction.
 export class Batch {
@@ -36,7 +50,7 @@ export class Batch {
     m[at + 8] = s * sz;
     m[at + 10] = c * sz;
     m[at + 12] = o.x;
-    m[at + 13] = o.y + y - o.drop;
+    m[at + 13] = o.y + y;
     m[at + 14] = o.z;
     m[at + 15] = 1;
   }

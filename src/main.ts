@@ -1,5 +1,5 @@
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { updateFragments } from "./fracture";
 import {
   scene,
   camera,
@@ -325,7 +325,6 @@ function loadPhysics(x: number, z: number) {
     hits.set(c.handle, t);
   }
 }
-const falling: { item: Thing; age: number }[] = [];
 let sceneryChanged = true;
 function contactShadows(o: Actor, on: boolean) {
   for (const mesh of o.body.getChildMeshes(true))
@@ -333,45 +332,18 @@ function contactShadows(o: Actor, on: boolean) {
 }
 function clearWreck(o: Actor) {
   wrecks.delete(o);
+  o.restoreWheels?.();
   o.body.setEnabled(false);
   o.body.rotation.x = o.body.rotation.z = 0;
   o.body.position.y = 0;
   contactShadows(o, true);
 }
-const debris: { mesh: Mesh; v: Vector3; ttl: number }[] = [];
-const chip = new Shape().box("#ffffff", 0, 0, 0, 1, 1, 1),
-  stone = surface("stone", "#827669"),
-  spark = surface("spark", "#ffbe4e");
-spark.unlit = true;
-function burst(
-  x: number,
-  z: number,
-  count: number,
-  scale: number,
-  y = terrain.height(x, z) + 1,
-) {
-  for (let i = 0; i < count; i++) {
-    const mesh = chip.mesh(i % 3 ? stone : spark, false);
-    mesh.position.set(x, y, z);
-    mesh.scaling.setAll((0.2 + rand()) * scale);
-
-    debris.push({
-      mesh,
-      v: new Vector3((rand() - 0.5) * 8, rand() * 8, (rand() - 0.5) * 8),
-      ttl: 1 + rand() * 2,
-    });
-  }
-}
 function fragments(dt: number) {
-  for (let i = falling.length - 1; i >= 0; i--) {
-    const f = falling[i];
-    f.age += dt;
-    sceneryChanged = true;
-    f.item.drop = Math.min(f.item.h + 4, 10 * f.age * f.age);
-    if (f.item.drop >= f.item.h + 4) falling.splice(i, 1);
-  }
+  updateFragments(dt);
+  if (failed) driver?.updateBrokenWheels?.(dt);
   for (const w of wrecks) {
     w.age += dt;
+    w.updateBrokenWheels?.(dt);
     const floor = terrain.height(w.x, w.z);
     if (w.chassis) {
       w.body.rotation.z = Math.min(1.7, w.age * 3);
@@ -382,25 +354,6 @@ function fragments(dt: number) {
     }
     if (w.age > 4) w.body.position.y -= (w.age - 4) * 3;
     if (w.age > 5) clearWreck(w);
-  }
-
-  for (let i = debris.length - 1; i >= 0; i--) {
-    const p = debris[i];
-    p.ttl -= dt;
-    p.v.y -= 18 * dt;
-    p.mesh.position.addInPlace(p.v.scale(dt));
-    p.mesh.rotation.x += dt * 4;
-    p.mesh.rotation.y += dt * 5;
-    const floor = terrain.height(p.mesh.position.x, p.mesh.position.z) + 0.13;
-    if (p.mesh.position.y < floor) {
-      p.mesh.position.y = floor;
-      p.v.scaleInPlace(0.5);
-      p.v.y = Math.abs(p.v.y);
-    }
-    if (p.ttl < 0) {
-      p.mesh.dispose();
-      debris.splice(i, 1);
-    }
   }
 }
 const reward = 500_000;
@@ -506,6 +459,7 @@ function recover() {
   enable(player, false);
   player.hp = 100;
   hero.hp = 100;
+  driver?.restoreWheels?.();
   if (driver && driver !== hero) {
     driver.ai = true;
     enable(driver, false);
@@ -607,20 +561,20 @@ function enter() {
     pitch = 0.146;
   }
 }
-function damage(o: Actor | Thing, amount: number) {
+function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
   if (o.hp <= 0) return;
   o.hp = Math.max(0, o.hp - amount);
   if (o.hp > 0) return;
   if ("kind" in o) {
     updateAt = 0;
-    falling.push({ item: o, age: 0 });
+    sceneryChanged = true;
     destroy(o);
     save();
-    burst(o.x, o.z, 30, o.kind === "building" ? 2 : 0.6);
+    stream.breakApart(o, dx, dz);
   } else if (o === player || o === driver) {
     failed = t + 1.6;
     message(o === driver ? "Wrecked" : "Down");
-    burst(o.x, o.z, 24, 0.4);
+    o.breakWheels?.();
   } else {
     // The five-second wreck fits inside the nine-second respawn delay.
     // Keep its model in place instead of cloning the whole rig on impact.
@@ -631,7 +585,7 @@ function damage(o: Actor | Thing, amount: number) {
     o.age = 0;
     o.wait = 9;
     wrecks.add(o);
-    if (o.chassis) burst(o.x, o.z, 18, 0.38);
+    o.breakWheels?.();
   }
 }
 const blaster = new Shape()
@@ -672,10 +626,7 @@ function fire() {
   }, 85);
   if (hit) {
     const target = hits.get(hit.collider.handle);
-    if (target) {
-      damage(target, gun ? 80 : 26);
-      burst(end.x, end.z, 7, 0.13, end.y);
-    }
+    if (target) damage(target, gun ? 80 : 26, dir.x, dir.z);
   }
 }
 const menu = el("menu") as HTMLDialogElement;
@@ -1124,14 +1075,9 @@ function step(dt: number) {
       Math.abs(f.v) + ("rb" in other ? Math.abs(other.v) * 0.55 : 0);
     if (impact < 4.5) return;
     damage(f, impact * 0.61);
-    damage(other, impact * 3.2);
+    const direction = -Math.sign(f.v);
+    damage(other, impact * 3.2, direction * sin(f.a), direction * cos(f.a));
     if ("walk" in other && other.walk) crime(1);
-    burst(
-      f.x + clamp(other.x - f.x, -2, 2),
-      f.z + clamp(other.z - f.z, -2, 2),
-      8,
-      0.12,
-    );
     sound(126);
   });
   for (const o of actors)

@@ -1,4 +1,4 @@
-import type { Batch } from "./batches";
+import { type Batch, instance } from "./batches";
 import type { Thing } from "./city";
 import { Shape } from "./geometry";
 import { surface } from "./render";
@@ -155,7 +155,7 @@ export function cityIcons(
     }
     return b;
   }
-  return (o: Thing, lod: number, district: number) => {
+  return (o: Thing, lod: number, district: number, add = instance) => {
     if (o.kind === "lamp") {
       if (lod >= 2) return false;
       const seed =
@@ -163,7 +163,7 @@ export function cityIcons(
         Math.imul(Math.round(o.z), 2246822519);
       const side = o.a + (o.style < 0 ? Math.PI : 0);
       if ((seed & 3) === 0)
-        sign(iconLots.length + district - 1).add(o, 1, 1, 1, side);
+        add(sign(iconLots.length + district - 1), o, 1, 1, 1, side);
       else if ((seed & 3) !== 3) {
         const kind = ((seed >>> 9) + district) % 4;
         let b = props.get(kind);
@@ -178,7 +178,7 @@ export function cityIcons(
           );
           props.set(kind, b);
         }
-        b.add(o, 1, 1, 1, side);
+        add(b, o, 1, 1, 1, side);
       }
       return false;
     }
@@ -199,8 +199,8 @@ export function cityIcons(
     const sx = (across ? o.d : o.w) / 16,
       sz = (across ? o.w : o.d) / 16,
       a = o.a + (across ? Math.PI / 2 : 0);
-    model.add(o, sx, 1, sz, a);
-    if (lod < 2) sign(iconLots.indexOf(lot)).add(o, sx, 1, sz, a);
+    add(model, o, sx, 1, sz, a);
+    if (lod < 2) add(sign(iconLots.indexOf(lot)), o, sx, 1, sz, a);
     return true;
   };
 }

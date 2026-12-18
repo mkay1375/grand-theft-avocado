@@ -91,8 +91,26 @@ try {
     )
       throw Error("Materials not restored");
     const contact = meshes.find((m) => m.name === "contact");
+    const tyres = (o) =>
+      o.body
+        .getChildTransformNodes()
+        .filter((n) => n.isEnabled() && /^Wheel_[FR][LR]$/.test(n.name))
+        .map((node) => ({ node, axle: node.parent }));
+    const detached = (parts) => parts.filter(({ node }) => !node.parent);
+    const restored = (parts) =>
+      parts.length === 4 &&
+      parts.every(
+        ({ node, axle }) =>
+          node.parent === axle && !node.position.lengthSquared(),
+      );
+    const wheels = tyres(car);
     damage(car, 100);
+    const loose = detached(wheels);
+    if (loose.length !== 2) throw Error("Wreck lost the wrong wheels");
+    const hub = loose[0].node.position.clone();
     advance(45);
+    if (loose[0].node.position.equals(hub))
+      throw Error("Detached wheel did not roll");
     for (const o of [car, pedestrian])
       if (o.active || o.rb.isEnabled() || !o.body.isEnabled())
         throw Error("Wreck must reuse the visible rig with physics disabled");
@@ -105,6 +123,7 @@ try {
     )
       throw Error("Wreck pose or shadow incorrect");
     advance(270);
+    if (!restored(wheels)) throw Error("Pooled vehicle lost its wheels");
     for (const o of [car, pedestrian])
       if (
         o.body.isEnabled() ||
@@ -134,8 +153,12 @@ try {
       !hero.active
     )
       throw Error("Recovered car retained wreck pose");
+    const heroWheels = tyres(hero);
     damage(hero, 100);
+    if (detached(heroWheels).length !== 2)
+      throw Error("Expected loose wheels on driven car");
     const respawn = [advance(83), advance(14), advance(42)];
+    if (!restored(heroWheels)) throw Error("Respawn did not restore wheels");
     return { screen, recovery, partial, respawn };
   });
   assert.deepEqual(errors, []);

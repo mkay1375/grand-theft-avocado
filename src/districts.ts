@@ -1,8 +1,9 @@
+import { fracture } from "./fracture";
 import { buildings } from "./buildings";
 import { paint, sign } from "./art";
-import { dist, foundationDepth } from "./city";
+import { dist, foundationDepth, type Thing } from "./city";
 import { streaming, thingsNear, unloadDistant } from "./world";
-import { Batch } from "./batches";
+import { Batch, instance } from "./batches";
 import { Shape } from "./geometry";
 import { streets } from "./streets";
 import { surface, mobile } from "./render";
@@ -92,10 +93,25 @@ export async function districts() {
     ),
   );
   const vegetation = await grove;
+  // Use the same meshes, including accessories, on both sides of a hit.
+  function prop(o: Thing, lod: number, add = instance) {
+    if (o.kind === "building") {
+      if (o.landmark) landmark(o, add);
+      else icon(o, lod, o.district!, add);
+    } else if (o.kind === "tree") {
+      vegetation.plant(o, lod, add);
+    } else if (o.kind === "lamp" && lod < 3) {
+      add(lamp, o, 1, 1, 1, o.a + (o.style < 0 ? Math.PI : 0));
+      if (lod < 2) icon(o, lod, (o.district ??= districtAt(o.x, o.z)), add);
+    } else if (o.kind === "sign") {
+      add(post, o);
+      add(board, o);
+    }
+  }
   let revision = -1;
   let px = Infinity,
     pz = Infinity;
-  return (x: number, z: number, time: number, changed: boolean) => {
+  const stream = (x: number, z: number, time: number, changed: boolean) => {
     road(x, z);
     if (
       shop.refresh() ||
@@ -110,34 +126,18 @@ export async function districts() {
       finishes.enter(districtAt(x, z));
       for (const o of thingsNear(x, z, 390)) {
         const distance = dist(x, z, o.x, o.z);
-        if (
-          distance > 390 ||
-          (o.hp <= 0 && (o.drop === 0 || o.drop >= o.h + 4))
-        )
-          continue;
+        if (distance > 390 || o.hp <= 0) continue;
         // Shorten the expensive trim and roof ranges on touch devices.
         const lod = detail(
           mobile && o.kind === "building" ? distance * 1.3 : distance,
         );
-        if (o.kind === "building") {
-          foundation.add(o, o.w, 1, o.d);
-          if (o.landmark) landmark(o);
-          else if (o.variant === undefined) icon(o, lod, o.district!);
-          else {
-            building(o, lod);
-            trim(o, lod, o.district!, o.variant);
-            shop(o, lod, o.district!, o.variant);
-          }
-        } else if (o.kind === "tree") {
-          if (lod < 2) grate.addGround(o);
-          vegetation.plant(o, lod);
-        } else if (o.kind === "lamp" && lod < 3) {
-          lamp.add(o, 1, 1, 1, o.a + (o.style < 0 ? Math.PI : 0));
-          if (lod < 2) icon(o, lod, (o.district ??= districtAt(o.x, o.z)));
-        } else if (o.kind === "sign") {
-          post.add(o);
-          board.add(o);
-        }
+        if (o.kind === "building") foundation.add(o, o.w, 1, o.d);
+        if (o.kind === "tree" && lod < 2) grate.addGround(o);
+        if (o.kind === "building" && o.variant !== undefined) {
+          building(o, lod);
+          trim(o, lod, o.district!, o.variant);
+          shop(o, lod, o.district!, o.variant);
+        } else prop(o, lod);
       }
       shop.upload();
       for (const b of batches) b.upload();
@@ -145,4 +145,25 @@ export async function districts() {
     finishes.update();
     vegetation.wind(time);
   };
+  stream.breakApart = (o: Thing, dx: number, dz: number) => {
+    const emit = fracture(o, dx, dz);
+    if (o.kind === "building" && o.variant !== undefined) {
+      for (const p of building.fragments(o, mobile))
+        emit(p.shape, p.material, p.sx, p.sy, p.sz, o.a, p.y);
+    } else {
+      prop(o, 1, (b, _, sx, sy, sz, a, y) =>
+        emit(
+          b.mesh,
+          b.mesh.material!,
+          sx,
+          sy,
+          sz,
+          a,
+          y,
+          b === lamp || b === post,
+        ),
+      );
+    }
+  };
+  return stream;
 }

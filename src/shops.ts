@@ -88,7 +88,7 @@ class Fronts {
     ) => {
       const x = center.x + s * depth * sz,
         z = center.z + c * depth * sz,
-        y = center.y - center.drop;
+        y = center.y;
       for (let k = 0; k < 4; k++) {
         const horizontal = k === 1 || k === 2 ? 1 : -1;
         const i = this.vertices++;
