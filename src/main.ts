@@ -1,4 +1,10 @@
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import {
+  clearExplosions,
+  explode,
+  silenceExplosions,
+  updateExplosions,
+} from "./explosion";
 import { updateFragments } from "./fracture";
 import {
   scene,
@@ -365,6 +371,7 @@ function clearWreck(o: Actor) {
 }
 function fragments(dt: number) {
   updateFragments(dt);
+  updateExplosions(dt);
   if (failed) driver?.updateBrokenWheels?.(dt);
   for (const w of wrecks) {
     w.age += dt;
@@ -573,6 +580,7 @@ function recoveryCost() {
   return recoveryFee(cash, player.hp, Math.min(current, original));
 }
 function recover() {
+  clearExplosions();
   repair = shownOffer = undefined;
   const fee = recoveryCost();
   if (fee) {
@@ -617,6 +625,7 @@ async function travelTo(target: Point, signal: AbortSignal) {
   const { x, z, a } = await prepareTravel(target, occupied, signal);
   signal.throwIfAborted();
 
+  clearExplosions();
   repair = shownOffer = undefined;
   streaming.update(x, z);
   place(f, x, z, a);
@@ -706,10 +715,15 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
     destroy(o);
     save();
     stream.breakApart(o, dx, dz);
-  } else if (o === player || o === driver) {
+    return;
+  }
+  if (o.chassis) {
+    explode(o, muted ? undefined : context);
+    o.breakWheels?.();
+  }
+  if (o === player || o === driver) {
     failed = t + 1.6;
     message(o === driver ? "Wrecked" : "Down");
-    o.breakWheels?.();
   } else {
     // The five-second wreck fits inside the nine-second respawn delay.
     // Keep its model in place instead of cloning the whole rig on impact.
@@ -720,7 +734,6 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
     o.age = 0;
     o.wait = 9;
     wrecks.add(o);
-    o.breakWheels?.();
   }
 }
 const blaster = new Shape()
@@ -789,6 +802,7 @@ function releaseInput() {
 function toggleSound() {
   muted = !muted;
   if (!muted) audio();
+  else silenceExplosions();
   const label = muted ? "Sound off" : "Sound on";
   el("sound").textContent = label;
   message(label);
@@ -885,6 +899,7 @@ function pause() {
   paused = !paused;
   releaseInput();
   if (paused) {
+    silenceExplosions();
     const fee = recoveryCost();
     el("recover").textContent = fee ? "Recover · " + rials(fee) : "Recover car";
     menu.showModal();
