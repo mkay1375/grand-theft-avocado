@@ -51,6 +51,8 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 
 The lime bar shows player health and the blue bar shows vehicle condition while driving. Both hold 200 HP at full strength. Pedestrians, traffic and police retain 100 HP. A fresh car starts at full strength. If you hit or shoot a car before taking it, it keeps that damage. Getting in or out preserves the health percentage. After 10 seconds without taking damage, the player heals 10 HP per second up to 60 HP. Cars need repairs.
 
+At zero HP, a car explodes once, throwing off sparks and two wheels. The smoke clears in a few seconds. The blast leaves nearby people, vehicles and scenery unharmed.
+
 Use the radar to find nearby services. Approach a storefront from the street and press E or tap the offer.
 
 | Radar | Service | Cost |
@@ -120,7 +122,7 @@ The loading test delays required files and simulates a failed download before a 
 
 The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
-The destruction test runs in desktop and touch browser contexts. It checks impact direction, original materials, collider removal, geometry reuse, and the number of active pieces during repeated collapses. The fades test also verifies wheel detachment and recovery.
+The destruction test runs in desktop and touch browser contexts. It checks impact direction, original materials, collider removal, geometry reuse, and the number of active pieces during repeated collapses. It also checks vehicle explosions, visible flames, effect reuse and cleanup. The fades test also verifies wheel detachment and recovery.
 
 The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, the two original Tajrish landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. To compare against an earlier production build on the same GPU, run `node tools/drive.mjs --compare path/to/previous/dist`. It alternates the starting order over three pairs and reports medians for loading time, FPS, frame intervals, long frames and V8 heap usage. Heap usage excludes GPU and native allocations. Use a physical phone for mobile performance measurements.
 
