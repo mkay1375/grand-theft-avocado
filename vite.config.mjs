@@ -9,6 +9,7 @@ export default defineConfig(({ command }) => {
   const files = globSync(
     [
       "{art,shops,walls}/*.{glb,hdr,webp}",
+      "voices/*.mp3",
       "roads.json",
       "north.json",
       "terrain.bin",

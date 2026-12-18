@@ -24,6 +24,7 @@ import { nitroFlames } from "./nitroFlames";
 import { Nitro, speedLimit } from "./nitro";
 import { Motion } from "./motion";
 import { createMix, gear } from "./audio";
+import { createDialogue } from "./dialogue";
 import { createRadio } from "./radio";
 import {
   checkpointReward as reward,
@@ -463,6 +464,7 @@ function openAudio() {
 }
 let device = openAudio();
 let mix: ReturnType<typeof createMix> | undefined;
+let dialogue: ReturnType<typeof createDialogue> | undefined;
 const radio = createRadio(audio);
 function audio() {
   if (muted) return;
@@ -472,7 +474,8 @@ function audio() {
   if (context.state === "suspended") void context.resume();
   if (!mix) {
     mix = device.mix;
-    radio.connect(context, mix.master);
+    dialogue = createDialogue(mix.speech, cars, people, t);
+    radio.connect(context, mix.speech.radio);
   }
 }
 function updateRadio() {
@@ -491,6 +494,7 @@ function message(s: string) {
 const repairTime = 3;
 let repair: { bay: ServicePoint; started: number; hp: number } | undefined;
 let shownOffer: ReturnType<typeof offer> | undefined;
+let greeted: ServicePoint | undefined;
 const showServices = serviceHud(requestService, applyKit);
 
 function shopState() {
@@ -521,6 +525,7 @@ function completeService(kind: ServiceKind) {
         ? "Avocado shake"
         : "First aid kit";
   message(label + " · −" + tomans(price));
+  dialogue?.purchase(t, kind);
   mix?.chime(940);
 }
 function requestService() {
@@ -592,6 +597,7 @@ function honk() {
   if (!driver || failed || paused) return;
   // Keep even a tap between simulation ticks audible.
   hornUntil = t + 0.16;
+  if (!muted) dialogue?.horn(t);
   mix?.horn(true);
 }
 function stopHorn() {
@@ -612,6 +618,17 @@ function updateAudio(f: Actor) {
     if (d < 32) passing += ((1 - d / 32) ** 2 * Math.abs(o.v)) / 10;
   }
   mix.street(Math.min(1, passing), nearestPatrol);
+  if (!failed && !muted) {
+    mix.speech.listen(f, look);
+    dialogue?.update(t, f, {
+      driving: !!driver,
+      nearestPatrol,
+      wanted,
+      tracking: t < policeTrackUntil,
+      horn: !!hornUntil,
+      street,
+    });
+  }
   if (driver && !failed)
     mix.drive(Math.abs(f.v), f.handling!.power, underPower, tyreSlip);
   else mix.drive(0, 0, false, 0);
@@ -700,6 +717,7 @@ function recover() {
   lastHud = 0;
   resetRoute();
   const label = respawn?.label ?? "Shariati Street";
+  if (label === "Pharmacy") dialogue?.respawn();
   message(fee ? label + " · −" + tomans(fee) : label);
 }
 async function travelTo(target: Point, signal: AbortSignal) {
@@ -787,7 +805,10 @@ function enter() {
       message("Move closer to a car");
       return;
     }
-    if (o.ai) crime(o.police ? 2 : 1);
+    if (o.ai) {
+      crime(o.police ? 2 : 1);
+      dialogue?.theft(t, o);
+    }
     o.yieldToHorn = undefined;
     o.ai = false;
     // Traffic starts full. Keep damage the player caused before getting in.
@@ -820,6 +841,7 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
     o.breakWheels?.();
   }
   if (o === player || o === driver) {
+    dialogue?.reset(t);
     stopHorn();
     stopNitro();
     // Capture the impact before the wreck coasts, and charge once even if
@@ -852,6 +874,7 @@ function silenceShots() {
   playing.clear();
 }
 function resetEffects() {
+  dialogue?.reset(t);
   stopNitro();
   boostCamera(0, false, false);
   clearExplosions();
@@ -894,6 +917,7 @@ function trace(from: Vector3, dir: Vector3, range: number) {
 // between muzzle and reticle, can still intercept the round.
 function shoot(muzzle: Vector3, view: Vector3, heavy: boolean) {
   crime(0.26);
+  dialogue?.shot(t, player);
   if (mix && !muted) {
     const source = mix.fire(heavy);
     playing.add(source);
@@ -965,6 +989,7 @@ function toggleSound() {
     silenceExplosions();
     silenceShots();
   }
+  if (muted) dialogue?.reset(t);
   mix?.quiet(muted || paused);
   updateRadio();
   const label = muted ? "Sound off" : "Sound on";
@@ -1062,6 +1087,7 @@ toggleMap.onclick = () => {
 function pause() {
   paused = !paused;
   releaseInput();
+  if (paused) dialogue?.reset(t);
   mix?.quiet(paused || muted);
   updateRadio();
   if (paused) {
@@ -1595,6 +1621,16 @@ function step(dt: number) {
     damage(f, impact * 0.61);
     const direction = -Math.sign(f.v);
     damage(other, impact * 3.2, direction * sin(f.a), direction * cos(f.a));
+    if (
+      driver &&
+      !failed &&
+      "rb" in other &&
+      other.active &&
+      other.ai &&
+      other.chassis &&
+      !other.police
+    )
+      dialogue?.crash(t, other, impact);
     if ("walk" in other && other.walk) crime(1);
     mix?.impact(impact);
   });
@@ -1943,6 +1979,26 @@ function hud(f: Actor) {
       ? nearbyService(services, f, !!driver)
       : undefined;
   shownOffer = point && offer(point.kind, shopState());
+  // Service points are rebuilt while streaming. Identify the doorway by
+  // position so slowing down inside a garage still gets exactly one greeting.
+  if (!point) greeted = undefined;
+  else if (
+    !muted &&
+    dialogue &&
+    shownOffer &&
+    Math.abs(f.v) < (driver ? 2 : 5) &&
+    (point.x !== greeted?.x || point.z !== greeted.z)
+  ) {
+    greeted = point;
+    dialogue.shop(
+      t,
+      point,
+      f.hp,
+      wanted,
+      cash < shownOffer.price,
+      radio.playing,
+    );
+  }
   showServices({
     offer: shownOffer,
     kit: kit && !driver && !failed,

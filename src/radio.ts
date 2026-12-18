@@ -71,6 +71,9 @@ export function createRadio(unlock: () => void) {
 
   return {
     dial,
+    get playing() {
+      return status === "live" && audible();
+    },
     connect(context: AudioContext, output: AudioNode) {
       stream = createRadioStream(context, output, show);
       stream.listen(distance);

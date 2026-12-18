@@ -1,6 +1,7 @@
 import { random } from "./art";
 import streetUrl from "./street.mp3";
 import landingUrl from "./landing.wav";
+import { createSpeech } from "./speech";
 
 // The audio sprite has three male and three female takes in padded slots,
 // followed by the full blast. One download and decode serves the whole crowd.
@@ -53,6 +54,7 @@ export function createMix(ctx: BaseAudioContext) {
   limiter.knee.value = 8;
   limiter.ratio.value = 5;
   master.connect(limiter).connect(ctx.destination);
+  const speech = createSpeech(ctx, master);
 
   function follow(param: AudioParam, value: number, seconds = 0.045) {
     param.setTargetAtTime(value, ctx.currentTime, seconds);
@@ -187,6 +189,7 @@ export function createMix(ctx: BaseAudioContext) {
   const landings = new Set<AudioBufferSourceNode>();
   const nextTake = [0, 0];
   function stopSamples() {
+    speech.stop();
     for (const group of [voices, landings]) {
       for (const source of group) source.stop();
       group.clear();
@@ -194,6 +197,7 @@ export function createMix(ctx: BaseAudioContext) {
   }
   return {
     master,
+    speech,
     horn,
     nitro(active: boolean) {
       if (boosting === active) return;
@@ -240,7 +244,7 @@ export function createMix(ctx: BaseAudioContext) {
       source.buffer = street;
       source.playbackRate.value = 0.94 + Math.random() * 0.12;
       const level = volume();
-      level.gain.value = 0.38 / (1 + distance / 9);
+      level.gain.value = (speech.busy ? 0.1 : 0.38) / (1 + distance / 9);
       source.connect(level);
       // Offset simultaneous reactions instead of starting in unison.
       const when = ctx.currentTime + 0.09 * voices.size;
@@ -266,6 +270,7 @@ export function createMix(ctx: BaseAudioContext) {
       return source;
     },
     quiet(on: boolean) {
+      speech.quiet(on);
       if (on) stopSamples();
       follow(master.gain, on ? 0 : 1, 0.008);
     },

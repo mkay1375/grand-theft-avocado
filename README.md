@@ -81,6 +81,12 @@ The radio starts off. Your browser remembers the last selection and waits for in
 
 The browser connects directly to [IranSeda](https://radio.iranseda.ir/) for the selected station. Live audio uses internet data and depends on the broadcaster's availability in your region. If a station is unavailable, you can keep driving, pick another station or select it again to retry.
 
+## Tehran dialogue
+
+Honk near traffic, pass close to a pedestrian, bring a damaged car to a garage or walk past a bakery to hear Persian dialogue. Nearby voices follow the camera and fade with distance. Police chatter follows pursuits. The radio dips while someone speaks. **M** or **Sound off** mutes dialogue along with the other game sounds.
+
+The 150 lines in [the recording sheet](dialogue/tehran-fa-IR.csv) were synthesized with Gemini 3.8 Flash TTS. The game requests one local MP3 when a line is chosen. No dialogue audio downloads at launch. A standalone file uses its line ID. Each of the six conversations uses its shared ID prefix and combines the turns in order. The 130 mono files in `public/voices/` total about 1.53 MB at 24 kHz and 40 kbps.
+
 ## Day and night
 
 A full day takes 20 minutes of game time. The sun rises in the east at 06:00 and sets in the west at 18:00. At dusk the shop displays, apartment windows and streetlights brighten, and the car you drive lights up the road. Pausing stops the clock. The radio dial slows it along with the rest of the simulation.
@@ -165,6 +171,7 @@ node tools/tehranDrive.mjs
 node tools/mobile.mjs
 node tools/radio.mjs
 node tools/horn.mjs
+node tools/dialogue.mjs
 node tools/nitro.mjs
 node tools/police.mjs
 node tools/pedestrians.mjs
@@ -271,6 +278,7 @@ Vehicle contact shadows follow the road even during a jump. They spread and soft
 
 - `src/main.ts` runs the game loop, physics, input, AI, HUD and saves. The scene fades in on arrival and recovery while controls stay active.
 - `src/audio.ts` synthesizes the two-note horn, engine, tyres, passing traffic, sirens, impacts, gunshots and footsteps with Web Audio. Engine pitch follows the gear shown on the dashboard. Patrol sirens switch from a slow wail to a fast yelp at close range. The mixer decodes `src/street.mp3` once for six pedestrian screams and the vehicle explosion. Cars share one decoded `src/landing.wav` sample with distance attenuation for nearby traffic.
+- `src/dialogue.ts` selects reactions and conversations by event, location and time of day. `src/speech.ts` plays one clip at a time, gives urgent reactions priority over background chatter and cancels stale downloads. Each file has its own content hash for browser caching.
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
 - `src/fades.ts` fades pedestrians, traffic, patrols and their shadows in at spawn and out as they move into the distance.
 - `src/graphics.ts` selects the rendering budget and adjusts Auto from frame timings. `src/graphicsMenu.ts` connects it to the loading screen and pause menu.

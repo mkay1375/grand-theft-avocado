@@ -27,6 +27,10 @@ and the male-young, male-old and female-young Caucasian macrodetail targets.
 Original copyright (C) 2014 Manuel Bastioni and (C) 2020 Data Collection AB,
 Joel Palmius and Jonas Hauquier. These files were released under CC0 in 2020.
 
+Persian street dialogue • Original scripts in dialogue/tehran-fa-IR.csv
+Synthetic voices generated with Google Gemini 3.8 Flash TTS. The game
+plays pre-recorded audio and does not call a speech service.
+
 Street sounds • Freesound • CC0 • https://creativecommons.org/publicdomain/zero/1.0/
 The six screams are trimmed, level-matched and packed in street.mp3 in this order.
 Klangkobold • Panic-stricken screaming #1 • https://freesound.org/people/Klangkobold/sounds/547961/
