@@ -74,8 +74,41 @@ try {
   assert(collisions.civilian.hp > 0 && collisions.civilian.hp < 100);
   assert.equal(collisions.civilian.wanted, 0);
   assert.deepEqual(collisions.sign, { hp: 0, wanted: 0 });
-  assert(collisions.pedestrian.hp < 100);
+  assert.equal(collisions.pedestrian.hp, 0);
   assert.equal(collisions.pedestrian.wanted, 1);
+
+  // Check real pushes, including a contact that began before the car moved.
+  const strikes = await page.evaluate(() => {
+    const { hero, people, place, recover, advance } = window.sim;
+    function strike(index, x, z, vx, vz, resting = false) {
+      recover();
+      const p = people[index];
+      place(hero, -22, 510, 0);
+      place(p, hero.x + x, hero.z + z, 0);
+      p.walk = {
+        path: { x: p.x, z: p.z - 10, dx: 0, dz: 1, length: 20 },
+        dir: 1,
+      };
+      p.ai = resting;
+      if (resting) {
+        // The walker keeps pushing against the bumper while we're stopped.
+        advance(60);
+        if (!p.active || window.sim.wanted)
+          throw Error("Parked car hit a pedestrian");
+      }
+      hero.rb.setLinvel({ x: vx, y: 0, z: vz }, true);
+      advance(8);
+      return [p.hp, p.active, p.rb.isEnabled(), window.sim.wanted];
+    }
+    return [
+      strike(2, 0, -2.6, 0, -2),
+      strike(3, 0, 2.7, 0, 6),
+      strike(4, 1.35, 0, 9, 0),
+      strike(5, 0, -2.54, 0, -4, true),
+      strike(6, 0, -5, 0, -51),
+    ];
+  });
+  for (const strike of strikes) assert.deepEqual(strike, [0, false, false, 1]);
 
   const health = await page.evaluate(() => {
     const { player, cars, place, enter, damage, recover, advance } = window.sim;
