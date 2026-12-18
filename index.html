@@ -52,6 +52,39 @@
           <div id="model"></div>
         </div>
       </div>
+      <div id="services">
+        <button id="service" hidden aria-keyshortcuts="E">
+          <kbd>E</kbd>
+          <span><strong></strong><small></small></span>
+        </button>
+        <button
+          id="use-kit"
+          hidden
+          aria-keyshortcuts="Q"
+          aria-label="Use first aid kit"
+          title="Use on foot when injured"
+        >
+          <kbd>Q</kbd>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            />
+            <rect
+              x="1"
+              y="7"
+              width="22"
+              height="15"
+              rx="3"
+              fill="currentColor"
+            />
+            <path d="M12 10v9M7.5 14.5h9" stroke="#10171f" stroke-width="3" />
+          </svg>
+          <strong>Use kit</strong>
+        </button>
+      </div>
       <div id="controls"></div>
       <div id="message"></div>
       <div id="cross">⊕</div>
@@ -151,19 +184,27 @@
             <b>W A S D</b>Drive or walk<b>Space / Shift</b>Handbrake /
             Sprint<b>F</b>Enter or exit car<b>Right drag</b>Look around<b
               >1 / 2</b
-            >Switch blasters on foot<b>Click</b>Fire on foot<b>R</b>Recover at
+            >Switch blasters on foot<b>Click</b>Fire on foot<b>E</b>Buy or
+            repair<b>Q</b>Use kit on foot<b>R</b>Recover at
             Shariati<b>M</b>Sound on / off<b>Esc / H</b>Pause or resume
           </div>
           <p class="touch-help">
             Drag the stick to steer or walk. Push to the edge to sprint. Hold
             Brake to reverse. Swipe to look around or drag Fire to aim while
-            firing.
+            firing. Tap a shop prompt to buy or repair. Tap your first aid kit
+            on foot to heal.
+          </p>
+          <p class="service-help">
+            Walk to an orange cup for a shake or a green cross for a first aid
+            kit. Stop your car at a blue wrench for repairs. Manual recovery is
+            free unless you or your car have taken damage. Then it costs up to
+            300,000 IRR.
           </p>
         </details>
         <details>
           <summary>Save data</summary>
           <button id="reset">
-            Reset waypoint, route, rial balance and city damage
+            Reset waypoint, route, rial balance, first aid kit and city damage
           </button>
         </details>
         <footer>

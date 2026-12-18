@@ -121,6 +121,7 @@ try {
     recover();
     advance(1);
     enter();
+    if (hero.hp !== 100) throw Error("Parked car retained driver health");
     damage(hero, 100);
     advance(24);
     if (!hero.body.rotation.z) throw Error("Expected an overturned car");
@@ -134,6 +135,8 @@ try {
       !hero.active
     )
       throw Error("Recovered car retained wreck pose");
+    damage(hero, 100);
+    if (hero.hp !== 100) throw Error("Occupied car lost its extra health");
     damage(hero, 100);
     const respawn = [advance(83), advance(14), advance(42)];
     return { screen, recovery, partial, respawn };
