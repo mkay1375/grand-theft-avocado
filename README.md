@@ -143,6 +143,8 @@ The green percentage under the speedometer shows the local grade in the directio
 
 Carry speed over a crest to jump. Slow passes and dips keep the tyres on the road. Once all four wheels lift, the car keeps its momentum. Steering, throttle and braking have no effect until a tyre touches down. The same rules apply to traffic and patrol cars. The first tyre to touch down triggers a single thump. Higher jumps and faster landings make it louder and deeper. The body pitches and rolls toward the landing surface, compresses over several frames and rebounds briefly while the tyres stay planted.
 
+The Airtime meter fills one segment for every tenth of a second with all four wheels off the ground. Stay airborne for at least 0.3 seconds to earn 20,000 tomans per complete tenth, counting from takeoff. A half-second jump pays 100,000 tomans. Each jump tops out at 600,000 tomans after three seconds. The bonus goes into your saved balance when you land. Wrecking the car, recovering or using fast travel mid-jump cancels it.
+
 ## Build and test
 
 ```sh
@@ -196,7 +198,7 @@ npm run preview
 
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
 
-The curve, suspension and camera tests cover steady climbs, crests, dips, tyre contact, spring settling and terrain seams. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals, an airborne pass over a second Shariati crest, mid-air controls, landing compression and recovery during the jump.
+The curve, suspension and camera tests cover steady climbs, crests, dips, tyre contact, spring settling and terrain seams. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals, an airborne pass over a second Shariati crest, mid-air controls, landing compression and recovery during the jump. It verifies the Airtime meter, minimum and maximum bonuses, and a single saved payout on landing.
 
 The view test checks the production site under the GitHub Pages subpath with a temporary Chrome profile. It verifies installability, offline launch and retry, full screen with and without pointer lock, menu interaction and camera preference persistence.
 
