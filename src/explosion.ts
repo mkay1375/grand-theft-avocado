@@ -5,7 +5,8 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { paint, random } from "./art";
 import { terrain } from "./city";
-import { camera, mobile, scene, texture } from "./render";
+import { camera, scene, texture } from "./render";
+import { graphics } from "./graphics";
 import vertexSource from "./explosion.vert.glsl?raw";
 import fragmentSource from "./explosion.frag.glsl?raw";
 
@@ -40,14 +41,14 @@ function particles() {
     indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
   }
   quad(0); // Light on the road
-  const puffs = mobile ? 8 : 14;
+  const puffs = graphics.rich ? 14 : 8;
   for (let i = 0; i < puffs; i++) {
     const a = i * 2.4,
       r = Math.sqrt(i / puffs);
     quad(1, Math.cos(a) * r, 1 - r + rand() * 0.35, Math.sin(a) * r);
   }
   quad(2); // Flash
-  for (let i = 0; i < (mobile ? 24 : 54); i++) {
+  for (let i = 0; i < (graphics.rich ? 54 : 24); i++) {
     const a = rand() * Math.PI * 2,
       speed = 5 + rand() * 14;
     quad(3, Math.cos(a) * speed, 1 + rand() * 11, Math.sin(a) * speed);
@@ -60,7 +61,7 @@ function particles() {
 }
 
 const geometry = new Geometry(Geometry.RandomId(), scene, particles());
-const pool = Array.from({ length: mobile ? 2 : 4 }, () => {
+const pool = Array.from({ length: graphics.rich ? 4 : 2 }, () => {
   const material = new ShaderMaterial(
     "explosion",
     scene,

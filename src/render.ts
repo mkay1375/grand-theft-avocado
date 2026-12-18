@@ -22,13 +22,14 @@ import { SSAO2RenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipe
 import "@babylonjs/core/Rendering/prePassRendererSceneComponent";
 import "@babylonjs/core/Rendering/geometryBufferRendererSceneComponent";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { graphics } from "./graphics";
 import { horizon, toSun } from "./panorama";
 
 export const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 export const mobile = matchMedia("(pointer: coarse)").matches;
 export const engine = new Engine(
   canvas,
-  true,
+  graphics.antialias,
   { alpha: false, stencil: true, powerPreference: "high-performance" },
   false,
 );
@@ -41,16 +42,18 @@ scene.skipPointerMovePicking =
 export const camera = new FreeCamera("chase", new Vector3(0, 2, 6), scene);
 camera.minZ = 0.08;
 camera.maxZ = 920;
-function resize() {
+export function resize() {
   const ratio = Math.min(
     devicePixelRatio,
     1.5,
-    Math.sqrt((mobile ? 800000 : 2350000) / (innerWidth * innerHeight)),
+    Math.sqrt(graphics.maxPixels / (innerWidth * innerHeight)),
   );
   engine.setSize(
     Math.round(innerWidth * ratio),
     Math.round(innerHeight * ratio),
   );
+  // Keep the same haze at the edge of the visible district at every range.
+  scene.fogDensity = 0.00355 * (390 / graphics.drawDistance);
   camera.fov =
     ((59 +
       21 * Math.max(0, Math.min(1, (0.85 - innerWidth / innerHeight) / 0.4))) *
@@ -61,7 +64,6 @@ resize();
 window.addEventListener("resize", resize);
 export const color = (hex: string) => Color3.FromHexString(hex).toLinearSpace();
 scene.fogMode = Scene.FOGMODE_EXP2;
-scene.fogDensity = 0.00355;
 scene.fogColor = Color3.FromHexString(horizon);
 scene.clearColor.set(0.24, 0.51, 0.76, 1);
 scene.imageProcessingConfiguration.toneMappingEnabled = true;
@@ -93,22 +95,26 @@ sun.diffuse = color("#ffe7c6");
 sun.shadowFrustumSize = 86;
 sun.shadowMinZ = 1;
 sun.shadowMaxZ = 238;
-const resolution = mobile ? 1024 : 2048;
-export const shadow = new ShadowGenerator(resolution, sun);
-shadow.usePercentageCloserFiltering = true;
-shadow.filteringQuality = mobile
-  ? ShadowGenerator.QUALITY_LOW
-  : ShadowGenerator.QUALITY_MEDIUM;
-shadow.bias = 0.00017;
-// Offset grazing surfaces by the filter radius to keep diagonal shadow bands
-// off curved body panels. The low quality mobile filter uses a smaller kernel.
-const texel = sun.shadowFrustumSize / resolution;
-shadow.normalBias = texel * (mobile ? 0.75 : 1.5);
-shadow.transparencyShadow = true;
-shadow.enableSoftTransparentShadow = true;
+const resolution = graphics.shadowSize;
+export const shadow = resolution ? new ShadowGenerator(resolution, sun) : null;
+const texel = resolution ? sun.shadowFrustumSize / resolution : 0;
+if (shadow) {
+  shadow.usePercentageCloserFiltering = true;
+  shadow.filteringQuality =
+    resolution === 1024
+      ? ShadowGenerator.QUALITY_LOW
+      : ShadowGenerator.QUALITY_MEDIUM;
+  shadow.bias = 0.00017;
+  // Offset grazing surfaces by the filter radius to keep diagonal shadow
+  // bands off curved body panels. The 1024 map uses a smaller kernel.
+  shadow.normalBias = texel * (resolution === 1024 ? 0.75 : 1.5);
+  shadow.transparencyShadow = true;
+  shadow.enableSoftTransparentShadow = true;
+}
 const right = Vector3.Cross(Vector3.Up(), sunlight).normalize();
 const vertical = Vector3.Cross(sunlight, right).normalize();
 export function moveSun(x: number, y: number, z: number) {
+  if (!shadow) return;
   const center = new Vector3(x, y, z);
   for (const axis of [right, vertical]) {
     const offset = Vector3.Dot(center, axis);
@@ -117,7 +123,7 @@ export function moveSun(x: number, y: number, z: number) {
   center.addToRef(sunlight, sun.position);
 }
 const hdrPipeline =
-  !mobile &&
+  graphics.rich &&
   engine.getCaps().drawBuffersExtension &&
   engine.getCaps().textureHalfFloatRender;
 if (hdrPipeline) {
@@ -144,9 +150,9 @@ if (hdrPipeline) {
 // Glass and mirrors reflect a local capture of the actual block. Refresh on travel,
 // excluding moving actors and small details from the six extra views.
 export const capture: AbstractMesh[] = [];
-export const probe = mobile
-  ? null
-  : new ReflectionProbe("street", 128, scene, true, hdrPipeline, hdrPipeline);
+export const probe = graphics.rich
+  ? new ReflectionProbe("street", 128, scene, true, hdrPipeline, hdrPipeline)
+  : null;
 if (probe) {
   probe.renderList = capture;
   probe.refreshRate = 0;
@@ -166,10 +172,11 @@ export function draw(x: number, y: number, z: number) {
 }
 export const loadModel = (file: string) =>
   LoadAssetContainerAsync(assetUrl(`art/${file}.glb`), scene);
+const anisotropy = graphics.rich ? 8 : 4;
 export function texture(source: HTMLCanvasElement) {
   const map = new DynamicTexture("surface", source, scene, true);
   map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE;
-  map.anisotropicFilteringLevel = mobile ? 4 : 8;
+  map.anisotropicFilteringLevel = anisotropy;
   map.update(false);
   return map;
 }
@@ -192,7 +199,7 @@ export function mapped(name: string, tint = "#ffffff") {
   const fetchMap = (type: string) =>
     new Texture(assetUrl(`art/${name}_${type}_1k.webp`), scene, false, false);
   m.albedoTexture = fetchMap("diff");
-  m.albedoTexture.anisotropicFilteringLevel = 8;
+  m.albedoTexture.anisotropicFilteringLevel = anisotropy;
   m.bumpTexture = fetchMap("nor_gl");
   m.bumpTexture.level = 0.64;
   return m;
