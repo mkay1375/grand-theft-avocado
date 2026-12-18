@@ -14,20 +14,22 @@ import type { Batch } from "./batches";
 const plaster = "#e2d6c1",
   charcoal = "#282930";
 
-function roof(style: number, detailed: boolean) {
+function roof(style: number, detailed: boolean, pieces?: Shape[]) {
   const { kind, stone } = elevations[style];
   const cap = kind === "office" ? "#b8b8b1" : plaster;
-  const roof = new Shape().box("#90887d", 0, 0, 0, 16.45, 0.28, 16.45);
+  const deck = new Shape().box("#90887d", 0, 0, 0, 16.45, 0.28, 16.45);
   // Raised perimeter and coping, with a deeper cornice in limestone.
   const ledge = kind === "limestone" ? 16.94 : 16.54;
   for (const s of [-1, 1]) {
-    roof
+    deck
       .box(stone, 0, 0.39, s * 8, 16.3, 0.61, 0.3)
       .box(stone, s * 8, 0.39, 0, 0.3, 0.61, 15.7)
       .box(cap, 0, 0.75, s * 8, ledge, 0.12, ledge - 16)
       .box(cap, s * 8, 0.75, 0, ledge - 16, 0.12, 32 - ledge);
   }
   // Set-back stair penthouses, louvred coolers and ventilation stacks.
+  const roof = pieces ? new Shape() : deck;
+  pieces?.push(deck, roof);
   const office = kind === "office",
     x = style % 2 ? 2.7 : -2.7;
   const width = office ? 8 : 4.7,
@@ -41,25 +43,27 @@ function roof(style: number, detailed: boolean) {
       for (const z of [3.1, 6.21])
         roof.box("#584c42", x, 1.29, z, 0.14, 2.39, 0.14);
   }
-  if (!detailed) return roof;
+  if (!detailed) return deck;
   roof
     .box("#4c4a49", x, 1.22, 1.13, 1.14, 2.18, 0.08)
     .box("#524f49", x - 1.1, h + 0.43, -3, 0.53, 0.85, 0.56)
     .box("#908e86", x - 1.1, h + 0.89, -3, 0.69, 0.11, 0.71);
+  const coolers = pieces ? new Shape() : roof;
+  pieces?.push(coolers);
   for (const z of office ? [-3, 0, 3] : [-1, 2]) {
-    roof
+    coolers
       .box("#505356", -x, 0.33, z, 1.78, 0.5, 1.7)
       .box("#94a7a5", -x, 1.03, z, 1.61, 1.13, 1.51)
       .box("#cecec2", -x, 1.61, z, 1.76, 0.09, 1.62);
     for (let i = 0; i < 5; i++)
-      roof.box("#364246", -x, 0.73 + i * 0.16, z + 0.76, 1.37, 0.084, 0.04);
+      coolers.box("#364246", -x, 0.73 + i * 0.16, z + 0.76, 1.37, 0.084, 0.04);
   }
   if (kind !== "terrace" && !office) {
     roof.box("#484746", x + 1, 4.03, -2, 0.064, 3.1, 0.064);
     for (const y of [5.1, 5.5])
       roof.box("#484746", x + 1, y, -2, 1.75, 0.057, 0.07);
   }
-  return roof;
+  return deck;
 }
 
 function frontage(side: number) {
@@ -98,6 +102,76 @@ function shell(count: number) {
     }
   }
   return shape.flat(0, height, 0, 16, 16, "#ffffff", 0, 0);
+}
+
+// Split each elevation along shared jagged seams in storey units. Project
+// the same facade atlas onto the new corners, including the two alternative
+// ground floors. The cut faces sample a single patch of masonry.
+function wallPieces(count: number, small: boolean) {
+  const pieces: Shape[] = [];
+  const levels = count + 1,
+    rows = levels + 1,
+    bands = small ? 2 : 3,
+    rand = random(7129 + count);
+  for (let side = 0; side < 4; side++) {
+    const { point, s } = frontage(side);
+    let bottom = [0, 0, 0, 0, 0];
+    for (let band = 0; band < bands; band++) {
+      const top = bottom.map(() =>
+        band === bands - 1
+          ? levels
+          : Math.max(1.05, ((band + 0.65 + rand() * 0.7) * levels) / bands),
+      );
+      const part = new Shape();
+      pieces.push(part);
+      // The residential entrance uses the extra row below the shop strip.
+      if (!s && !band)
+        part.quad(
+          point(-8, 0, 0),
+          point(8, 0, 0),
+          point(8, storey, 0),
+          point(-8, storey, 0),
+          "#ffffff",
+          1,
+          1 / rows,
+          0,
+          levels / rows,
+        );
+      for (let i = 0; i < 4; i++) {
+        const x = 4 * i - 8;
+        const a = point(x, bottom[i] * storey, 0),
+          b = point(x + 4, bottom[i + 1] * storey, 0),
+          c = point(x + 4, top[i + 1] * storey, 0),
+          d = point(x, top[i] * storey, 0);
+        const base = !s && !band;
+        const uv = part.uv.length;
+        part.quad(
+          base ? point(x, storey, 0) : a,
+          base ? point(x + 4, storey, 0) : b,
+          c,
+          d,
+          "#ffffff",
+          0.25,
+          0,
+          i / 4,
+        );
+        part.uv[uv + 1] = (levels - (base ? 1 : bottom[i])) / rows;
+        part.uv[uv + 3] = (levels - (base ? 1 : bottom[i + 1])) / rows;
+        part.uv[uv + 5] = (levels - top[i + 1]) / rows;
+        part.uv[uv + 7] = (levels - top[i]) / rows;
+
+        const inset = ([x, y, z]: Point): Point => [x * 0.96, y, z * 0.96];
+        const [p, q, r, t] = [a, b, c, d].map(inset);
+        part.quad(q, p, t, r, "#b4a99e", 0, 0);
+        part.quad(a, p, q, b, plaster, 0, 0);
+        part.quad(d, c, r, t, plaster, 0, 0);
+        if (i === 0) part.quad(a, d, t, p, plaster, 0, 0);
+        if (i === 3) part.quad(b, q, r, c, plaster, 0, 0);
+      }
+      bottom = top;
+    }
+  }
+  return pieces;
 }
 
 type Surfaces = { masonry: Shape; frames: Shape; glass: Shape };
@@ -380,18 +454,22 @@ export function buildings(
     ),
   );
 
-  return (o: Thing, lod: number) => {
+  function shellFor(id: number, count: number) {
+    let b = shells.get(id);
+    if (!b) {
+      const mat = surface("facade" + id, "#ffffff", facade(id, count));
+      shells.set(id, (b = batch(shell(count).mesh(mat), true)));
+    }
+    return b;
+  }
+  const draw = (o: Thing, lod: number) => {
     const type = floorType(o.h);
     const count = floorCounts[type],
       id = o.style + type * 4;
     const w = o.w / 16,
       h = o.h / (count + 1) / storey,
       d = o.d / 16;
-    if (!shells.has(id)) {
-      const mat = surface("facade" + id, "#ffffff", facade(id, count));
-      shells.set(id, batch(shell(count).mesh(mat), true));
-    }
-    shells.get(id)!.add(o, w, h, d);
+    shellFor(id, count).add(o, w, h, d);
     if (lod === 3) return;
     roofs[o.style][lod === 2 ? 1 : 0].add(o, w, 1, d, o.a, o.h);
     if (lod > 1) return;
@@ -417,4 +495,32 @@ export function buildings(
     }
     for (const b of details.get(key)!) b.add(o, w, h, d);
   };
+
+  const walls = new Map<number, Shape[]>(),
+    caps = new Map<number, Shape[]>();
+  draw.fragments = (o: Thing, small: boolean) => {
+    const type = floorType(o.h),
+      count = floorCounts[type],
+      wallKey = type * 2 + Number(small),
+      capKey = o.style * 2 + Number(small);
+    if (!walls.has(wallKey)) walls.set(wallKey, wallPieces(count, small));
+    if (!caps.has(capKey)) {
+      const parts: Shape[] = [];
+      roof(o.style, !small, parts);
+      caps.set(capKey, parts);
+    }
+    const material = shellFor(o.style + type * 4, count).mesh.material!;
+    const sx = o.w / 16,
+      sy = o.h / (count + 1) / storey,
+      sz = o.d / 16;
+    return [
+      ...walls
+        .get(wallKey)!
+        .map((shape) => ({ shape, material, sx, sy, sz, y: 0 })),
+      ...caps
+        .get(capKey)!
+        .map((shape) => ({ shape, material: neutral, sx, sy: 1, sz, y: o.h })),
+    ];
+  };
+  return draw;
 }
