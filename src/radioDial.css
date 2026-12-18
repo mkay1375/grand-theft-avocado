@@ -1,0 +1,214 @@
+#radio-toggle {
+  position: fixed;
+  top: calc(var(--gap) * 0.8);
+  left: 50%;
+  transform: translateX(-50%);
+  color: white;
+  border: 1px solid #fff6;
+  border-radius: 10px;
+  background: #10171fd4;
+  box-shadow: 0 2px 6px #0003;
+  font: inherit;
+  padding: 0 10px;
+  height: 44px;
+  cursor: pointer;
+  touch-action: none;
+}
+#radio-toggle:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+#radio-toggle:is(:focus-visible, :hover) {
+  border-color: var(--lime);
+}
+#radio-toggle svg {
+  width: 23px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  fill: none;
+}
+#radio-toggle b {
+  font:
+    700 15px / 1.25 Vazirmatn,
+    sans-serif;
+}
+#radio-toggle small {
+  display: block;
+  font: inherit;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+#radio-toggle[data-status="off"] small {
+  font-size: 12px;
+  text-transform: none;
+}
+#radio-toggle[data-status="live"] small {
+  color: var(--lime);
+}
+#radio-toggle[data-status="unavailable"] small {
+  color: #ffba97;
+}
+
+.touch #radio-toggle {
+  left: auto;
+  right: calc(50% + 30px);
+  transform: none;
+  top: var(--top);
+  border-radius: 22px;
+  min-width: 44px;
+  padding: 0 9px;
+}
+.touch #radio-toggle kbd,
+.touch #radio-toggle[data-status="off"] span {
+  display: none;
+}
+@media (max-width: 540px) {
+  .touch #radio-toggle {
+    top: calc(var(--top) + 52px);
+    left: 50%;
+    transform: translateX(-50%);
+    right: auto;
+  }
+  .touch #radio-toggle:not([data-status="off"]) svg {
+    display: none;
+  }
+}
+@media (max-height: 570px) {
+  html:not(.touch) #radio-toggle {
+    top: 6px;
+  }
+  html:not(.touch) #message {
+    top: 56px;
+  }
+}
+@media (max-width: 430px) {
+  html:not(.touch) #radio-toggle {
+    left: calc(50% + 15px);
+    padding: 0 5px;
+  }
+  html:not(.touch) #radio-toggle :is(kbd, svg) {
+    display: none;
+  }
+}
+
+/* The dialog is exactly the dial's size. Its corners stay transparent
+   so the driver can still see the road. */
+#radio-wheel {
+  --spoke: #111820;
+  --face: #202c37;
+  --lit: var(--lime);
+  width: min(460px, 94vw, 94dvh);
+  aspect-ratio: 1;
+  background: transparent;
+  padding: 0;
+  border: none;
+  touch-action: none;
+  overflow: visible;
+}
+@media (prefers-color-scheme: light) {
+  #radio-wheel {
+    --spoke: #a7b3b7;
+    --face: #f9fcff;
+    --lit: #315a25;
+  }
+}
+#radio-wheel::backdrop {
+  background: #0c15244d;
+  backdrop-filter: blur(4px);
+}
+#radio-band {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--spoke);
+  box-shadow:
+    0 6px 26px #0006,
+    0 0 0 2px #ffffff5e;
+  font:
+    700 clamp(16px, 5vmin, 24px) / 1.3 Vazirmatn,
+    sans-serif;
+}
+#radio-band::after {
+  content: "";
+  position: absolute;
+  inset: 1.3%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    currentColor 0deg 0.45deg,
+    transparent 0.45deg 3deg
+  );
+  opacity: 0.36;
+  mask: radial-gradient(transparent 67%, black 67%);
+  pointer-events: none;
+}
+/* Each 45 degree wedge rotates about the hub. Counter-rotate its label. */
+#radio-band button {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 41.421%;
+  height: 50%;
+  padding: 0;
+  transform-origin: center bottom;
+  transform: translateX(-50%) rotate(var(--angle));
+  clip-path: polygon(0.5% 0, 99.5% 0, 50% 100%);
+  border-radius: 0;
+  background: var(--face);
+  outline: none;
+}
+#radio-band span {
+  position: absolute;
+  left: 50%;
+  top: 31%;
+  transform: translate(-50%, -50%) rotate(calc(-1 * var(--angle)));
+}
+#radio-band svg {
+  display: block;
+  width: 1.45em;
+  margin: 0 auto 0.15em;
+  stroke-width: 1.7;
+  color: var(--accent);
+}
+#radio-band button[data-station="-1"] {
+  width: 37%;
+  height: 37%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  clip-path: none;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--spoke);
+}
+#radio-band button[data-station="-1"] span {
+  top: 50%;
+}
+#radio-band button[aria-pressed="true"] {
+  color: var(--lit);
+  background: var(--surface);
+}
+#radio-band button:focus {
+  color: #15201f;
+  background: var(--lime);
+  filter: none;
+}
+#radio-band button:is(:focus, [aria-pressed="true"]) svg {
+  color: inherit;
+}
+#radio-close {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--face);
+  box-shadow: 0 2px 8px #0003;
+}
+#radio-close svg {
+  vertical-align: middle;
+}

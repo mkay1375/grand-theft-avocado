@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. All gameplay runs in the browser. The static files need an HTTP server for the road dataset, HDR sky lighting, materials and glTF models. The runtime uses local assets.
+Open the local URL printed by Vite. All gameplay runs in the browser. The static files need an HTTP server for the road dataset, HDR sky lighting, materials and glTF models. Only the optional live radio uses an external service.
 
 ## Touch controls
 
@@ -45,10 +45,18 @@ Swipe with two fingers over the game to look around without clicking. While driv
 | 1 / 2 | Select Pulse or Nova on foot |
 | Left click | Fire on foot |
 | E | Buy at a shop on foot or repair a stopped car at a garage |
-| Q | Use a first aid kit on foot |
+| Q | Tap to change radio stations or hold to choose while driving. Use a first aid kit on foot. |
 | R | Recover in the original car on Shariati Street |
 | M | Toggle sound |
 | H / Escape | Map, graphics, controls, save reset and pause |
+
+## Live car radio
+
+Tap Q in a car to cycle through Ava, Payam, Javan, Tehran, Saba, Varzesh, Iran, Quran and Off. Hold Q to slow the drive and open the wheel. Point at a station or use the arrow keys, then release Q to tune in. Escape cancels. You can also click or tap the radio icon and choose a station. The center button turns the radio off.
+
+The radio starts off. Your browser remembers the last selection and waits for input before playing it on a later visit. When you get out, the sound comes from the parked car and fades as you walk away. Muting, pausing or leaving earshot stops streaming.
+
+The browser connects directly to [IranSeda](https://radio.iranseda.ir/) for the selected station. Live audio uses internet data and depends on the broadcaster's availability in your region. If a station is unavailable, you can keep driving, pick another station or select it again to retry.
 
 ## Graphics settings
 
@@ -119,6 +127,7 @@ node tools/travel.mjs
 node tools/map.mjs
 node tools/tehranDrive.mjs
 node tools/mobile.mjs
+node tools/radio.mjs
 node tools/horn.mjs
 node tools/police.mjs
 node tools/pedestrians.mjs

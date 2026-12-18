@@ -115,6 +115,34 @@
         <button id="fire" class="foot">Fire</button>
       </div>
     </div>
+    <button
+      id="radio-toggle"
+      hidden
+      aria-haspopup="dialog"
+      aria-controls="radio-wheel"
+      aria-keyshortcuts="Q"
+      title="Tap Q to change station, hold Q to choose"
+    >
+      <kbd>Q</kbd>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M3 9 19 3M5 9h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2Zm8 4h5m-5 4h2"
+        />
+        <circle cx="8" cy="15" r="2.3" />
+      </svg>
+      <span aria-live="polite">
+        <b lang="fa" dir="rtl"></b>
+        <small></small>
+      </span>
+    </button>
+    <dialog id="radio-wheel" aria-label="IranSeda live radio">
+      <div id="radio-band" lang="fa" dir="rtl"></div>
+      <button id="radio-close" aria-label="Cancel radio selection">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M6 18 18 6" />
+        </svg>
+      </button>
+    </dialog>
     <dialog id="menu" aria-labelledby="pause-title">
       <div class="map-panel">
         <canvas
@@ -220,14 +248,17 @@
             >Look or aim on trackpad<b>Right drag</b>Look or aim with mouse<b
               >1 / 2</b
             >Switch pistols on foot<b>Click</b>Fire on foot<b>E</b>Buy or
-            repair<b>Q</b>Use kit on foot<b>R</b>Recover at
-            Shariati<b>M</b>Sound on / off<b>Esc / H</b>Pause or resume
+            repair<b>Q in car</b>Change station · Hold to choose<b>Q on foot</b
+            >Use kit<b>R</b>Recover at Shariati<b>M</b>Sound on / off<b
+              >Esc / H</b
+            >Pause or resume
           </div>
           <p class="touch-help">
             Drag the stick to steer or walk. Push to the edge to sprint. Hold
-            Brake to reverse. Tap or hold Horn to clear the way. Swipe to look
-            around or drag Fire to aim while firing. Tap a shop prompt to buy or
-            repair. Tap your first aid kit on foot to heal.
+            Brake to reverse. Tap or hold Horn to clear the way. Tap the radio
+            to choose a live station. Swipe to look around or drag Fire to aim
+            while firing. Tap a shop prompt to buy or repair. Tap your first aid
+            kit on foot to heal.
           </p>
           <p class="service-help">
             Walk to an orange cup for a shake or a green cross for a first aid

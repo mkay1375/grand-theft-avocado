@@ -20,6 +20,7 @@ import { sidearms } from "./sidearms";
 import { gunfire, groundHit } from "./gunfire";
 import { Motion } from "./motion";
 import { createMix, gear } from "./audio";
+import { createRadio } from "./radio";
 import {
   npcHP,
   offer,
@@ -433,13 +434,26 @@ function openAudio() {
 }
 let device = openAudio();
 let mix: ReturnType<typeof createMix> | undefined;
+const radio = createRadio(audio);
 function audio() {
   if (muted) return;
   device ??= openAudio();
   if (!device) return;
   const { context } = device;
   if (context.state === "suspended") void context.resume();
-  mix = device.mix;
+  if (!mix) {
+    mix = device.mix;
+    radio.connect(context, mix.master);
+  }
+}
+function updateRadio() {
+  let distance = Infinity;
+  if (!failed) {
+    if (driver) distance = -1;
+    else if (parked.active && !parked.ai && parked.hp > 0)
+      distance = dist(player.x, player.z, parked.x, parked.z);
+  }
+  radio.update(distance, paused || muted);
 }
 function message(s: string) {
   el("message").textContent = s;
@@ -549,6 +563,7 @@ function stopHorn() {
   mix?.horn(false);
 }
 function updateAudio(f: Actor) {
+  updateRadio();
   if (!mix) return;
   let passing = 0,
     nearestPatrol = Infinity;
@@ -573,6 +588,7 @@ function recoveryCost() {
   return recoveryFee(cash, player.hp, Math.min(current, original));
 }
 function recover() {
+  radio.dial.cancel();
   resetEffects();
   stopHorn();
   repair = shownOffer = undefined;
@@ -664,6 +680,7 @@ function enter() {
       repair = shownOffer = undefined;
       stopHorn();
       driver = null;
+      updateRadio();
       panUntil = 0;
       look = o.a;
       pitch = 0.09;
@@ -696,6 +713,7 @@ function enter() {
     // Traffic starts full. Keep damage the player caused before getting in.
     o.hp = transferHP(o.hp, true);
     driver = o;
+    updateRadio();
     shownOffer = undefined;
     enable(player, false);
     panUntil = 0;
@@ -840,6 +858,7 @@ let lookPointer: number | undefined,
   lastX = 0,
   lastY = 0;
 function releaseInput() {
+  radio.dial.cancel();
   queued = undefined;
   stopHorn();
   keys.clear();
@@ -855,6 +874,7 @@ function toggleSound() {
     silenceShots();
   }
   mix?.quiet(muted || paused);
+  updateRadio();
   const label = muted ? "Sound off" : "Sound on";
   el("sound").textContent = label;
   message(label);
@@ -951,6 +971,7 @@ function pause() {
   paused = !paused;
   releaseInput();
   mix?.quiet(paused || muted);
+  updateRadio();
   if (paused) {
     silenceExplosions();
     const fee = recoveryCost();
@@ -979,7 +1000,7 @@ el("recover").onclick = () => {
 };
 el("sound").onclick = toggleSound;
 window.addEventListener("keydown", (e) => {
-  if (e.repeat) return;
+  if (e.repeat || radio.dial.key(e)) return;
   if (e.code === "Escape" || e.code === "KeyH") {
     e.preventDefault();
     pause();
@@ -993,12 +1014,18 @@ window.addEventListener("keydown", (e) => {
   if (failed) return;
   if (e.code === "KeyB") honk();
   if (e.code === "KeyF") enter();
-  if (e.code === "KeyQ") applyKit();
+  if (e.code === "KeyQ") {
+    if (driver) radio.dial.down();
+    else applyKit();
+  }
   if (e.code === "KeyE") requestService();
   if (e.code === "Digit1" || e.code === "Digit2")
     gun = Number(e.code === "Digit2");
 });
-window.addEventListener("keyup", (e) => keys.delete(e.code));
+window.addEventListener("keyup", (e) => {
+  keys.delete(e.code);
+  if (e.code === "KeyQ") radio.dial.up();
+});
 window.addEventListener("blur", releaseInput);
 window.addEventListener("resize", releaseInput);
 document.addEventListener("visibilitychange", () => {
@@ -1853,7 +1880,7 @@ let prev = performance.now(),
   lastHud = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
-  const dt = clamp((now - prev) / 1000, 0, 0.1);
+  const dt = clamp((now - prev) / 1000, 0, 0.1) * (radio.dial.open ? 0.2 : 1);
   prev = now;
   if (paused) return;
   measureFrames(now);
