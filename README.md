@@ -127,6 +127,8 @@ The build runs the TypeScript checker and creates a static site in `dist/`. The 
 
 The curve, suspension and camera tests cover steady climbs, crests, dips, tyre contact, spring settling and terrain seams. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals and the first frame after recovery.
 
+Production builds append a per-file content hash (`?v=…`) to model, texture, lighting and startup map URLs. The loading screen, game and download links share the same versions. Replacing a file changes its URL on the next build. Unchanged files keep their URLs. The streamed Tehran data continues to use its shared map edition. The development server uses plain paths for the individual files.
+
 The loading test delays required files and simulates a failed download before a reload. The progress bar reflects completed map, model, physics and rendering work. It reaches 100% when the scene is playable. Additional traffic downloads in the background.
 
 The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The horn test checks traffic clearance, sidewalk reactions, keyboard input and audio levels using the browser's offline audio renderer. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.

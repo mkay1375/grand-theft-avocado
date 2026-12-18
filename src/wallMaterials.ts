@@ -1,3 +1,4 @@
+import { assetUrl } from "./assets";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { mapped, scene, mobile } from "./render";
 import { finishes } from "./wallFinishes";
@@ -48,9 +49,7 @@ export function wallMaterials() {
       // four images on one frame. A stale completion never changes the scene.
       for (const id of finishes[target - 1]) {
         for (const type of ["diff", "nor_gl"]) {
-          const map = await read(
-            "./walls/" + id + "_" + type + "_" + width + ".webp",
-          );
+          const map = await read(assetUrl(`walls/${id}_${type}_${width}.webp`));
           maps.push(map);
           if (target !== district) return;
           if (type === "nor_gl") map.level = 0.57;

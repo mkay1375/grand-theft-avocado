@@ -1,3 +1,4 @@
+import { assetUrl } from "./assets";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -70,7 +71,7 @@ scene.imageProcessingConfiguration.exposure = 1.18;
 scene.environmentIntensity = 1.24;
 export const daylight = new Promise<void>((resolve, reject) => {
   scene.environmentTexture = new HDRCubeTexture(
-    "./art/urban_street_04_1k.hdr",
+    assetUrl("art/urban_street_04_1k.hdr"),
     scene,
     128,
     false,
@@ -164,7 +165,7 @@ export function draw(x: number, y: number, z: number) {
   engine.endFrame();
 }
 export const loadModel = (file: string) =>
-  LoadAssetContainerAsync("./art/" + file + ".glb", scene);
+  LoadAssetContainerAsync(assetUrl(`art/${file}.glb`), scene);
 export function texture(source: HTMLCanvasElement) {
   const map = new DynamicTexture("surface", source, scene, true);
   map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE;
@@ -189,7 +190,7 @@ export function surface(
 export function mapped(name: string, tint = "#ffffff") {
   const m = surface(name, tint);
   const fetchMap = (type: string) =>
-    new Texture("./art/" + name + "_" + type + "_1k.webp", scene, false, false);
+    new Texture(assetUrl(`art/${name}_${type}_1k.webp`), scene, false, false);
   m.albedoTexture = fetchMap("diff");
   m.albedoTexture.anisotropicFilteringLevel = 8;
   m.bumpTexture = fetchMap("nor_gl");
