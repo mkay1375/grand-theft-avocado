@@ -20,6 +20,12 @@ const server = await createServer({
             window.sim = {
               injure(amount) { damage(driver ?? player, amount); },
               setWanted(value) { wanted = value; },
+              reachCheckpoint() {
+                const f = driver ?? player;
+                const { x, z } = stops[stage].node;
+                place(f, x, z, 0);
+                navigate(f);
+              },
               visit(kind) {
                 const f = driver ?? player;
                 const distance = p => dist(f.x, f.z, p.x, p.z);
@@ -60,6 +66,7 @@ try {
   const press = (key) => page.keyboard.press(key);
   const injure = (amount) => page.evaluate((n) => window.sim.injure(n), amount);
   const visit = (kind) => page.evaluate((k) => window.sim.visit(k), kind);
+  const checkpoint = () => page.evaluate(() => window.sim.reachCheckpoint());
   const service = page.locator("#service");
   const kit = page.locator("#use-kit");
   async function check(
@@ -73,27 +80,32 @@ try {
 
   await page.goto(server.resolvedUrls.local[0]);
   await ready();
+  await check(200, 2_500_000);
+  assert.equal(
+    await page.locator("#recovery-limit").textContent(),
+    "2,000,000 Toman",
+  );
   await press("f");
   await injure(180);
   await visit("juice");
   await press("e");
-  await check(80, 120_000);
+  await check(80, 2_100_000);
   await visit("pharmacy");
   await service.tap();
-  await check(80, 105_000, { kit: true });
+  await check(80, 1_500_000, { kit: true });
   assert(await service.isDisabled());
   await press("e");
-  await check(80, 105_000, { kit: true });
+  await check(80, 1_500_000, { kit: true });
 
   await page.reload();
   await ready();
   await press("f");
   await injure(170);
-  await check(30, 105_000, { kit: true });
+  await check(30, 1_500_000, { kit: true });
   await kit.tap();
-  await check(130, 105_000);
+  await check(130, 1_500_000);
   await press("q");
-  await check(130, 105_000);
+  await check(130, 1_500_000);
   assert(await kit.isHidden());
   assert.equal(
     await page.evaluate(
@@ -104,7 +116,13 @@ try {
   await visit("pharmacy");
   await press("e");
   await press("q");
-  await check(200, 90_000);
+  await check(200, 900_000);
+  await checkpoint();
+  await check(200, 1_900_000);
+  assert.match(
+    await page.locator("#message").textContent(),
+    /Earned 1,000,000 Toman/,
+  );
 
   await press("r");
   await injure(100);
@@ -112,30 +130,33 @@ try {
   await visit("garage");
   assert(await service.isDisabled());
   await press("e");
-  await check(100, 90_000);
+  await check(100, 1_900_000);
   await page.evaluate(() => window.sim.setWanted(0));
-  await check(100, 90_000);
+  await check(100, 1_900_000);
   await service.tap();
-  await check(100, 90_000, { repairing: true, ticks: 30 });
+  await check(100, 1_900_000, { repairing: true, ticks: 30 });
   await injure(20);
-  await check(80, 90_000, { ticks: 1 });
+  await check(80, 1_900_000, { ticks: 1 });
 
   // The new quote is charged once, on the very last tick.
-  assert.equal(await service.locator("small").textContent(), "18,000 Toman");
+  assert.equal(await service.locator("small").textContent(), "1,200,000 Toman");
   await press("e");
-  await check(80, 90_000, { repairing: true, ticks: 179 });
-  await check(200, 72_000, { ticks: 1 });
+  await check(80, 1_900_000, { repairing: true, ticks: 179 });
+  await check(200, 700_000, { ticks: 1 });
   await press("e");
-  await check(200, 72_000);
+  await check(200, 700_000);
 
+  await checkpoint();
+  await checkpoint();
+  await check(200, 2_700_000);
   await injure(10);
   await press("r");
-  await check(200, 42_000);
+  await check(200, 700_000);
   await injure(200);
-  await check(200, 42_000, { ticks: 100 });
+  await check(200, 700_000, { ticks: 100 });
   assert.deepEqual(errors, []);
   console.log(
-    "Shakes, saved kits, interrupted and completed repairs, and recovery passed",
+    "Checkpoint rewards, shakes, saved kits, repairs and recovery passed",
   );
 } finally {
   await browser?.close();

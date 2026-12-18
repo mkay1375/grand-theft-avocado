@@ -23,6 +23,8 @@ import { Motion } from "./motion";
 import { createMix, gear } from "./audio";
 import { createRadio } from "./radio";
 import {
+  checkpointReward as reward,
+  fullRepair,
   npcHP,
   offer,
   playerHP,
@@ -400,13 +402,12 @@ function fragments(dt: number) {
     if (w.age > 5) clearWreck(w);
   }
 }
-const reward = 50_000;
 let t = 0,
   policeTrackUntil = 0,
   lastPoliceContact = -Infinity,
   lastHit = -Infinity,
   wanted = 0,
-  cash = 125_000,
+  cash = 2.5 * reward,
   kit = false,
   msgUntil = 0,
   gun = 0,
@@ -843,6 +844,7 @@ function shoot(muzzle: Vector3, view: Vector3, heavy: boolean) {
   if (target) damage(target, heavy ? 80 : 26, dir.x, dir.z);
 }
 const menu = el("menu") as HTMLDialogElement;
+el("recovery-limit").textContent = tomans(fullRepair);
 const view = viewControls(canvas, pause, message);
 const touch = touchControls({
   pause,
@@ -1612,12 +1614,12 @@ try {
       inside(pin.x, pin.z)
     )
       waypoint = waypointAt(pin);
-    // Unmarked saves started at 1,250 units, before balances were in rials.
+    // Preserve the number of checkpoint rewards earned at the old prices.
     const legacy = progress.currency === undefined;
     const inRials = progress.currency === "IRR";
     cash = progress.cash;
-    if (legacy) cash *= 100;
-    else if (inRials) cash /= 10;
+    if (legacy) cash *= reward / 500;
+    else if (inRials) cash *= reward / 500_000;
     restoreDamage(progress.broken);
     if (legacy || inRials) save();
   }

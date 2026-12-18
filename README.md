@@ -1,6 +1,6 @@
 # Grand Theft Avocado
 
-A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set across all 22 districts of Tehran. Start on Shariati Street with 125,000 Toman and follow the yellow route to earn 50,000 Toman at each checkpoint. The first four stops are Tajrish Square, Valiasr Street, Darband Street and Shariati Street. The circuit continues through Sadr, Imam Ali, Ajudaniyeh, Jamshidieh, Qeytarieh, Darband Square, Velenjak, Evin and Parkway. From Parkway the route visits one checkpoint in each of the 22 districts and loops back to Tajrish. Press H or tap Pause for the city map. The numbered circles identify districts, the green arrow shows your position and the yellow line leads to the next stop. Choose North map for a closer look when the car and the route are both in the original area.
+A single-player 3D driving sandbox built with Babylon.js for desktop and mobile browsers, set across all 22 districts of Tehran. Start on Shariati Street with 2,500,000 Toman and follow the yellow route to earn 1,000,000 Toman at each checkpoint. The first four stops are Tajrish Square, Valiasr Street, Darband Street and Shariati Street. The circuit continues through Sadr, Imam Ali, Ajudaniyeh, Jamshidieh, Qeytarieh, Darband Square, Velenjak, Evin and Parkway. From Parkway the route visits one checkpoint in each of the 22 districts and loops back to Tajrish. Press H or tap Pause for the city map. The numbered circles identify districts, the green arrow shows your position and the yellow line leads to the next stop. Choose North map for a closer look when the car and the route are both in the original area.
 
 ## Map and fast travel
 
@@ -107,11 +107,11 @@ Use the radar to find nearby services. Approach a storefront from the street and
 
 | Radar | Service | Cost |
 | --- | --- | --- |
-| Orange cup | Walk to a juice bar for an avocado shake that restores up to 60 HP. | 5,000 Toman |
-| Green cross | Buy one first aid kit at a pharmacy. Use it later on foot to restore up to 100 HP. | 15,000 Toman |
-| Blue wrench | Lose any wanted stars and stop by a garage for a three-second repair. Pay only when it finishes. | Up to 30,000 Toman, proportional to damage |
+| Orange cup | Walk to a juice bar for an avocado shake that restores up to 60 HP. | 400,000 Toman |
+| Green cross | Buy one first aid kit at a pharmacy. Use it later on foot to restore up to 100 HP. | 600,000 Toman |
+| Blue wrench | Lose any wanted stars and stop by a garage for a three-second repair. Pay only when it finishes. | Up to 2,000,000 Toman, proportional to damage |
 
-Manual recovery returns you to Shariati Street in the original car. If you or your car need healing or repairs, it costs 30,000 Toman or your remaining balance, whichever is less. Automatic recovery after a wreck or knockout is free.
+Manual recovery returns you to Shariati Street in the original car. If you or your car need healing or repairs, it costs 2,000,000 Toman or your remaining balance, whichever is less. Automatic recovery after a wreck or knockout is free.
 
 Crashing into cars or destroying scenery in a collision still causes damage but leaves your wanted level unchanged.
 
@@ -119,7 +119,9 @@ Stealing a vehicle, firing a shot or hitting a pedestrian raises your wanted lev
 
 Local storage keeps your active waypoint, checkpoint progress, your balance, your first aid kit and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
 
-The game shows amounts in tomans. When you load an older save, the game converts your balance once at 10 rials per toman. Saves from before the switch to rials receive 100 tomans per original unit.
+One checkpoint pays for a shake and a first aid kit. Two cover a full repair. Garage quotes round up to the next 10,000 tomans.
+
+Older saves keep the same number of checkpoint rewards, including partial rewards. On first load, the game converts every 500,000 rials (or 500 original units) to 1,000,000 tomans to match the new payout.
 
 The green percentage under the speedometer shows the local grade in the direction of travel. Positive values indicate a climb. At rest it reads the slope ahead, and in reverse it reads the slope behind. A 6% climb gains 6 m per 100 horizontal metres. Gravity affects acceleration, coasting and braking. A stopped car holds its position.
 

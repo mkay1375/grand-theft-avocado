@@ -1,8 +1,14 @@
 export const playerHP = 200;
 export const npcHP = 100;
 export const repairSpeed = 0.6;
-const fullRepair = 30_000;
 const shakeHP = playerHP * 0.3;
+
+// One checkpoint pays for both supplies. Two cover a full repair.
+const shakePrice = 400_000;
+const kitPrice = 600_000;
+export const checkpointReward = shakePrice + kitPrice;
+export const fullRepair = 2 * checkpointReward;
+const repairStep = 10_000;
 
 // Change the car's capacity without changing its condition. Repeated
 // entrances and exits must preserve even fractional collision damage.
@@ -53,21 +59,22 @@ export function offer(kind: ServiceKind, state: State) {
   switch (kind) {
     case "juice":
       label = "Avocado shake";
-      price = 5_000;
+      price = shakePrice;
       hint = "+30% · ";
       if (hp >= playerHP) reason = "Full health";
       break;
     case "pharmacy":
       label = "First aid kit";
-      price = 15_000;
+      price = kitPrice;
       hint = "+50% · ";
       if (kit) reason = "Already carrying one";
       break;
     case "garage":
       label = "Repair car";
-      // Round up to the next 100 tomans, even for very small dents.
+      // Round up so even a fractional dent has a nonzero quote.
       const missing = playerHP - Math.max(0, Math.min(playerHP, carHP));
-      price = Math.ceil((missing * fullRepair) / playerHP / 100) * 100;
+      price =
+        Math.ceil((missing * fullRepair) / playerHP / repairStep) * repairStep;
       if (carHP <= 0) reason = "Wrecked";
       else if (carHP >= playerHP) reason = "No damage";
       else if (wanted > 0) reason = "Lose the police";

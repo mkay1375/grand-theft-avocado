@@ -30,7 +30,7 @@ try {
   await page.waitForSelector("#load", { state: "detached" });
   await page.waitForSelector("#model:not(:empty)");
   const balance = () => page.locator("#cash").textContent();
-  assert.equal(await balance(), "125,000 Toman");
+  assert.equal(await balance(), "2,500,000 Toman");
   assert(await page.locator("#stars").isHidden());
   const press = (key) => page.keyboard.press(key);
   const wait = async (s) => page.waitForFunction(s, null, { timeout: 15000 });
@@ -56,7 +56,7 @@ try {
   await page.waitForSelector("#menu[open]");
   assert.equal(
     await page.locator("#task").textContent(),
-    "Reach Tajrish Square for 50,000 Toman",
+    "Reach Tajrish Square for 1,000,000 Toman",
   );
   await page.screenshot({ path: "/tmp/overview.png" });
   await press("Escape");
@@ -95,10 +95,10 @@ try {
     for (let i = 0; i < 2; i++) {
       await page.reload();
       await page.waitForSelector("#model:not(:empty)");
-      assert.equal(await balance(), "175,000 Toman");
+      assert.equal(await balance(), "3,500,000 Toman");
       assert.deepEqual(await readSave(), {
         ...saved,
-        cash: 175_000,
+        cash: 3_500_000,
         stage: 1,
         kit: previous.kit ?? false,
       });
@@ -109,7 +109,7 @@ try {
   await page.getByText("Save data", { exact: true }).click();
   await page.locator("#reset").click();
   await page.waitForSelector("#model:not(:empty)");
-  assert.equal(await balance(), "125,000 Toman");
+  assert.equal(await balance(), "2,500,000 Toman");
   assert.equal(
     await page.evaluate(() => localStorage.getItem("avocado.tehran.v1")),
     null,
