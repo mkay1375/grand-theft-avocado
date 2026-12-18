@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { Airtime } from "../src/airtime.ts";
+
+// Reuse the same meter across jumps, including a second takeoff while
+// the previous payout is still visible.
+const meter = new Airtime();
+for (const [ticks, payout] of [
+  [17, 0],
+  [18, 60_000],
+  [29, 80_000],
+  [30, 100_000],
+  [60, 200_000],
+  [180, 600_000],
+  [240, 600_000],
+]) {
+  for (let i = 0; i < ticks; i++) assert.equal(meter.step(1 / 60, true), 0);
+  assert.equal(meter.amount, payout);
+  if (ticks >= 180) assert.equal(meter.fill, 1);
+  assert.equal(meter.step(1 / 60, false), payout);
+  assert.equal(meter.step(1 / 60, false), 0);
+}
+for (let i = 0; i < 80; i++) meter.step(1 / 60, false);
+assert.equal(meter.tenths, 0);
 
 // Feed the real frame loop synthetic display times. Sample the exact pose
 // submitted to draw, before the simulation transforms are restored.
@@ -103,6 +125,7 @@ const server = await createServer({
             place(hero, -15, 390, -0.05);
             const yaw = Math.atan2(-5, 71);
             return [cars[0], cops[0]].map(o => {
+              const before = cash;
               place(o, -12, 326, yaw);
               // Give each AI a running start along the same road, then
               // move its target sideways while the wheels are unloaded.
@@ -121,6 +144,7 @@ const server = await createServer({
                 if (ticks && !o.suspension.clearance) break;
               }
               enable(o, false);
+              if (cash !== before) throw Error("Paid for a traffic jump");
               return { ticks, landed: !o.suspension.clearance };
             });
           },
@@ -146,6 +170,8 @@ const server = await createServer({
             frame(prev + ms);
             if (!pose) throw Error("Missing draw");
             return { ...pose, ms, t, speed: hero.v, z: hero.z,
+              cash, bonus: el("airtime").hidden ? "" : el("bonus").textContent,
+              fill: parseFloat(el("airtime").style.getPropertyValue("--fill")),
               yaw: hero.a, airborne: hero.suspension.airborne, charge: nitro.fraction,
               landing: hero.suspension.landing,
               bodyY: hero.body.position.y, colliderY: hero.rb.translation().y,
@@ -183,7 +209,7 @@ try {
     recover();
     return { moving, hill, close, parked: [1, 8, 20, 27].map(sample) };
   });
-  const { jump, reset } = await page.evaluate(() => {
+  const { jump, reset, saved } = await page.evaluate(() => {
     const { sample, keys, recover } = window.pacing;
     window.pacing.crest();
     const jump = [];
@@ -199,10 +225,17 @@ try {
       }
     }
     window.pacing.crest();
-    for (let i = 0; i < 90; i++) {
-      if (sample(1000 / 120).rise < 0.3) continue;
+    for (let i = 0; i < 150; i++) {
+      const pose = sample(1000 / 120);
+      if (!pose.airborne || pose.bonus !== "+60,000 Toman") continue;
       recover();
-      return { jump, reset: sample(1000 / 120) };
+      const reset = sample(1000 / 120);
+      sample(1000 / 60);
+      return {
+        jump,
+        reset,
+        saved: JSON.parse(localStorage.getItem("avocado.tehran.v1")).cash,
+      };
     }
     throw Error("No jump before recovery");
   });
@@ -253,6 +286,22 @@ try {
     );
   }
   const landing = jump.slice(jump.lastIndexOf(air.at(-1)) + 1);
+  const payout = Math.floor(air.length / 12) * 20_000;
+  const balance = jump[0].cash + payout;
+  assert(
+    air.every((p) => p.cash === jump[0].cash),
+    "Paid in mid-air",
+  );
+  assert(air.some((p) => p.bonus === "+60,000 Toman" && p.fill >= 30));
+  assert(air.some((p) => p.bonus === "+100,000 Toman" && p.fill >= 50));
+  assert(
+    landing.every((p) => p.cash === balance),
+    "Expected one payout",
+  );
+  assert.equal(landing[0].bonus, air.at(-1).bonus);
+  assert.equal(reset.bonus, "");
+  assert.equal(reset.cash, balance);
+  assert.equal(saved, balance);
   assert(landing[0].landing > 0 && reset.landing === 0);
   assert.equal(
     new Set(jump.filter((p) => p.landing).map((p) => p.t)).size,

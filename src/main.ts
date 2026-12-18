@@ -22,6 +22,7 @@ import { sidearms } from "./sidearms";
 import { gunfire, groundHit } from "./gunfire";
 import { nitroFlames } from "./nitroFlames";
 import { Nitro, speedLimit } from "./nitro";
+import { Airtime } from "./airtime";
 import { Motion } from "./motion";
 import { createMix, gear } from "./audio";
 import { createDialogue } from "./dialogue";
@@ -242,6 +243,7 @@ const home = { x: -22, z: 523, a: -0.05 };
 const hero = spawn(home.x, home.z, home.a, car("#e52617"), false);
 const player = spawn(0, 0, 0, person(), false);
 let driver: Actor | null = hero;
+const airtime = new Airtime();
 let parked = hero;
 function enable(o: Actor, on: boolean) {
   o.active = on;
@@ -250,6 +252,7 @@ function enable(o: Actor, on: boolean) {
 }
 enable(player, false);
 function place(o: Actor, x: number, z: number, a: number) {
+  if (o === driver) airtime.reset();
   // Recovery can reclaim the original car before its wreck has sunk.
   if (wrecks.has(o)) clearWreck(o);
   o.x = x;
@@ -672,6 +675,7 @@ function respawnSpot(origin: Point) {
   return { ...spot, label: "Recovered" };
 }
 function recover() {
+  airtime.reset();
   radio.dial.cancel();
   resetEffects();
   stopHorn();
@@ -1728,7 +1732,15 @@ function step(dt: number) {
         mix?.land(o.suspension.landing, distance);
       o.rb.setTranslation(vec(o.x, o.z, o.body.position.y), true);
     }
-  if (driver && !failed) nitro.passes(driver, cars);
+  if (driver && !failed) {
+    nitro.passes(driver, cars);
+    const bonus = airtime.step(dt, !!driver.suspension?.airborne);
+    if (bonus) {
+      cash += bonus;
+      save();
+      updateBalance();
+    }
+  } else airtime.reset();
   if (!failed) player.hp = regenerate(player.hp, t - lastHit, dt);
   advanceRepair(dt);
   fragments(dt);
@@ -1970,6 +1982,22 @@ const stars = Array.from({ length: 5 }, () => {
   );
   return el("stars").lastElementChild!;
 });
+const jumpMeter = el("airtime");
+let shownTenths = 0;
+function showAirtime() {
+  const tenths = airtime.tenths;
+  if (shownTenths !== tenths) {
+    shownTenths = tenths;
+    jumpMeter.hidden = !tenths;
+    if (tenths)
+      el("bonus").textContent = airtime.amount
+        ? "+" + tomans(airtime.amount)
+        : (tenths / 10).toFixed(1) + " s";
+  }
+  if (!tenths) return;
+  jumpMeter.classList.toggle("landed", airtime.landed);
+  jumpMeter.style.setProperty("--fill", airtime.fill * 100 + "%");
+}
 function hud(f: Actor) {
   if (!failed && t >= nextRoute) navigate(f);
   radar(f);
@@ -2242,6 +2270,7 @@ function frame(now: number) {
   sceneryChanged = false;
   draw(x, y, z);
   if (back) for (const o of actors) if (o.active) o.motion.restore(o.body);
+  showAirtime();
   if (t >= lastHud) {
     hud(f);
     lastHud = t + 1 / 30;
