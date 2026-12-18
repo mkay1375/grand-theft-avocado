@@ -77,7 +77,10 @@ try {
     page.on("request", (r) => {
       if (r.url().includes("/shops/")) urls.push(r.url());
     });
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(
+      server.resolvedUrls.local[0] +
+        (mobile ? "?quality=medium" : "?quality=high"),
+    );
     await page.waitForFunction(() => window.shopsTest);
     assert.equal(urls.length, 0);
     await page.evaluate(() => {

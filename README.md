@@ -48,7 +48,21 @@ Swipe with two fingers over the game to look around without clicking. While driv
 | Q | Use a first aid kit on foot |
 | R | Recover in the original car on Shariati Street |
 | M | Toggle sound |
-| H / Escape | Map, controls, save reset and pause |
+| H / Escape | Map, graphics, controls, save reset and pause |
+
+## Graphics settings
+
+Press H or Escape, or tap Pause, then open **Graphics**. **Show FPS** toggles the frame counter immediately. To switch quality, choose a preset and select **Apply & restart**. The drive restarts at Shariati Street with your saved progress. Resetting game data leaves graphics preferences intact.
+
+| Quality | Pixel limit | Sun shadow map | Scenery range |
+| --- | ---: | --- | ---: |
+| Low | 450,000 | Contact shadows only | 200 m |
+| Medium | 1,000,000 | 1024 × 1024 | 300 m |
+| High | 2,350,000 | 2048 × 2048 | 390 m |
+
+**Auto** is the default. It starts with Medium effects and changes the 3D resolution, scenery range and model detail one step at a time. Three consecutive seconds below 30 FPS lower detail. Six above 55 FPS raise it. On coarse-pointer devices Auto tops out at Medium detail and 800,000 pixels. These are limits on the drawing buffer. The map, touch controls and HUD keep their normal size.
+
+If the game struggles to start, select **Restart with Low graphics** on the loading screen. You can also append `?quality=low` to the game URL. The URL accepts `auto`, `low`, `medium` and `high`, overriding the saved choice until you remove it or apply another preset.
 
 ## Gameplay and saves
 
@@ -113,7 +127,10 @@ node tools/fades.mjs
 node tools/destruction.mjs
 node tools/gunfire.mjs
 node tools/visuals.mjs
+node tools/quality.mjs
+node tools/graphics.mjs
 node tools/drive.mjs
+node tools/drive.mjs --quality low
 node tools/drive.mjs --mobile
 node tools/architecture.mjs
 node tools/icons.mjs
@@ -137,7 +154,7 @@ The gunfire test checks both pistols, recoil, shot timing, mute and pause, cover
 
 The destruction test runs in desktop and touch browser contexts. It checks impact direction, original materials, collider removal, geometry reuse, and the number of active pieces during repeated collapses. It also checks vehicle explosions, visible flames, effect reuse and cleanup. The fades test also verifies wheel detachment and recovery.
 
-The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, the two original Tajrish landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports browser frame intervals in milliseconds. To compare against an earlier production build on the same GPU, run `node tools/drive.mjs --compare path/to/previous/dist`. It alternates the starting order over three pairs and reports medians for loading time, FPS, frame intervals, long frames and V8 heap usage. Heap usage excludes GPU and native allocations. Use a physical phone for mobile performance measurements.
+The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, the two original Tajrish landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports the drawing buffer dimensions and browser frame intervals in milliseconds. Use `--quality low`, `--quality medium`, `--quality high` or `--quality auto` to compare presets on the same device. To compare against an earlier production build on the same GPU, run `node tools/drive.mjs --compare path/to/previous/dist`. It alternates the starting order over three pairs and reports medians for loading time, FPS, frame intervals, long frames and V8 heap usage. Heap usage excludes GPU and native allocations. Use a physical phone for mobile performance measurements.
 
 Add `--mobile` to the drive test to exercise the touch rendering path at 844 × 390 with a scale factor of two. It records transferred decimal MB at the Ready event and after driving, checks that the initial transfer stays under 40 MB and rejects premature district art requests. The finishes test checks a 200 MB build budget, both texture inventories, and GPU texture retention across fast travel. Use `--screenshots` to save views in `releases/streets/`.
 
@@ -155,7 +172,7 @@ Commit source changes from the project root and push to `main`. Generated files 
 
 ## World and limits
 
-The playable footprint comprises 206 squares of 2 × 2 km. It covers all 22 OpenStreetMap district polygons, the original northern map and some land beyond the municipal boundary along the edges. The 311,660 street segments use approximate local metres. The imported road classes include highways, arterial, residential, unclassified and living streets. Service lanes and footpaths are outside this selection. The game has one road surface, with the lower carriageways of Sadr. The import omits its upper deck and underground tunnels. Road widths are assigned by street class. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines procedural scenery, elevation data and local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. At zero health, buildings shed textured wall sections and roof assemblies, trees split into wood and leaf clusters, and street fixtures come apart at their joints. Two wheels detach from a wrecked car until recovery or recycling. Scenery fragments move independently of the static district batches and use terrain height for landing without extra physics bodies. A shared pool limits temporary scenery pieces to 32 on desktop or 16 on touch devices. Roads, the ground and background stay intact.
+The playable footprint comprises 206 squares of 2 × 2 km. It covers all 22 OpenStreetMap district polygons, the original northern map and some land beyond the municipal boundary along the edges. The 311,660 street segments use approximate local metres. The imported road classes include highways, arterial, residential, unclassified and living streets. Service lanes and footpaths are outside this selection. The game has one road surface, with the lower carriageways of Sadr. The import omits its upper deck and underground tunnels. Road widths are assigned by street class. The traffic graph uses one-way tags when present. The yellow route uses a bidirectional game graph and is unsuitable for real navigation. Dense junctions can still lead to traffic jams. The city combines procedural scenery, elevation data and local 3D models. The original scenery order preserves saved damage. The game uses a fixed 60 Hz simulation, Rapier collisions with simplified planar steering, and nearby actors. At zero health, buildings shed textured wall sections and roof assemblies, trees split into wood and leaf clusters, and street fixtures come apart at their joints. Two wheels detach from a wrecked car until recovery or recycling. Scenery fragments move independently of the static district batches and use terrain height for landing without extra physics bodies. A shared pool limits temporary scenery pieces to 32 on High or 16 on other settings. Roads, the ground and background stay intact.
 
 The terrain rises about 40 m from the starting car on Shariati Street to Tajrish Square. Streets, sidewalks, buildings and actors share one height field. The game keeps the original elevations at real scale and joins adjacent grades with short parabolic curves along each grid axis. Each transition spans 6–12 m depending on the change in grade. This rounds sharp crests and dips locally while preserving steady slopes. Gravity and the speedometer use the height difference between points one metre ahead and behind the vehicle. The source measures terrain at roughly 25 × 31 m intervals here. Short ramps, bridges, tunnels and road camber are unresolved, and local terrain can be steeper than the paved road. Rapier resolves horizontal movement and the game sets each actor's elevation after each physics step.
 
@@ -173,38 +190,39 @@ Local AI uses a small road graph around the car outside the starting area. The f
 
 The 50 featured sites include the original two Tajrish facades, scaled interpretations of landmarks such as Azadi and Milad, and fictional local venues. They reuse nearby game lots, with simplified rectangular collisions. Buildings are exterior sets. The 330 Persian shop designs use fictional businesses, illustrated interiors and shared 3D fittings. Residential entrances and shutters break up the retail frontage.
 
-The full static site is about 180 MB. It includes both desktop and touch assets. The game starts with shared facades. After the first playable frame it adds nearby storefronts and streams the local wall finishes one image at a time. Other districts' wall maps are released on departure. If optional files fail, the fallback stays visible during retries.
+The full static site is about 180 MB. It includes both full and compact assets. The game starts with shared facades. After the first playable frame it adds nearby storefronts and streams the local wall finishes one image at a time. Other districts' wall maps are released on departure. If optional files fail, the fallback stays visible during retries.
 
-| Building detail | Desktop | Coarse pointer |
-| --- | --- | --- |
-| Wall colour and normal map edge | 2048 px | 512 px |
-| Storefront sheet | 2304 × 2016 | 1152 × 1008 |
-| Maximum active shop sheets | 3 | 2 |
-| Close fittings / trim / roof range | 30 / 80 / 180 m | 23 / 62 / 138 m |
+| Building detail | High | Medium | Low |
+| --- | --- | --- | --- |
+| Wall colour and normal map edge | 2048 px | 512 px | 512 px |
+| Storefront sheet | 2304 × 2016 | 1152 × 1008 | 1152 × 1008 |
+| Maximum active shop sheets | 3 | 2 | 2 |
+| Close fittings / trim / roof range | 30 / 80 / 180 m | 23 / 62 / 138 m | 15 / 40 / 90 m |
 
 ## Rendering
 
-Babylon.js runs the entire playable scene. Rapier and the controls, routing, economy and saves stay in the original simulation. Materials use HDR image-based lighting, a directional sun, filtered shadow maps, atmospheric fog and ACES tone mapping. Compatible desktop GPUs also use screen-space ambient occlusion and a local cubemap of the surrounding buildings, pavement and trees. The cubemap updates every 12 metres of travel and includes only nearby pavement. Coarse-pointer devices use the HDR environment for reflections and skip the additional screen-space pass.
+Babylon.js runs the entire playable scene. Rapier and the controls, routing, economy and saves stay in the original simulation. Materials use HDR image-based lighting, a directional sun, atmospheric fog and ACES tone mapping. Low disables antialiasing, sun shadows and tree movement. High adds screen-space ambient occlusion on compatible GPUs and a local cubemap of the surrounding buildings, pavement and trees. The cubemap updates every 12 metres of travel and includes only nearby pavement. Other presets use the HDR environment for reflections and skip the additional screen-space pass.
 
 The game loads the initial actor set first and fills the remaining traffic and pedestrian slots in the background. Geometry and materials are shared. Static meshes are grouped into districts and rendered with Babylon thin instances. Distance is measured from the controlled actor and scenery updates every 2.5 metres or during a collapse. The game prepares distant road meshes in small batches, with a target of 1.5 ms of work per frame. At rendering time it interpolates actors and camera between physics ticks and samples the actual terrain at the displayed position.
 
-| Range | Typical detail |
+| Range on High | Typical detail |
 | --- | --- |
 | Under 30 m | Detailed vehicles with occupants and glazing, detailed faces, eyewear and hands, full crowns, recessed glazing, shelves, awnings and building fixtures |
 | 30–80 m | Lower polygon vehicles, original pedestrian rigs with less frequent pose updates, reduced foliage and architectural trim |
 | 80–180 m | Simplified traffic, sparse tree clusters and textured facades with roofs. AI recycles by 145 m |
 | 180–390 m | Distant facades and light canopy meshes, then fog and the mountain panorama |
 
-Car paint uses a shared metallic flake texture under a clear coat. The HDR environment lights the paint while glass and mirrors pick up sharper local reflections on desktop. Older models have a softer finish.
+Car paint uses a shared metallic flake texture under a clear coat. The HDR environment lights the paint while glass and mirrors pick up sharper local reflections on High. Older models have a softer finish.
 
 Each model has its own mass, power, grip and wheelbase. Steering lock decreases with speed. The inside front wheel turns more sharply and each tyre spins according to its own radius and path through a corner. The handbrake locks the rear wheels. Holding the opposite pedal brakes to a stop before changing direction.
 
-Vehicle contact shadows follow the ground as the chassis leans. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. On devices with a coarse primary pointer, it caps the drawing buffer at 800,000 pixels and uses a 1024 × 1024 shadow map. Portrait mode widens the camera view.
+Vehicle contact shadows follow the ground as the chassis leans. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. Portrait mode widens the camera view.
 
 - `src/main.ts` runs the game loop, physics, input, AI, HUD and saves. The scene fades in on arrival and recovery while controls stay active.
 - `src/audio.ts` synthesizes the two-note horn, engine, tyres, passing traffic, sirens, impacts, gunshots and footsteps with Web Audio. Engine pitch follows the gear shown on the dashboard.
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
 - `src/fades.ts` fades pedestrians, traffic, patrols and their shadows in at spawn and out as they move into the distance.
+- `src/graphics.ts` selects the rendering budget and adjusts Auto from frame timings. `src/graphicsMenu.ts` connects it to the loading screen and pause menu.
 - `src/render.ts` sets up Babylon.js, the camera, shadows, HDR environment and reflections.
 - `src/city.ts` preserves the original scenery order. `src/world.ts` indexes roads, parks and scenery. `src/blocks.ts` generates the new neighbourhoods in reproducible 200 m cells near the player. `src/districts.ts`, `src/batches.ts`, `src/buildings.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
 - `src/art.ts` draws Persian storefronts, the license plate atlas and paving.

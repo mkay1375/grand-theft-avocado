@@ -1,6 +1,7 @@
 import { assetUrl } from "./assets";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { mapped, scene, mobile } from "./render";
+import { mapped, scene } from "./render";
+import { graphics } from "./graphics";
 import { finishes } from "./wallFinishes";
 
 // Exterior detail is optional. Load after the first playable frame, leave
@@ -17,7 +18,7 @@ export function wallMaterials() {
     albedoTexture,
     bumpTexture,
   }));
-  const width = mobile ? 512 : 2048;
+  const width = graphics.rich ? 2048 : 512;
   let district = 0,
     loaded = false,
     loading = false,
@@ -53,7 +54,7 @@ export function wallMaterials() {
           maps.push(map);
           if (target !== district) return;
           if (type === "nor_gl") map.level = 0.57;
-          else map.anisotropicFilteringLevel = mobile ? 2 : 8;
+          else map.anisotropicFilteringLevel = graphics.rich ? 8 : 2;
           await new Promise(requestAnimationFrame);
           if (target !== district) return;
         }

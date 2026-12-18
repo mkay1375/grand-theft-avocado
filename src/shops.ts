@@ -6,7 +6,8 @@ import type { Batch } from "./batches";
 import { paint, storey, levelsAt } from "./art";
 import type { Thing } from "./city";
 import { Shape } from "./geometry";
-import { blend, scene, surface, mobile } from "./render";
+import { blend, scene, surface } from "./render";
+import { graphics } from "./graphics";
 import { shopMix, storefronts } from "./shopMix";
 import { repairBay, wrench } from "./servicePoints";
 
@@ -22,7 +23,7 @@ class Fronts {
   private texture: Texture;
   ready = false;
   retryAt = Infinity;
-  constructor(district: number, mobile: boolean, changed: () => void) {
+  constructor(district: number, changed: () => void) {
     this.mesh = new Mesh("shop fronts " + district, scene);
     this.mesh.setEnabled(false);
     this.mesh.sideOrientation = Material.CounterClockWiseSideOrientation;
@@ -33,7 +34,7 @@ class Fronts {
     // Give softly lit displays a little self-illumination in deep shadows.
     this.material.emissiveColor.set(0.18, 0.18, 0.18);
     this.texture = new Texture(
-      assetUrl(`shops/${district}-${mobile ? "mobile" : "full"}.webp`),
+      assetUrl(`shops/${district}-${graphics.rich ? "full" : "mobile"}.webp`),
       scene,
       false,
       false,
@@ -48,7 +49,7 @@ class Fronts {
         this.retryAt = performance.now() + 15000;
       },
     );
-    this.texture.anisotropicFilteringLevel = mobile ? 2 : 4;
+    this.texture.anisotropicFilteringLevel = graphics.rich ? 4 : 2;
     this.texture.wrapU = this.texture.wrapV = Texture.CLAMP_ADDRESSMODE;
     this.material.emissiveTexture = this.material.albedoTexture = this.texture;
   }
@@ -222,7 +223,7 @@ function fixtures(batch: AddBatch, neutral: ReturnType<typeof surface>) {
 
 type Lot = { o: Thing; lod: number; variant: number };
 export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
-  const limit = mobile ? 2 : 3;
+  const limit = graphics.rich ? 3 : 2;
   const items = fixtures(batch, neutral);
   const cached = new Map<number, Fronts>();
   const visible = new Map<number, Lot[]>();
@@ -289,7 +290,7 @@ export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
     for (const [district, lots] of active) {
       let fronts = cached.get(district);
       if (!fronts) {
-        fronts = new Fronts(district, mobile, () => {
+        fronts = new Fronts(district, () => {
           dirty = true;
         });
         cached.set(district, fronts);

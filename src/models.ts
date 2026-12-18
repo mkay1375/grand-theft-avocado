@@ -129,7 +129,7 @@ function instance(file: string, parent: TransformNode) {
         mesh.material.name,
       )
     )
-      shadow.addShadowCaster(mesh, false);
+      shadow?.addShadowCaster(mesh, false);
   }
   return { root, model };
 }
@@ -456,7 +456,7 @@ function closeUp(
       .meshes.find((m) => m.name === name) as Mesh;
     const mesh = original.clone(name, parent, true)!;
     mesh.receiveShadows = true;
-    shadow.addShadowCaster(mesh, false);
+    shadow?.addShadowCaster(mesh, false);
     return mesh;
   };
   const portrait = attach(female ? "woman" : older ? "older" : "adult", head);
@@ -504,7 +504,7 @@ function closeUp(
   }
   arms.makeGeometryUnique();
   arms.setIndices(keep);
-  shadow.addShadowCaster(arms, false);
+  shadow?.addShadowCaster(arms, false);
   const left = attach("left", wrist),
     right = attach(
       "right",
