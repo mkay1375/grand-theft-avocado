@@ -53,6 +53,7 @@ try {
       "#gas",
       "#brake",
       "#handbrake",
+      "#horn",
     ]) {
       const r = await page.locator(selector).boundingBox();
       assert(
@@ -70,10 +71,13 @@ try {
 
   await checkLayout(568, 320);
   const gas = await center("#gas");
+  const horn = await center("#horn", 3);
   const stick = await center("#stick", 2);
   const initialX = (await center("#objective")).x;
   await touch("touchStart", gas);
   await touch("touchStart", gas, { ...stick, x: stick.x - 39 });
+  await touch("touchStart", gas, { ...stick, x: stick.x - 39 }, horn);
+  await page.waitForSelector("#horn.held");
   await page.waitForFunction(
     (x) =>
       parseInt(document.querySelector("#speed").innerText) > 15 &&
@@ -93,6 +97,7 @@ try {
   await checkLayout(320, 568);
   await tap("#interact");
   await page.waitForSelector("#fire");
+  assert(await page.locator("#horn").isHidden());
   await tap("#swap");
   await page.waitForSelector("#model:text('NOVA')");
   const swipe = { x: 256, y: 242 };
@@ -112,6 +117,7 @@ try {
   await page.waitForSelector("#stars .on");
   await tap("#interact");
   await page.waitForSelector("#gas");
+  await tap("#horn");
   await tap("#pause");
   await tap("#resume");
   await page.waitForSelector("#menu", { state: "hidden" });

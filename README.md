@@ -25,7 +25,7 @@ Open the local URL printed by Vite. All gameplay runs in the browser. The static
 
 Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the map, sound and car recovery.
 
-- **Driving** — Steer with the left stick while holding Gas. Hold Brake to stop and reverse, or use Drift for the handbrake. Tap Exit at low speed.
+- **Driving** — Steer with the left stick while holding Gas. Hold Brake to stop and reverse, or use Drift for the handbrake. Tap or hold Horn to clear the way. Tap Exit at low speed.
 - **Services** — Tap the offer near a shop or garage. Tap the first aid kit on foot to use it.
 - **On foot** — Move with the stick and push to the edge to sprint. Tap Swap to switch pistols. Hold Fire and drag to aim while firing. Tap Enter near a car.
 
@@ -36,6 +36,7 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 | W / S | Accelerate and reverse, or walk forward and back |
 | A / D | Steer or sidestep |
 | Space | Handbrake |
+| B | Tap or hold the horn while driving |
 | F | Exit at low speed or enter a nearby vehicle |
 | Left Shift | Sprint on foot |
 | Right mouse drag | Look around and aim |
@@ -50,6 +51,8 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 ## Gameplay and saves
 
 Pulse is a compact pistol with a quick follow-up shot. Nova has a longer slide, heavier recoil and more damage per hit. Drag to bring the camera over your shoulder. The crosshair shows where you're aiming, but cover in front of the barrel can block a shot. The camera settles back after firing.
+
+Honk to make nearby civilian drivers give you room and pedestrians run away along their sidewalks. Drivers need space to pull aside or back up. Parked cars stay put and police keep pursuing. Honking works with sound off and never adds wanted stars.
 
 The lime bar shows player health and the blue bar shows vehicle condition while driving. Both hold 200 HP at full strength. Pedestrians, traffic and police retain 100 HP. A fresh car starts at full strength. If you hit or shoot a car before taking it, it keeps that damage. Getting in or out preserves the health percentage. After 10 seconds without taking damage, the player heals 10 HP per second up to 60 HP. Cars need repairs.
 
@@ -100,6 +103,7 @@ node tools/travel.mjs
 node tools/map.mjs
 node tools/tehranDrive.mjs
 node tools/mobile.mjs
+node tools/horn.mjs
 node tools/police.mjs
 node tools/pedestrians.mjs
 node tools/shadows.mjs
@@ -123,7 +127,7 @@ The curve, suspension and camera tests cover steady climbs, crests, dips, tyre c
 
 The loading test delays required files and simulates a failed download before a reload. The progress bar reflects completed map, model, physics and rendering work. It reaches 100% when the scene is playable. Additional traffic downloads in the background.
 
-The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
+The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The horn test checks traffic clearance, sidewalk reactions, keyboard input and audio levels using the browser's offline audio renderer. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
 
 The gunfire test checks both pistols, recoil, shot timing, mute and pause, cover, terrain impacts, and the reuse of smoke, flashes, sparks and casings.
 
@@ -193,7 +197,8 @@ Each model has its own mass, power, grip and wheelbase. Steering lock decreases 
 
 Vehicle contact shadows follow the ground as the chassis leans. The renderer aligns sunlight to the shadow map grid to reduce shimmer during turns. On devices with a coarse primary pointer, it caps the drawing buffer at 800,000 pixels and uses a 1024 × 1024 shadow map. Portrait mode widens the camera view.
 
-- `src/main.ts` runs the game loop, physics, input, AI, audio, HUD and saves. The scene fades in on arrival and recovery while controls stay active.
+- `src/main.ts` runs the game loop, physics, input, AI, HUD and saves. The scene fades in on arrival and recovery while controls stay active.
+- `src/audio.ts` synthesizes the two-note horn, engine, tyres, passing traffic, sirens, impacts, gunshots and footsteps with Web Audio. Engine pitch follows the gear shown on the dashboard.
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
 - `src/fades.ts` fades pedestrians, traffic, patrols and their shadows in at spawn and out as they move into the distance.
 - `src/render.ts` sets up Babylon.js, the camera, shadows, HDR environment and reflections.

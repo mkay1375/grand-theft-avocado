@@ -8,8 +8,9 @@ import {
 import { updateFragments } from "./fracture";
 import { scene, camera, canvas, daylight, draw, moveSun } from "./render";
 import { sidearms } from "./sidearms";
-import { gunfire, groundHit, gunshot } from "./gunfire";
+import { gunfire, groundHit } from "./gunfire";
 import { Motion } from "./motion";
+import { createMix, gear } from "./audio";
 import {
   npcHP,
   offer,
@@ -129,6 +130,7 @@ type Actor = Visual & {
   goal: Node;
   prev: Node;
   walk?: { path: Sidewalk; dir: number };
+  yieldToHorn?: { side: number; until: number; backing: boolean };
   panic: number;
   wait: number;
   age: number;
@@ -212,6 +214,7 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.steer = 0;
   o.brake = false;
   o.wait = 0;
+  o.yieldToHorn = undefined;
   o.panic = 0;
   o.age = 0;
   // Teleports, recovery and recycling must not blend across the map.
@@ -410,38 +413,14 @@ function openAudio() {
     return undefined;
   }
 }
-const output = openAudio();
-let context: AudioContext | undefined,
-  motor: OscillatorNode | undefined,
-  gain: GainNode | undefined;
+let context = openAudio();
+let mix: ReturnType<typeof createMix> | undefined;
 function audio() {
   if (muted) return;
-  context ??= output ?? openAudio();
+  context ??= openAudio();
   if (!context) return;
   if (context.state === "suspended") void context.resume();
-  if (motor) return;
-  motor = context.createOscillator();
-  gain = context.createGain();
-  gain.gain.value = 0;
-  motor.type = "triangle";
-  motor.connect(gain);
-  gain.connect(context.destination);
-  motor.start();
-}
-function sound(freq: number, duration = 0.18) {
-  if (!context || muted) return;
-  const osc = context.createOscillator(),
-    g = context.createGain(),
-    now = context.currentTime;
-  osc.type = "triangle";
-  osc.frequency.setValueAtTime(freq, now);
-  osc.frequency.exponentialRampToValueAtTime(freq * 0.25, now + duration);
-  g.gain.setValueAtTime(0.14, now);
-  g.gain.exponentialRampToValueAtTime(0.001, now + duration);
-  osc.connect(g);
-  g.connect(context.destination);
-  osc.start();
-  osc.stop(now + duration);
+  mix ??= createMix(context);
 }
 function message(s: string) {
   el("message").textContent = s;
@@ -480,7 +459,7 @@ function completeService(kind: ServiceKind) {
         ? "Avocado shake"
         : "First aid kit";
   message(label + " · −" + rials(price));
-  sound(940);
+  mix?.chime(940);
 }
 function requestService() {
   if (paused || failed || repair || !shownOffer || shownOffer.disabled) return;
@@ -492,7 +471,7 @@ function requestService() {
   audio();
   if (point.kind === "garage" && driver) {
     repair = { bay: point, started: t, hp: driver.hp };
-    sound(340, 0.1);
+    mix?.chime(340, 0.1);
   } else completeService(point.kind);
   shownOffer = undefined;
 }
@@ -516,7 +495,7 @@ function advanceRepair(dt: number) {
     repair = undefined;
     completeService("garage");
   } else if (Math.floor(elapsed * 3) !== Math.floor((elapsed - dt) * 3)) {
-    sound(420, 0.09);
+    mix?.chime(420, 0.09);
   }
 }
 function canUseKit() {
@@ -528,7 +507,7 @@ function applyKit() {
   player.hp = useKit(player.hp);
   kit = false;
   save();
-  sound(760);
+  mix?.chime(760);
   message("First aid applied");
 }
 function crime(n: number) {
@@ -536,34 +515,36 @@ function crime(n: number) {
   wanted = Math.min(5, wanted + n);
   for (const p of people) if (p.active) p.panic = 6;
 }
-let siren: OscillatorNode | undefined, sirenGain: GainNode | undefined;
-function patrolAudio(f: Actor) {
-  if (!context) return;
-  if (!siren || !sirenGain) {
-    siren = context.createOscillator();
-    sirenGain = context.createGain();
-    sirenGain.gain.value = 0;
-    siren.connect(sirenGain);
-    sirenGain.connect(context.destination);
-    siren.start();
-  }
-  const closest = Math.min(
-    ...cops
-      .filter((o) => o.active && o.ai)
-      .map((o) => dist(o.x, o.z, f.x, f.z)),
-  );
-  sirenGain.gain.setTargetAtTime(
-    muted ? 0 : 0.023 * clamp(1 - closest / 105, 0, 1),
-    context.currentTime,
-    0.05,
-  );
-  siren.frequency.setTargetAtTime(
-    665 + 235 * sin(t * 5),
-    context.currentTime,
-    0.04,
-  );
-}
 const keys = new Set<string>();
+let hornUntil = 0;
+function honk() {
+  if (!driver || failed || paused) return;
+  // Keep even a tap between simulation ticks audible.
+  hornUntil = t + 0.16;
+  mix?.horn(true);
+}
+function stopHorn() {
+  hornUntil = 0;
+  keys.delete("KeyB");
+  touch.release("horn");
+  mix?.horn(false);
+}
+function updateAudio(f: Actor) {
+  if (!mix) return;
+  let passing = 0,
+    nearestPatrol = Infinity;
+  for (const o of actors) {
+    if (!o.active || !o.ai || !o.chassis) continue;
+    const d = dist(o.x, o.z, f.x, f.z);
+    if (o.police) nearestPatrol = Math.min(nearestPatrol, d);
+    if (d < 32) passing += ((1 - d / 32) ** 2 * Math.abs(o.v)) / 10;
+  }
+  mix.street(Math.min(1, passing), nearestPatrol);
+  if (driver && !failed)
+    mix.drive(Math.abs(f.v), f.handling!.power, underPower, tyreSlip);
+  else mix.drive(0, 0, false, 0);
+  mix.horn(!!hornUntil);
+}
 function recoveryCost() {
   if (failed) return 0;
   // Getting out must not waive the fee. Compare both cars on the same
@@ -575,6 +556,7 @@ function recoveryCost() {
 function recover() {
   clearExplosions();
   resetGunfire();
+  stopHorn();
   repair = shownOffer = undefined;
   const fee = recoveryCost();
   if (fee) {
@@ -662,6 +644,7 @@ function enter() {
       o.hp = transferHP(o.hp, false);
       parked = o;
       repair = shownOffer = undefined;
+      stopHorn();
       driver = null;
       look = o.a;
       pitch = 0.09;
@@ -689,6 +672,7 @@ function enter() {
       return;
     }
     if (o.ai) crime(o.police ? 2 : 1);
+    o.yieldToHorn = undefined;
     o.ai = false;
     // Traffic starts full. Keep damage the player caused before getting in.
     o.hp = transferHP(o.hp, true);
@@ -713,10 +697,11 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
     return;
   }
   if (o.chassis) {
-    explode(o, muted ? undefined : context);
+    explode(o, muted || !mix ? undefined : context);
     o.breakWheels?.();
   }
   if (o === player || o === driver) {
+    stopHorn();
     failed = t + 1.6;
     message(o === driver ? "Wrecked" : "Down");
   } else {
@@ -781,8 +766,8 @@ function trace(from: Vector3, dir: Vector3, range: number) {
 // between muzzle and reticle, can still intercept the round.
 function shoot(muzzle: Vector3, view: Vector3, heavy: boolean) {
   crime(0.26);
-  if (context && !muted) {
-    const source = gunshot(context, heavy);
+  if (mix && !muted) {
+    const source = mix.fire(heavy);
     playing.add(source);
     source.onended = () => playing.delete(source);
   }
@@ -824,6 +809,7 @@ const touch = touchControls({
   swap: () => {
     if (!failed) gun = 1 - gun;
   },
+  honk,
   fire,
   look: turnCamera,
   audio,
@@ -833,6 +819,7 @@ let lookPointer: number | undefined,
   lastY = 0;
 function releaseInput() {
   queued = undefined;
+  stopHorn();
   keys.clear();
   touch.clear();
   lookPointer = undefined;
@@ -845,6 +832,7 @@ function toggleSound() {
     silenceExplosions();
     silenceShots();
   }
+  mix?.quiet(muted || paused);
   const label = muted ? "Sound off" : "Sound on";
   el("sound").textContent = label;
   message(label);
@@ -940,6 +928,7 @@ toggleMap.onclick = () => {
 function pause() {
   paused = !paused;
   releaseInput();
+  mix?.quiet(paused || muted);
   if (paused) {
     silenceExplosions();
     const fee = recoveryCost();
@@ -948,11 +937,6 @@ function pause() {
     menu.showModal();
     if (!path.length && !routePending) planRoute(driver ?? player);
     showMap();
-    if (gain) gain.gain.value = 0;
-    if (sirenGain)
-      sirenGain.gain
-        .cancelScheduledValues(0)
-        .setValueAtTime(0, context!.currentTime);
   } else {
     cancelTrip();
     overview.close();
@@ -983,6 +967,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyM") toggleSound();
   if (e.code === "KeyR") recover();
   if (failed) return;
+  if (e.code === "KeyB") honk();
   if (e.code === "KeyF") enter();
   if (e.code === "KeyQ") applyKit();
   if (e.code === "KeyE") requestService();
@@ -1039,6 +1024,9 @@ function hillResistance(o: Actor) {
   const grade = terrain.grade(o.x, o.z, -sin(o.a), -cos(o.a));
   return (9.81 * grade) / Math.hypot(1, grade);
 }
+let underPower = false,
+  tyreSlip = 0,
+  nextStep = 0;
 function drive(o: Actor, dt: number) {
   const throttle = down("KeyW", "gas") - down("KeyS", "brake"),
     hand = !!down("Space", "handbrake") || (!!repair && !throttle),
@@ -1076,6 +1064,16 @@ function drive(o: Actor, dt: number) {
   const across = side * cos(turn) + f * sin(turn);
   f = f * cos(turn) - side * sin(turn);
   side = across * Math.exp(-dt * (hand ? 2.3 : grip + 2));
+  underPower = engine > 0;
+  // Locked rear wheels scrub even in a straight line.
+  tyreSlip = clamp(
+    Math.max(
+      (Math.abs(across) - 0.7) / 3,
+      hand ? (speed - 2) / 11 : braking ? (speed - 7) / 45 : 0,
+    ),
+    0,
+    1,
+  );
   o.a += turn;
   o.brake = !!hand || braking;
   o.v = f;
@@ -1173,6 +1171,59 @@ function pedestrian(o: Actor, f: Actor, dt: number) {
   const next = point(path, distance + walk.dir * o.v * dt);
   o.rb.setLinvel(vec((next.x - o.x) / dt, (next.z - o.z) / dt), true);
 }
+// A freshly placed car's nearest node can be on the opposite carriageway.
+// Only use a connected approach to measure space on either side of the road.
+function approach(o: Actor) {
+  let start = o.prev;
+  if (!o.goal.next.includes(start) && o.goal.next.length) {
+    const bearing = (p: Point) => Math.atan2(p.x - o.goal.x, p.z - o.goal.z);
+    const angle = bearing(o);
+    const error = (n: Node) => Math.abs(delta(bearing(n) - angle));
+    start = o.goal.next.reduce((a, b) => (error(a) < error(b) ? a : b));
+  }
+  const dx = o.goal.x - start.x,
+    dz = o.goal.z - start.z;
+  const length = Math.hypot(dx, dz) || 1;
+  return {
+    heading: Math.atan2(-dx, -dz),
+    shoulder: start.main && o.goal.main ? 2.9 : 1.7,
+    offset: (p: Actor) =>
+      ((p.z - start.z) * dx - (p.x - start.x) * dz) / length,
+  };
+}
+function clearWay(car: Actor) {
+  for (const p of people)
+    if (p.active && dist(p.x, p.z, car.x, car.z) < 20)
+      p.panic = Math.max(p.panic, 2.4);
+  for (const o of cars) {
+    if (!o.active || !o.ai) continue;
+    const dx = o.x - car.x,
+      dz = o.z - car.z;
+    const ahead = -dx * sin(car.a) - dz * cos(car.a);
+    const across = dx * cos(car.a) - dz * sin(car.a);
+    if (
+      Math.hypot(dx, dz) > 13 &&
+      !(ahead > 0 && ahead < 36 && Math.abs(across) < 8)
+    )
+      continue;
+    // Choose once per encounter. Steering past the player must not cause
+    // a driver to keep switching shoulders while the horn is held.
+    if (!o.yieldToHorn || o.yieldToHorn.until <= t) {
+      const road = approach(o);
+      const lane = road.offset(car),
+        gap = road.offset(o) - lane;
+      // When both cars hug the same curb, use the other side.
+      const side =
+        Math.abs(gap) < 1.5 && Math.abs(lane) > 0.6
+          ? -Math.sign(lane)
+          : gap < -0.5
+            ? -1
+            : 1;
+      o.yieldToHorn = { side, until: 0, backing: false };
+    }
+    o.yieldToHorn.until = t + 2.6;
+  }
+}
 function autopilot(o: Actor, f: Actor, dt: number) {
   if (o.walk) return pedestrian(o, f, dt);
   const d = dist(o.x, o.z, f.x, f.z);
@@ -1196,25 +1247,51 @@ function autopilot(o: Actor, f: Actor, dt: number) {
     g = o.goal;
   }
   const target = chase ? f : g;
-  const goalAngle = Math.atan2(o.x - target.x, o.z - target.z);
+  if (o.yieldToHorn && t >= o.yieldToHorn.until) o.yieldToHorn = undefined;
+  const yielding = o.yieldToHorn;
+  let goalAngle = Math.atan2(o.x - target.x, o.z - target.z);
+  if (yielding) {
+    // Aim a few metres along the shoulder, even on long road segments.
+    const road = approach(o);
+    const offset = road.offset(o) - yielding.side * road.shoulder;
+    goalAngle =
+      road.heading + Math.atan2(yielding.backing ? -offset : offset, 6);
+  }
   const error = delta(goalAngle - o.a);
   const { wheelbase } = o.handling!;
   const turn = clamp(error, -dt * 2.45, dt * 2.45);
   o.steer = clamp(
-    Math.atan2(turn * wheelbase, Math.max(o.v, 0) * dt),
+    Math.atan2(turn * wheelbase * (o.v < 0 ? -1 : 1), Math.abs(o.v) * dt),
     -0.55,
     0.55,
   );
   o.a += (dt * o.v * Math.tan(o.steer)) / wheelbase;
-  const free =
-    o.police ||
-    !actors.some(
+  const blocked =
+    !o.police &&
+    actors.find(
       (b) =>
         b !== o &&
         b.active &&
         dist(o.x - 4.8 * sin(o.a), o.z - 4.8 * cos(o.a), b.x, b.z) < 3,
     );
-  const speed = o.police ? 14 + Math.ceil(wanted) * 2 : free ? 8.8 : 0;
+  let speed = o.police ? 14 + Math.ceil(wanted) * 2 : blocked ? 0 : 8.8;
+  if (yielding) {
+    // Clear the lane ahead, drop back behind the player and keep the
+    // normal clearance check. A nose-to-nose car needs space to turn.
+    const behind = (o.x - f.x) * sin(f.a) + (o.z - f.z) * cos(f.a) > 2;
+    if (blocked === f && o.v < 1) yielding.backing = true;
+    if (yielding.backing) {
+      const occupied = actors.some(
+        (b) =>
+          b !== o &&
+          b.active &&
+          dist(o.x + 5 * sin(o.a), o.z + 5 * cos(o.a), b.x, b.z) < 3,
+      );
+      speed = occupied || d > 11 ? 0 : -2.5;
+    } else if (!blocked) {
+      speed = behind && cos(o.a - f.a) > 0.5 ? clamp(f.v - 3, 0, 8) : 12;
+    }
+  }
   o.brake = speed < o.v - 0.1;
   const hill = hillResistance(o);
   o.v += clamp(speed - o.v, -dt * (13 + hill), dt * (6 - hill));
@@ -1229,6 +1306,8 @@ let updateAt = 0;
 let nextNotice = 0;
 function step(dt: number) {
   t += dt;
+  if (hornUntil && t >= hornUntil && !down("KeyB", "horn")) hornUntil = 0;
+  if (hornUntil && driver) clearWay(driver);
   followYaw = followPitch = 0;
   if (failed && t > failed) recover();
   const f = driver ?? player;
@@ -1277,7 +1356,7 @@ function step(dt: number) {
     const direction = -Math.sign(f.v);
     damage(other, impact * 3.2, direction * sin(f.a), direction * cos(f.a));
     if ("walk" in other && other.walk) crime(1);
-    sound(126);
+    mix?.impact(impact);
   });
   for (const o of actors)
     if (o.active) {
@@ -1337,6 +1416,10 @@ function step(dt: number) {
       if (o === player) {
         const velocity = o.rb.linvel();
         pace = Math.min(pace, Math.hypot(velocity.x, velocity.z));
+        if (!failed && pace > 0.5 && t >= nextStep) {
+          mix?.step(pace);
+          nextStep = t + clamp(1.52 / pace, 0.24, 0.48);
+        }
         const heading =
           pace > 0.15 && !drag && queued === undefined && t - lastShot > 0.85
             ? Math.atan2(-velocity.x, -velocity.z)
@@ -1467,7 +1550,7 @@ function navigate(f: Actor) {
     save();
     updateBalance();
     message("Earned " + rials(reward) + " • Next stop " + stops[stage].name);
-    sound(900);
+    mix?.chime(900);
   }
   planRoute(f);
   el("street").innerHTML = "";
@@ -1640,7 +1723,7 @@ function hud(f: Actor) {
   el("model").textContent = driver
     ? driver.model +
       "   /   " +
-      (f.v < -0.1 ? "R" : km === 0 ? "N" : "D" + (1 + Math.floor(km / 42)))
+      (f.v < -0.1 ? "R" : km === 0 ? "N" : "D" + gear(f.v))
     : gun
       ? "02   /   NOVA"
       : "01   /   PULSE";
@@ -1652,7 +1735,7 @@ function hud(f: Actor) {
     touch.setDriving(!!driver);
     el("controls").dataset.mode = String(!!driver);
     el("controls").innerHTML = driver
-      ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
+      ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>B</kbd>Horn<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
       : "<kbd>WASD</kbd>Move<kbd>Click</kbd>Fire<kbd>F</kbd>Enter<kbd>H</kbd>Controls";
     el("cross").style.display = driver ? "none" : "block";
   }
@@ -1704,11 +1787,7 @@ function frame(now: number) {
   if (reveal < 1 || canvas.style.opacity)
     canvas.style.opacity = reveal === 1 ? "" : String(reveal);
   const f = driver ?? player;
-  patrolAudio(f);
-  if (gain && motor) {
-    gain.gain.value = driver && !muted ? 0.065 : 0;
-    motor.frequency.value = 44 + Math.abs(f.v) * 4;
-  }
+  updateAudio(f);
   if (back)
     for (const o of actors)
       if (o.active) o.motion.present(o.body, !!o.chassis, back);
