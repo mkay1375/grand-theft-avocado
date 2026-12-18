@@ -8,6 +8,7 @@ import { inPark, roadsNear, streaming } from "./world";
 import { capture, mapped, scene, surface } from "./render";
 import { paving } from "./art";
 import { azimuth, elevation, skyIntensity } from "./panorama";
+import { Sky } from "./sky";
 
 function skyDome() {
   const dome = new Shape();
@@ -42,6 +43,7 @@ function skyDome() {
   map.wrapV = Texture.CLAMP_ADDRESSMODE;
   map.level = skyIntensity;
   material.albedoTexture = map;
+  new Sky(material);
   const sky = dome.mesh(material, false, false);
   sky.applyFog = false;
   sky.infiniteDistance = true;
