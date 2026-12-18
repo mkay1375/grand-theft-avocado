@@ -73,6 +73,12 @@ The radio starts off. Your browser remembers the last selection and waits for in
 
 The browser connects directly to [IranSeda](https://radio.iranseda.ir/) for the selected station. Live audio uses internet data and depends on the broadcaster's availability in your region. If a station is unavailable, you can keep driving, pick another station or select it again to retry.
 
+## Day and night
+
+A full day takes 20 minutes of game time. The sun rises in the east at 06:00 and sets in the west at 18:00. At dusk the shop displays, apartment windows and streetlights brighten, and the car you drive lights up the road. Pausing stops the clock. The radio dial slows it along with the rest of the simulation.
+
+Each session starts in the early afternoon. Append `?hour=17.5` to the URL to start just before sunset, or `?hour=0` for midnight. The hour can be any number from 0 up to 24 exclusive. It only sets the starting time and never changes the save.
+
 ## Graphics settings
 
 Press H or Escape, or tap Pause, then open **Graphics**. **Show FPS** toggles the frame counter immediately. To switch quality, choose a preset and select **Apply & restart**. The drive restarts at Shariati Street with your saved progress. Resetting game data leaves graphics preferences intact.
@@ -148,6 +154,7 @@ node tools/horn.mjs
 node tools/police.mjs
 node tools/pedestrians.mjs
 node tools/shadows.mjs
+node tools/solar.mjs
 node tools/fades.mjs
 node tools/destruction.mjs
 node tools/gunfire.mjs
@@ -182,6 +189,8 @@ The gunfire test checks both pistols, recoil, shot timing, mute and pause, cover
 The destruction test runs in desktop and touch browser contexts. It checks impact direction, original materials, collider removal, geometry reuse, and the number of active pieces during repeated collapses. It also checks vehicle explosions, visible flames, effect reuse and cleanup. The fades test also verifies wheel detachment and recovery.
 
 The visuals test checks sky coverage from the horizon to overhead, metallic paint across all detail levels, eight traffic variants, steering and wheel rotation, braking and reverse lamps, the seated driver, gait transitions, foot shadows, character detail switching, building and roof streaming, the two original Tajrish landmarks, destruction and stable save IDs. The drive test measures nine seconds of acceleration in the production build at 1280 × 720, with a 2.2 second warmup. It reports the drawing buffer dimensions and browser frame intervals in milliseconds. Use `--quality low`, `--quality medium`, `--quality high` or `--quality auto` to compare presets on the same device. To compare against an earlier production build on the same GPU, run `node tools/drive.mjs --compare path/to/previous/dist`. It alternates the starting order over three pairs and reports medians for loading time, FPS, frame intervals, long frames and V8 heap usage. Heap usage excludes GPU and native allocations. Use a physical phone for mobile performance measurements.
+
+The solar test checks the orbit, pause, sky brightness, city lighting and headlight contribution on Low, Medium and High. To measure the cycle against a previous build on a fixed preset, run `node tools/drive.mjs --quality medium --cycle --compare path/to/previous/dist`. This rotates the order of the baseline, afternoon and midnight drives for three rounds. Add `--uncapped` to request that Chrome disable the frame limit and GPU vsync. Check the reported renderer and frame intervals before interpreting small differences near a display cap.
 
 Add `--mobile` to the drive test to exercise the touch rendering path at 844 × 390 with a scale factor of two. It records transferred decimal MB at the Ready event and after driving, checks that the initial transfer stays under 40 MB and rejects premature district art requests. The finishes test checks a 200 MB build budget, both texture inventories, and GPU texture retention across fast travel. Use `--screenshots` to save views in `releases/streets/`.
 
@@ -228,7 +237,7 @@ The full static site is about 180 MB. It includes both full and compact assets. 
 
 ## Rendering
 
-Babylon.js runs the entire playable scene. Rapier and the controls, routing, economy and saves stay in the original simulation. Materials use HDR image-based lighting, a directional sun, atmospheric fog and ACES tone mapping. Low disables antialiasing, sun shadows and tree movement. High adds screen-space ambient occlusion on compatible GPUs and a local cubemap of the surrounding buildings, pavement and trees. The cubemap updates every 12 metres of travel and includes only nearby pavement. Other presets use the HDR environment for reflections and skip the additional screen-space pass.
+Babylon.js runs the entire playable scene. Rapier and the controls, routing, economy and saves stay in the original simulation. Materials use HDR image-based lighting, a directional sun, atmospheric fog and ACES tone mapping. Low disables antialiasing, sun shadows and tree movement. High adds screen-space ambient occlusion on compatible GPUs and a local cubemap of the surrounding buildings, pavement and trees. The cubemap updates after 12 metres of travel or two degrees of sky motion and includes only nearby pavement. Other presets use the HDR environment for reflections and skip the additional screen-space pass.
 
 The game loads the initial actor set first and fills the remaining traffic and pedestrian slots in the background. Geometry and materials are shared. Static meshes are grouped into districts and rendered with Babylon thin instances. Distance is measured from the controlled actor and scenery updates every 2.5 metres or during a collapse. The game prepares distant road meshes in small batches, with a target of 1.5 ms of work per frame. At rendering time it interpolates actors and camera between physics ticks and samples the actual terrain at the displayed position.
 
@@ -250,10 +259,11 @@ Vehicle contact shadows follow the ground as the chassis leans. The renderer ali
 - `src/mobile.ts` handles simultaneous touches, stick movement and context-sensitive buttons.
 - `src/fades.ts` fades pedestrians, traffic, patrols and their shadows in at spawn and out as they move into the distance.
 - `src/graphics.ts` selects the rendering budget and adjusts Auto from frame timings. `src/graphicsMenu.ts` connects it to the loading screen and pause menu.
-- `src/render.ts` sets up Babylon.js, the camera, shadows, HDR environment and reflections.
+- `src/solar.ts` tracks the sun, twilight and city lights. `src/render.ts` shares a single directional light and shadow map between sun and moon, blends the fog and adjusts the intensity of the HDR environment.
+- `src/cityGlow.ts` shades windows, shops and lamps within their existing batches. `src/beams.ts` lights asphalt, markings and pavement from the current car and up to two nearby intact streetlights. These local lights do not cast shadows or illuminate other vehicles and buildings.
 - `src/city.ts` preserves the original scenery order. `src/world.ts` indexes roads, parks and scenery. `src/blocks.ts` generates the new neighbourhoods in reproducible 200 m cells near the player. `src/districts.ts`, `src/batches.ts`, `src/buildings.ts`, `src/streets.ts`, `src/landmarks.ts` and `src/trees.ts` create and stream the scenery.
 - `src/art.ts` draws Persian storefronts, the license plate atlas and paving.
-- `src/streets.ts` wraps a panoramic texture around the camera. `src/panorama.ts` shares the projection, sun direction and haze color with the offline renderer.
+- `src/streets.ts` wraps a panoramic texture around the camera. `src/panorama.ts` shares its projection and reference light with the offline renderer. `src/sky.frag.glsl` covers the photographed sun with clouds from elsewhere in the panorama and draws the moving sun, moon and stars.
 - `src/terrain.ts` computes the shared curved surface and its gradients in one pass. The renderer streams 200 m tiles and splits pavement, roads and markings along the source grid lines.
 - `src/carPaint.ts` and `src/carTrim.ts` create vehicle finishes, lamps, badges and roof fittings.
 - `src/suspension.ts` handles tyre contact and the sprung chassis. `src/rideCamera.ts` samples the road for the chase camera.
@@ -270,7 +280,7 @@ The game-ready files are in `public/art/`, `public/shops/` and `public/walls/`. 
 
 The optional offline tools use Three.js as a development dependency. To regenerate traffic, run `node tools/fleet.mjs <directory>` with the original vinish.dev `executive-sedan.glb`, `sport-sedan.glb`, `hot-hatchback.glb` and `luxury-suv.glb` in that directory. To regenerate close-up anatomy, run `node tools/portraits.mjs <directory>` with MakeHuman's `base.obj` and the three `caucasian-{male-young,male-old,female-young}.target` files in that directory.
 
-The sky dome uses one 4096 × 1024 WebP. The view faces the Alborz range to the north, with a lower, hazier horizon to the south. The panorama stays fixed as you drive. To rebuild it, download the [N35E051 terrain tile](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz) and [Kloofendal 48d Partly Cloudy (Pure Sky) 4K HDR](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloofendal_48d_partly_cloudy_puresky_4k.hdr). With Chrome installed, run `node tools/alborz.mjs path/to/N35E051.hgt.gz path/to/kloofendal_48d_partly_cloudy_puresky_4k.hdr`. The renderer exaggerates relief slightly, shades snow and rock by slope and sunlight, and aligns the photographed sun with the game’s shadows.
+The sky dome uses one 4096 × 1024 WebP. The view faces the Alborz range to the north, with a lower, hazier horizon to the south. The panorama stays fixed as you drive. To rebuild it, download the [N35E051 terrain tile](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E051.hgt.gz) and [Kloofendal 48d Partly Cloudy (Pure Sky) 4K HDR](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloofendal_48d_partly_cloudy_puresky_4k.hdr). With Chrome installed, run `node tools/alborz.mjs path/to/N35E051.hgt.gz path/to/kloofendal_48d_partly_cloudy_puresky_4k.hdr`. The renderer exaggerates relief slightly, shades snow and rock by slope and sunlight, and aligns the photographed sun with the initial afternoon light.
 
 ## Credits and data
 

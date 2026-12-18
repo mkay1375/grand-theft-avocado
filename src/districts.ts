@@ -15,6 +15,8 @@ import { cityIcons } from "./cityIcons";
 import { shops } from "./shops";
 import { trees } from "./trees";
 import { landmarks } from "./landmarks";
+import { CityGlow } from "./cityGlow";
+import { solar } from "./solar";
 
 export function detail(distance: number) {
   distance *= graphics.lodScale;
@@ -43,13 +45,15 @@ export async function districts() {
       .mesh(neutral, false),
     true,
   );
+  const fixture = surface("streetlight", "#ffffff", undefined, 0.64, 0.11);
+  new CityGlow(fixture, "StreetLights");
   const lamp = batch(
     new Shape()
       .box("#4c4a49", 0, 4.5, 0, 0.146, 9, 0.146)
       .box("#565659", -1.65, 9, 0, 3.43, 0.147, 0.15)
       .box("#35353a", -3.43, 9, 0, 1.23, 0.26, 0.46)
       .box("#ffeec2", -3.43, 8.85, 0, 1.14, 0.04, 0.411)
-      .mesh(neutral),
+      .mesh(fixture),
   );
   const post = batch(
     new Shape()
@@ -144,6 +148,13 @@ export async function districts() {
       shop.upload();
       for (const b of batches) b.upload();
     }
+    building.illuminate(solar.night);
+    shop.illuminate(solar.night);
+    fixture.emissiveColor.set(
+      6 * solar.night,
+      3.9 * solar.night,
+      1.8 * solar.night,
+    );
     finishes.update();
     if (graphics.wind) vegetation.wind(time);
   };

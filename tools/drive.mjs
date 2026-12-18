@@ -11,6 +11,8 @@ const { values } = parseArgs({
     mobile: { type: "boolean" },
     quality: { type: "string" },
     compare: { type: "string" },
+    cycle: { type: "boolean" },
+    uncapped: { type: "boolean" },
   },
 });
 
@@ -20,7 +22,7 @@ if (
 )
   throw new Error("--quality must be auto, low, medium or high");
 
-async function measure(browser, url) {
+async function measure(browser, url, night) {
   // A fresh context keeps each launch independent of caches and saved damage.
   const page = await browser.newPage({
     viewport: values.mobile
@@ -47,6 +49,7 @@ async function measure(browser, url) {
       observer.observe(document, { subtree: true, attributes: true });
     });
     const game = new URL(url);
+    if (night) game.searchParams.set("hour", "0");
     if (values.quality) game.searchParams.set("quality", values.quality);
     const start = performance.now();
     await page.goto(game.href);
@@ -143,7 +146,10 @@ function medians(runs) {
   return result;
 }
 
-const builds = [{ label: "current", dir: values.build, runs: [] }];
+const builds = [
+  { label: values.cycle ? "day" : "current", dir: values.build, runs: [] },
+];
+if (values.cycle) builds.push({ label: "night", dir: values.build, runs: [] });
 if (values.compare)
   builds.unshift({ label: "baseline", dir: values.compare, runs: [] });
 let browser;
@@ -156,15 +162,28 @@ try {
     });
   browser = await chromium.launch({
     channel: "chrome",
-    args: ["--enable-gpu", "--enable-unsafe-swiftshader"],
+    args: [
+      "--enable-gpu",
+      "--enable-unsafe-swiftshader",
+      ...(values.uncapped
+        ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"]
+        : []),
+    ],
   });
-  // Reverse the starting order between pairs to reduce warmup bias.
+  // Rotate the starting point to balance warmup and run order across variants.
   for (let i = 0; i < (values.compare ? 3 : 1); i++) {
-    for (const build of i % 2 ? builds.toReversed() : builds) {
-      const stats = await measure(browser, build.server.resolvedUrls.local[0]);
+    for (let j = 0; j < builds.length; j++) {
+      const build = builds[(i + j) % builds.length];
+      const stats = await measure(
+        browser,
+        build.server.resolvedUrls.local[0],
+        build.label === "night",
+      );
       build.runs.push(stats);
       console.log(
-        values.compare ? { build: build.label, run: i + 1, ...stats } : stats,
+        values.compare || values.cycle
+          ? { build: build.label, run: i + 1, ...stats }
+          : stats,
       );
     }
   }

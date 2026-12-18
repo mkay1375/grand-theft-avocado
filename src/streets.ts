@@ -8,6 +8,8 @@ import { inPark, roadsNear, streaming } from "./world";
 import { capture, mapped, scene, surface } from "./render";
 import { paving } from "./art";
 import { azimuth, elevation, skyIntensity } from "./panorama";
+import { Sky } from "./sky";
+import { beamTarget } from "./beams";
 
 function skyDome() {
   const dome = new Shape();
@@ -42,6 +44,7 @@ function skyDome() {
   map.wrapV = Texture.CLAMP_ADDRESSMODE;
   map.level = skyIntensity;
   material.albedoTexture = map;
+  new Sky(material);
   const sky = dome.mesh(material, false, false);
   sky.applyFog = false;
   sky.infiniteDistance = true;
@@ -244,6 +247,7 @@ export function streets() {
   const pavement = surface("pavement", "#ffffff", paving());
   const roadMat = mapped("asphalt_02"),
     trim = surface("road markings");
+  for (const mat of [pavement, roadMat, trim]) beamTarget(mat);
   const tiles = new Map<string, { roads: Road[]; radius: number }>();
   const key = (i: number, j: number) => i + "/" + j;
   for (const r of roads) {

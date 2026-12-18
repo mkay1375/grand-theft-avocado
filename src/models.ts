@@ -20,6 +20,7 @@ import { carPaint, paintUVs } from "./carPaint";
 import { plate, contact } from "./art";
 import { suspension } from "./suspension";
 import { detail } from "./districts";
+import { solar } from "./solar";
 import { clamp, terrain } from "./city";
 import { preparePortraits, facialDetail, spectacles } from "./portraits";
 import { playerPortrait } from "./playerPortrait";
@@ -387,7 +388,13 @@ export function car(hex: string, index = 8, police = false): Visual {
         steeringWheel.rotationQuaternion = steeringRest.multiply(
           Quaternion.FromEulerAngles(0, 0, -steer * 10),
         );
-      stop?.emissiveColor.set(brake ? 4.2 : 0.12, brake ? 0.065 : 0.003, 0.002);
+      // Share the rear lenses with the running lights. Braking stays brighter.
+      const tail = occupant ? solar.night : 0;
+      stop?.emissiveColor.set(
+        brake ? 4.2 : 0.12 + 0.86 * tail,
+        brake ? 0.065 : 0.003 + 0.012 * tail,
+        0.002,
+      );
       reverse.setEnabled(!!occupant && v < -0.1);
       blink.forEach((lamp, i) =>
         lamp.setEnabled(Math.sin(time * 16) > 0 === (i === 0)),

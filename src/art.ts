@@ -105,6 +105,7 @@ export const elevations: Elevation[] = [
 export function facade(i: number, floors: number) {
   const { kind, stone, bays, head, balcony } = elevations[i % 4];
   const r = random(813 + i);
+  const lights = random(98051 * (i + 1));
   const base = 128 * floors;
   // The last two strips are alternative ground floors. Only the faces
   // parallel to the street use the shop signs.
@@ -168,6 +169,16 @@ export function facade(i: number, floors: number) {
       }
       c.restore();
       rect(gradient(c, y, h, ["#16232900", "#101a286e"]), x, y, w, h);
+      // These opaque walls have a spare alpha channel. Store inverse light
+      // strength there before painting blinds, curtains and mullions so they
+      // naturally attenuate the glow. Keep alpha high for daytime RGB precision.
+      if (y >= base || lights() < (office ? 0.32 : 0.52)) {
+        c.save();
+        c.globalCompositeOperation = "destination-out";
+        c.globalAlpha = 0.5 + 0.5 * lights();
+        rect(gradient(c, y, h, ["#0008", "#0009", "#0003"]), x, y, w, h);
+        c.restore();
+      }
       const blind = r(),
         span = w / panes;
       for (let j = 0; j < panes; j++) {
@@ -317,6 +328,11 @@ export function facade(i: number, floors: number) {
       c.fillText(name, left + 128, base + 29);
     }
     shade(0, base + 42, 512, 27);
+    // At long range the shell itself supplies the two shop fronts.
+    c.save();
+    c.globalCompositeOperation = "destination-out";
+    rect("#0004", 0, base, 512, 124);
+    c.restore();
     noise(c, 12, r);
   });
 }
