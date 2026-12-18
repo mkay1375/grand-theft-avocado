@@ -3,7 +3,8 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { Material } from "@babylonjs/core/Materials/material";
-import { mobile, scene } from "./render";
+import { scene } from "./render";
+import { graphics } from "./graphics";
 import { random } from "./art";
 import { clamp, terrain, type Thing } from "./city";
 import type { Shape } from "./geometry";
@@ -91,8 +92,10 @@ function parts(source: Mesh | Shape, kind: string, mast: boolean) {
         z = pos[a + 2] + pos[b + 2] + pos[c + 2];
       if (wood) group = Number(y > 3 * middle);
       else if (kind === "tree")
-        group = Number(x > 0) + (mobile ? 0 : 2 * Number(z > 0));
-      else group = Number(y > 3 * middle) + (mobile ? 0 : 2 * Number(x > 0));
+        group = Number(x > 0) + (graphics.rich ? 2 * Number(z > 0) : 0);
+      else
+        group =
+          Number(y > 3 * middle) + (graphics.rich ? 2 * Number(x > 0) : 0);
     }
     let list = groups.get(group);
     if (!list) groups.set(group, (list = []));
@@ -115,7 +118,7 @@ type Flight = {
   surface: number;
   scale: Vector3;
 };
-const limit = mobile ? 16 : 32;
+const limit = graphics.rich ? 32 : 16;
 const active: Flight[] = [],
   free: Mesh[] = [];
 

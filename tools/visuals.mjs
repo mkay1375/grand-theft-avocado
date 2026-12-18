@@ -37,7 +37,7 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  await page.goto(server.resolvedUrls.local[0]);
+  await page.goto(server.resolvedUrls.local[0] + "?quality=high");
   await page.waitForFunction(
     () => window.sim?.cars.length === 14 && window.sim.people.length === 25,
   );
@@ -183,13 +183,55 @@ try {
       brake: false,
       a: 0,
       steer: 0.27,
-      occupied: true,
+      occupant: "traffic",
     };
+    const face = child(player, "adult");
+    const hair = (actor) =>
+      actor.body
+        .getChildMeshes()
+        .find((m) => m.material?.name === "Hair_Black");
+    // A bearded pedestrian uses the same source meshes as the player.
+    const pedestrian = people[4];
+    check(
+      face.geometry !== child(pedestrian, "adult").geometry &&
+        face.material.albedoTexture !==
+          child(pedestrian, "adult").material.albedoTexture &&
+        hair(player).geometry !== hair(pedestrian).geometry,
+      "Player customisation leaked into the crowd",
+    );
+    const driverFace = child(hero, "adult");
+    check(
+      driverFace.isEnabled() &&
+        driverFace.geometry === face.geometry &&
+        driverFace.material.albedoTexture === face.material.albedoTexture,
+      "Missing player portrait in the starting car",
+    );
+    const car = cars[0];
+    car.body.setEnabled(true);
+    car.animate({ ...options, distance: 0, occupant: "player" });
+    check(
+      child(car, "adult") === driverFace &&
+        driverFace.isEnabled() &&
+        !child(hero, "adult"),
+      "Player portrait did not follow the driver",
+    );
+    car.animate({ ...options, distance: 5 });
+    check(
+      !driverFace.isEnabled() && hair(car).isEnabled(),
+      "Traffic driver retained the player portrait",
+    );
+    car.body.setEnabled(car.active);
     // The four contact heights can differ slightly on a curved street.
     // At constant speed the suspension should return to its parked height.
     hero.resetSuspension();
     const parkedHeight = hero.chassis.position.y;
-    const cruise = { ...options, distance: 0, steer: 0, v: 23 };
+    const cruise = {
+      ...options,
+      occupant: "player",
+      distance: 0,
+      steer: 0,
+      v: 23,
+    };
     for (let i = 0; i < 120; i++) {
       hero.animate(cruise);
       if (i >= 60)
@@ -273,7 +315,10 @@ try {
     keys.clear();
     enter();
     tick();
-    check(!child(hero, "seated driver").isEnabled(), "Driver stayed in cabin");
+    check(
+      !child(hero, "seated driver").isEnabled() && !driverFace.isEnabled(),
+      "Driver stayed in cabin",
+    );
     check(
       child(player, "adult").isEnabled() && child(player, "left").isEnabled(),
       "Missing portrait or hands",

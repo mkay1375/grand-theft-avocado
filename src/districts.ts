@@ -6,7 +6,8 @@ import { streaming, thingsNear, unloadDistant } from "./world";
 import { Batch, instance } from "./batches";
 import { Shape } from "./geometry";
 import { streets } from "./streets";
-import { surface, mobile } from "./render";
+import { surface } from "./render";
+import { graphics } from "./graphics";
 import { wallMaterials } from "./wallMaterials";
 import { districtAt } from "./architecture";
 import { architecture } from "./architectureTrim";
@@ -16,6 +17,7 @@ import { trees } from "./trees";
 import { landmarks } from "./landmarks";
 
 export function detail(distance: number) {
+  distance *= graphics.lodScale;
   return distance < 30 ? 0 : distance < 80 ? 1 : distance < 180 ? 2 : 3;
 }
 export async function districts() {
@@ -100,7 +102,7 @@ export async function districts() {
       else icon(o, lod, o.district!, add);
     } else if (o.kind === "tree") {
       vegetation.plant(o, lod, add);
-    } else if (o.kind === "lamp" && lod < 3) {
+    } else if (o.kind === "lamp") {
       add(lamp, o, 1, 1, 1, o.a + (o.style < 0 ? Math.PI : 0));
       if (lod < 2) icon(o, lod, (o.district ??= districtAt(o.x, o.z)), add);
     } else if (o.kind === "sign") {
@@ -124,13 +126,13 @@ export async function districts() {
       pz = z;
       unloadDistant(x, z);
       finishes.enter(districtAt(x, z));
-      for (const o of thingsNear(x, z, 390)) {
+      for (const o of thingsNear(x, z, graphics.drawDistance)) {
         const distance = dist(x, z, o.x, o.z);
-        if (distance > 390 || o.hp <= 0) continue;
-        // Shorten the expensive trim and roof ranges on touch devices.
-        const lod = detail(
-          mobile && o.kind === "building" ? distance * 1.3 : distance,
-        );
+        if (distance > graphics.drawDistance || o.hp <= 0) continue;
+        // Keep lamp posts visible throughout shooting range even when
+        // their smaller accessories switch to a cheaper detail level.
+        if (o.kind === "lamp" && distance >= 180) continue;
+        const lod = detail(distance);
         if (o.kind === "building") foundation.add(o, o.w, 1, o.d);
         if (o.kind === "tree" && lod < 2) grate.addGround(o);
         if (o.kind === "building" && o.variant !== undefined) {
@@ -143,12 +145,12 @@ export async function districts() {
       for (const b of batches) b.upload();
     }
     finishes.update();
-    vegetation.wind(time);
+    if (graphics.wind) vegetation.wind(time);
   };
   stream.breakApart = (o: Thing, dx: number, dz: number) => {
     const emit = fracture(o, dx, dz);
     if (o.kind === "building" && o.variant !== undefined) {
-      for (const p of building.fragments(o, mobile))
+      for (const p of building.fragments(o, !graphics.rich))
         emit(p.shape, p.material, p.sx, p.sy, p.sz, o.a, p.y);
     } else {
       prop(o, 1, (b, _, sx, sy, sz, a, y) =>

@@ -3,15 +3,22 @@ import { preview } from "vite";
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
 
-// node tools/drive.mjs [--mobile] [--build dist] [--compare releases/sadr-before/dist]
+// node tools/drive.mjs [--mobile] [--quality low] [--build dist] [--compare releases/sadr-before/dist]
 // Compare production builds on the same GPU. No fixed FPS requirement on CI.
 const { values } = parseArgs({
   options: {
     build: { type: "string", default: "dist" },
     mobile: { type: "boolean" },
+    quality: { type: "string" },
     compare: { type: "string" },
   },
 });
+
+if (
+  values.quality !== undefined &&
+  !["auto", "low", "medium", "high"].includes(values.quality)
+)
+  throw new Error("--quality must be auto, low, medium or high");
 
 async function measure(browser, url) {
   // A fresh context keeps each launch independent of caches and saved damage.
@@ -39,8 +46,10 @@ async function measure(browser, url) {
       });
       observer.observe(document, { subtree: true, attributes: true });
     });
+    const game = new URL(url);
+    if (values.quality) game.searchParams.set("quality", values.quality);
     const start = performance.now();
-    await page.goto(url);
+    await page.goto(game.href);
     await page.waitForSelector("#model:not(:empty)");
     const ready = Math.round(performance.now() - start);
     await page.waitForTimeout(2200);
@@ -65,6 +74,8 @@ async function measure(browser, url) {
         Math.round(frames[Math.ceil(p * frames.length) - 1] * 10) / 10;
       return {
         gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
+        renderWidth: gl.drawingBufferWidth,
+        renderHeight: gl.drawingBufferHeight,
         fps: Math.round((10000 * frames.length) / (prev - start)) / 10,
         p50: pct(0.5),
         p95: pct(0.95),
@@ -110,7 +121,14 @@ async function measure(browser, url) {
       "Expected a playable cold start under 40 MB",
     );
     assert.deepEqual(earlyArt, [], "District finishes must not delay startup");
-    return { ready, initialMB, totalMB, ...stats, jsHeapMiB };
+    return {
+      requestedQuality: values.quality ?? "default",
+      ready,
+      initialMB,
+      totalMB,
+      ...stats,
+      jsHeapMiB,
+    };
   } finally {
     await page.close();
   }

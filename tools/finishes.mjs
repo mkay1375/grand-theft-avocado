@@ -5,6 +5,7 @@ import { statSync, readdirSync, mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import { finishes } from "../src/wallFinishes.ts";
 import { destinations } from "../src/atlas.ts";
+import { expectedAsset } from "./expectedAsset.mjs";
 
 const outDir = "releases/finishes";
 const shotDir = "releases/streets";
@@ -90,7 +91,10 @@ try {
     if (response.status() >= 400)
       errors.push(url.pathname + " " + response.status());
   });
-  await page.goto(server.resolvedUrls.local[0]);
+  await page.goto(
+    server.resolvedUrls.local[0] +
+      (mobile ? "?quality=medium" : "?quality=high"),
+  );
   await page.waitForFunction(() => window.survey);
   for (const [index, district] of [1, 12, 22, 6, 1].entries()) {
     if (index) {
@@ -101,8 +105,8 @@ try {
       await page.evaluate((target) => window.survey.visit(target), target);
     }
     const names = finishes[district - 1].flatMap((id) =>
-      ["diff", "nor_gl"].map(
-        (type) => id + "_" + type + "_" + (mobile ? 512 : 2048) + ".webp",
+      ["diff", "nor_gl"].map((type) =>
+        expectedAsset(`walls/${id}_${type}_${mobile ? 512 : 2048}.webp`),
       ),
     );
     await page.waitForFunction(

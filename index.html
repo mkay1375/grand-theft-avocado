@@ -45,6 +45,7 @@
         <div id="street"></div>
       </section>
       <div id="vehicle">
+        <div id="fps" hidden></div>
         <div id="speed"></div>
         <div id="rev"></div>
         <div id="readings">
@@ -102,6 +103,7 @@
         </svg>
         <i></i>
       </div>
+      <button id="horn" class="car">Horn</button>
       <div id="actions">
         <button id="interact">Exit</button>
         <button id="handbrake" class="car" aria-label="Handbrake">Drift</button>
@@ -125,7 +127,10 @@
         ></canvas>
         <div class="map-tools">
           <button id="toggle-map">North map</button>
-          <span id="map-help">Drag to pan · Scroll or pinch to zoom</span>
+          <span id="map-help"
+            >Drag or swipe sideways to pan · Scroll vertically or pinch to
+            zoom</span
+          >
           <button
             id="locate"
             aria-label="Center on player"
@@ -176,23 +181,53 @@
           <button id="recover">Recover car</button>
           <button id="sound">Sound on</button>
         </div>
+        <details id="graphics">
+          <summary>Graphics <span id="current-quality"></span></summary>
+          <div
+            id="quality"
+            role="radiogroup"
+            aria-label="Graphics quality"
+            aria-describedby="quality-info"
+          >
+            <label
+              ><input type="radio" name="quality" value="auto" />Auto</label
+            >
+            <label><input type="radio" name="quality" value="low" />Low</label>
+            <label
+              ><input type="radio" name="quality" value="medium" />Medium</label
+            >
+            <label
+              ><input type="radio" name="quality" value="high" />High</label
+            >
+          </div>
+          <p id="quality-info" aria-live="polite"></p>
+          <label><input type="checkbox" id="show-fps" />Show FPS</label>
+          <div id="restart" hidden>
+            <p id="restart-info">Restarts at Shariati Street.</p>
+            <button id="apply-graphics" aria-describedby="restart-info">
+              Apply &amp; restart
+            </button>
+          </div>
+        </details>
         <details>
           <summary>Controls</summary>
           <div class="keys">
             <b>Arrow keys</b>Pan the map<b>+ / −</b>Zoom in or
             out<b>Enter</b>Mark map center<b>Home</b>Fit whole map
             <b>W A S D</b>Drive or walk<b>Space / Shift</b>Handbrake /
-            Sprint<b>F</b>Enter or exit car<b>Right drag</b>Look around<b
+            Sprint<b>B</b>Honk to clear the way<b>F</b>Enter or exit car<b
+              >Two-finger swipe</b
+            >Look or aim on trackpad<b>Right drag</b>Look or aim with mouse<b
               >1 / 2</b
-            >Switch blasters on foot<b>Click</b>Fire on foot<b>E</b>Buy or
+            >Switch pistols on foot<b>Click</b>Fire on foot<b>E</b>Buy or
             repair<b>Q</b>Use kit on foot<b>R</b>Recover at
             Shariati<b>M</b>Sound on / off<b>Esc / H</b>Pause or resume
           </div>
           <p class="touch-help">
             Drag the stick to steer or walk. Push to the edge to sprint. Hold
-            Brake to reverse. Swipe to look around or drag Fire to aim while
-            firing. Tap a shop prompt to buy or repair. Tap your first aid kit
-            on foot to heal.
+            Brake to reverse. Tap or hold Horn to clear the way. Swipe to look
+            around or drag Fire to aim while firing. Tap a shop prompt to buy or
+            repair. Tap your first aid kit on foot to heal.
           </p>
           <p class="service-help">
             Walk to an orange cup for a shake or a green cross for a first aid
@@ -249,8 +284,11 @@
           aria-label="Loading Tehran"
         ></progress>
       </div>
+      <button id="load-low" hidden>Restart with Low graphics</button>
     </div>
     <script type="module">
+      import "./src/graphicsMenu.ts";
+
       import("./src/main.ts").catch((error) => {
         const load = document.getElementById("load");
         if (load) {

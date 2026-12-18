@@ -2,6 +2,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { color, loadModel, mapped, scene, shadow } from "./render";
+import { graphics } from "./graphics";
 import { Batch, instance } from "./batches";
 import { Shape } from "./geometry";
 import type { Thing } from "./city";
@@ -34,7 +35,7 @@ export async function trees(batches: Batch[]) {
       const list: Batch[] = [];
       const add = (m: Mesh, wind = false) => {
         m.receiveShadows = lod < 2;
-        if (lod < 2) shadow.addShadowCaster(m, false);
+        if (lod < 2) shadow?.addShadowCaster(m, false);
         const b = new Batch(m, lod === 0, wind);
         batches.push(b);
         list.push(b);
@@ -85,7 +86,7 @@ export async function trees(batches: Batch[]) {
       geo.applyToMesh(m);
       m.material = foliage;
       m.sideOrientation = leaves.sideOrientation;
-      add(m, lod < 2);
+      add(m, graphics.wind && lod < 2);
       return list;
     });
   });

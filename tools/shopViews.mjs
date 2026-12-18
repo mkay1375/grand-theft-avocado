@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { build, preview } from "vite";
+import { expectedAsset } from "./expectedAsset.mjs";
 import { shopMix, storefrontSlot } from "../src/shopMix.ts";
 
 for (let district = 1; district <= 22; district++) {
@@ -76,7 +77,10 @@ try {
     page.on("request", (r) => {
       if (r.url().includes("/shops/")) urls.push(r.url());
     });
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(
+      server.resolvedUrls.local[0] +
+        (mobile ? "?quality=medium" : "?quality=high"),
+    );
     await page.waitForFunction(() => window.shopsTest);
     assert.equal(urls.length, 0);
     await page.evaluate(() => {
@@ -96,7 +100,11 @@ try {
     };
     await refresh([1]);
     assert.equal(urls.length, 1);
-    assert.ok(urls[0].endsWith(mobile ? "1-mobile.webp" : "1-full.webp"));
+    const sheet = mobile ? "1-mobile.webp" : "1-full.webp";
+    assert.equal(
+      urls[0],
+      server.resolvedUrls.local[0] + expectedAsset("shops/" + sheet),
+    );
     for (const side of [1, -1]) {
       const signs = await page.evaluate((side) => {
         const t = window.shopsTest;

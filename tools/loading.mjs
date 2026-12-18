@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { expectedAsset } from "./expectedAsset.mjs";
 
 const server = await preview({
   base: "/grand-theft-avocado/",
@@ -17,12 +18,15 @@ try {
     isMobile: true,
     hasTouch: true,
   });
-  const map = "**/north.json";
+  const base = server.resolvedUrls.local[0];
+  const map = base + expectedAsset("north.json");
+  const requests = new Set();
+  page.on("request", (request) => requests.add(request.url()));
   // Fail once, then verify that a real reload recovers.
   await page.route(map, (route) => route.fulfill({ status: 503, json: {} }), {
     times: 1,
   });
-  await page.goto(server.resolvedUrls.local[0]);
+  await page.goto(base);
   await page
     .locator("#load[role=alert], #load [role=alert], #load:has-text('reload')")
     .first()
@@ -77,7 +81,9 @@ try {
     return { requested: page.waitForRequest(path), release: gate.resolve };
   }
   const north = await hold(map);
-  const car = await hold("**/art/rear-engine-sports-coupe.glb");
+  const car = await hold(
+    base + expectedAsset("art/rear-engine-sports-coupe.glb"),
+  );
   await page.reload({ waitUntil: "commit" });
   for (const [asset, width, height] of [
     [north, 568, 320],
@@ -109,6 +115,29 @@ try {
 
   await page.locator("#load").waitFor({ state: "detached" });
   await page.locator("#model:not(:empty)").waitFor();
+  for (const path of [
+    "roads.json",
+    "north.json",
+    "terrain.bin",
+    "art/alborz.webp",
+    "art/urban_street_04_1k.hdr",
+    "art/asphalt_02_diff_1k.webp",
+    "art/rear-engine-sports-coupe.glb",
+  ]) {
+    assert(requests.has(base + expectedAsset(path)), path);
+    assert(!requests.has(base + path), "Unversioned request for " + path);
+  }
+  for (const path of [
+    "roads.json",
+    "north.json",
+    "tehran/index.json",
+    "licenses.txt",
+  ])
+    assert.equal(
+      await page.locator(`footer a[href^="./${path}"]`).getAttribute("href"),
+      "./" + expectedAsset(path),
+    );
+
   const readings = await page.evaluate(() => window.loadReadings);
   for (const [i, { value, stage, label }] of readings.entries()) {
     assert(

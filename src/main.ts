@@ -1,4 +1,10 @@
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import {
+  clearExplosions,
+  explode,
+  silenceExplosions,
+  updateExplosions,
+} from "./explosion";
 import { updateFragments } from "./fracture";
 import {
   scene,
@@ -7,10 +13,13 @@ import {
   daylight,
   draw,
   moveSun,
-  surface,
+  resize,
 } from "./render";
-import { Shape } from "./geometry";
+import { adjustQuality, showFps } from "./graphics";
+import { sidearms } from "./sidearms";
+import { gunfire, groundHit } from "./gunfire";
 import { Motion } from "./motion";
+import { createMix, gear } from "./audio";
 import {
   npcHP,
   offer,
@@ -32,6 +41,7 @@ import {
   type ServicePoint,
 } from "./servicePoints";
 import { RideCamera } from "./rideCamera";
+import { wheelPixels } from "./wheel";
 import { phase, progress } from "./loading";
 import { createOverview } from "./overview";
 import type { Point } from "./mapViewport";
@@ -129,7 +139,8 @@ type Actor = Visual & {
   ai: boolean;
   goal: Node;
   prev: Node;
-  walk?: { path: Sidewalk; dir: number };
+  walk?: { path: Sidewalk; dir: number; screamed?: boolean };
+  yieldToHorn?: { side: number; until: number; backing: boolean };
   panic: number;
   wait: number;
   age: number;
@@ -158,11 +169,14 @@ function spawn(
   const shape = auto
     ? R.ColliderDesc.cuboid(1, 0.68, 2.25).setTranslation(0, 0.71, 0)
     : R.ColliderDesc.capsule(0.57, 0.3).setTranslation(0, 0.87, 0);
+  // A pedestrian can already be touching a stopped car when it starts
+  // moving. Request actual pushes too, not just the first contact.
+  const forces = !auto && ai ? R.ActiveEvents.CONTACT_FORCE_EVENTS : 0;
   const c = world.createCollider(
     shape
       .setMass(model.handling?.mass ?? 78)
       .setFriction(0.3)
-      .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS),
+      .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | forces),
     rb,
   );
 
@@ -194,7 +208,7 @@ function spawn(
   return actor;
 }
 const hero = spawn(-22, 523, -0.05, car("#e52617"), false);
-const player = spawn(0, 0, 0, person("#232933"), false);
+const player = spawn(0, 0, 0, person(), false);
 let driver: Actor | null = hero;
 let parked = hero;
 function enable(o: Actor, on: boolean) {
@@ -213,6 +227,7 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.steer = 0;
   o.brake = false;
   o.wait = 0;
+  o.yieldToHorn = undefined;
   o.panic = 0;
   o.age = 0;
   // Teleports, recovery and recycling must not blend across the map.
@@ -365,6 +380,7 @@ function clearWreck(o: Actor) {
 }
 function fragments(dt: number) {
   updateFragments(dt);
+  updateExplosions(dt);
   if (failed) driver?.updateBrokenWheels?.(dt);
   for (const w of wrecks) {
     w.age += dt;
@@ -396,7 +412,7 @@ let t = 0,
   pitch = 0.146,
   followYaw = 0,
   followPitch = 0,
-  drag = false,
+  panUntil = 0,
   paused = false,
   muted = false,
   failed = 0;
@@ -405,43 +421,25 @@ let t = 0,
 // also require a gesture for construction, so allow a retry there.
 function openAudio() {
   try {
-    return new AudioContext();
+    const context = new AudioContext();
+    const mix = createMix(context);
+    void mix
+      .loadSamples()
+      .catch((e) => console.warn("Street audio unavailable", e));
+    return { context, mix };
   } catch {
     return undefined;
   }
 }
-const output = openAudio();
-let context: AudioContext | undefined,
-  motor: OscillatorNode | undefined,
-  gain: GainNode | undefined;
+let device = openAudio();
+let mix: ReturnType<typeof createMix> | undefined;
 function audio() {
   if (muted) return;
-  context ??= output ?? openAudio();
-  if (!context) return;
+  device ??= openAudio();
+  if (!device) return;
+  const { context } = device;
   if (context.state === "suspended") void context.resume();
-  if (motor) return;
-  motor = context.createOscillator();
-  gain = context.createGain();
-  gain.gain.value = 0;
-  motor.type = "triangle";
-  motor.connect(gain);
-  gain.connect(context.destination);
-  motor.start();
-}
-function sound(freq: number, duration = 0.18) {
-  if (!context || muted) return;
-  const osc = context.createOscillator(),
-    g = context.createGain(),
-    now = context.currentTime;
-  osc.type = "triangle";
-  osc.frequency.setValueAtTime(freq, now);
-  osc.frequency.exponentialRampToValueAtTime(freq * 0.25, now + duration);
-  g.gain.setValueAtTime(0.14, now);
-  g.gain.exponentialRampToValueAtTime(0.001, now + duration);
-  osc.connect(g);
-  g.connect(context.destination);
-  osc.start();
-  osc.stop(now + duration);
+  mix = device.mix;
 }
 function message(s: string) {
   el("message").textContent = s;
@@ -480,7 +478,7 @@ function completeService(kind: ServiceKind) {
         ? "Avocado shake"
         : "First aid kit";
   message(label + " · −" + rials(price));
-  sound(940);
+  mix?.chime(940);
 }
 function requestService() {
   if (paused || failed || repair || !shownOffer || shownOffer.disabled) return;
@@ -492,7 +490,7 @@ function requestService() {
   audio();
   if (point.kind === "garage" && driver) {
     repair = { bay: point, started: t, hp: driver.hp };
-    sound(340, 0.1);
+    mix?.chime(340, 0.1);
   } else completeService(point.kind);
   shownOffer = undefined;
 }
@@ -516,7 +514,7 @@ function advanceRepair(dt: number) {
     repair = undefined;
     completeService("garage");
   } else if (Math.floor(elapsed * 3) !== Math.floor((elapsed - dt) * 3)) {
-    sound(420, 0.09);
+    mix?.chime(420, 0.09);
   }
 }
 function canUseKit() {
@@ -528,7 +526,7 @@ function applyKit() {
   player.hp = useKit(player.hp);
   kit = false;
   save();
-  sound(760);
+  mix?.chime(760);
   message("First aid applied");
 }
 function crime(n: number) {
@@ -536,34 +534,36 @@ function crime(n: number) {
   wanted = Math.min(5, wanted + n);
   for (const p of people) if (p.active) p.panic = 6;
 }
-let siren: OscillatorNode | undefined, sirenGain: GainNode | undefined;
-function patrolAudio(f: Actor) {
-  if (!context) return;
-  if (!siren || !sirenGain) {
-    siren = context.createOscillator();
-    sirenGain = context.createGain();
-    sirenGain.gain.value = 0;
-    siren.connect(sirenGain);
-    sirenGain.connect(context.destination);
-    siren.start();
-  }
-  const closest = Math.min(
-    ...cops
-      .filter((o) => o.active && o.ai)
-      .map((o) => dist(o.x, o.z, f.x, f.z)),
-  );
-  sirenGain.gain.setTargetAtTime(
-    muted ? 0 : 0.023 * clamp(1 - closest / 105, 0, 1),
-    context.currentTime,
-    0.05,
-  );
-  siren.frequency.setTargetAtTime(
-    665 + 235 * sin(t * 5),
-    context.currentTime,
-    0.04,
-  );
-}
 const keys = new Set<string>();
+let hornUntil = 0;
+function honk() {
+  if (!driver || failed || paused) return;
+  // Keep even a tap between simulation ticks audible.
+  hornUntil = t + 0.16;
+  mix?.horn(true);
+}
+function stopHorn() {
+  hornUntil = 0;
+  keys.delete("KeyB");
+  touch.release("horn");
+  mix?.horn(false);
+}
+function updateAudio(f: Actor) {
+  if (!mix) return;
+  let passing = 0,
+    nearestPatrol = Infinity;
+  for (const o of actors) {
+    if (!o.active || !o.ai || !o.chassis) continue;
+    const d = dist(o.x, o.z, f.x, f.z);
+    if (o.police) nearestPatrol = Math.min(nearestPatrol, d);
+    if (d < 32) passing += ((1 - d / 32) ** 2 * Math.abs(o.v)) / 10;
+  }
+  mix.street(Math.min(1, passing), nearestPatrol);
+  if (driver && !failed)
+    mix.drive(Math.abs(f.v), f.handling!.power, underPower, tyreSlip);
+  else mix.drive(0, 0, false, 0);
+  mix.horn(!!hornUntil);
+}
 function recoveryCost() {
   if (failed) return 0;
   // Getting out must not waive the fee. Compare both cars on the same
@@ -573,6 +573,8 @@ function recoveryCost() {
   return recoveryFee(cash, player.hp, Math.min(current, original));
 }
 function recover() {
+  resetEffects();
+  stopHorn();
   repair = shownOffer = undefined;
   const fee = recoveryCost();
   if (fee) {
@@ -580,6 +582,7 @@ function recover() {
     save();
     updateBalance();
   }
+  panUntil = 0;
   followYaw = followPitch = 0;
   arrived = t;
   enable(player, false);
@@ -617,6 +620,7 @@ async function travelTo(target: Point, signal: AbortSignal) {
   const { x, z, a } = await prepareTravel(target, occupied, signal);
   signal.throwIfAborted();
 
+  resetEffects();
   repair = shownOffer = undefined;
   streaming.update(x, z);
   place(f, x, z, a);
@@ -658,7 +662,9 @@ function enter() {
       o.hp = transferHP(o.hp, false);
       parked = o;
       repair = shownOffer = undefined;
+      stopHorn();
       driver = null;
+      panUntil = 0;
       look = o.a;
       pitch = 0.09;
       return;
@@ -685,12 +691,14 @@ function enter() {
       return;
     }
     if (o.ai) crime(o.police ? 2 : 1);
+    o.yieldToHorn = undefined;
     o.ai = false;
     // Traffic starts full. Keep damage the player caused before getting in.
     o.hp = transferHP(o.hp, true);
     driver = o;
     shownOffer = undefined;
     enable(player, false);
+    panUntil = 0;
     look = o.a;
     pitch = 0.146;
   }
@@ -706,10 +714,16 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
     destroy(o);
     save();
     stream.breakApart(o, dx, dz);
-  } else if (o === player || o === driver) {
+    return;
+  }
+  if (o.chassis) {
+    explode(o, muted ? undefined : mix?.blast);
+    o.breakWheels?.();
+  }
+  if (o === player || o === driver) {
+    stopHorn();
     failed = t + 1.6;
     message(o === driver ? "Wrecked" : "Down");
-    o.breakWheels?.();
   } else {
     // The five-second wreck fits inside the nine-second respawn delay.
     // Keep its model in place instead of cloning the whole rig on impact.
@@ -720,49 +734,93 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
     o.age = 0;
     o.wait = 9;
     wrecks.add(o);
-    o.breakWheels?.();
   }
 }
-const blaster = new Shape()
-  .box("#ffffff", 0, 0, 0, 0.115, 0.145, 0.41)
-  .mesh(surface("effect", "#4b525b"), false);
-blaster.parent = player.body
-  .getChildTransformNodes()
-  .find((n) => n.name === "Hand_R")!;
-blaster.position.set(-0.049, -0.056, 0.1);
+const poseGun = sidearms(player.body);
+const effects = gunfire();
+let queued: number | undefined,
+  lastShot = -Infinity,
+  lastGun = 0,
+  focus = 0;
+const playing = new Set<AudioBufferSourceNode>();
+function silenceShots() {
+  for (const source of playing) source.stop();
+  playing.clear();
+}
+function resetEffects() {
+  clearExplosions();
+  mix?.stopVoices();
+  silenceShots();
+  effects.clear();
+  queued = undefined;
+  lastShot = -Infinity;
+  focus = cool = 0;
+}
 function fire() {
-  if (driver || t < cool || failed) return;
+  if (driver || failed || paused || queued !== undefined || t < cool) return;
   cool = t + (gun ? 0.57 : 0.19);
-  crime(0.26);
-  sound(gun ? 260 : 560);
-  const dir = camera.getDirection(new Vector3(0, 0, -1)),
-    start = camera.position.add(dir.scale(3.1));
-  const hit = world.castRay(
-    new R.Ray(start, dir),
-    125,
+  queued = gun;
+}
+
+function trace(from: Vector3, dir: Vector3, range: number) {
+  const hit = world.castRayAndGetNormal(
+    new R.Ray(from, dir),
+    range,
     true,
     undefined,
     undefined,
     player.c,
   );
-  const end = start.add(dir.scale(hit?.timeOfImpact ?? 125));
-  const effect = surface("flash", gun ? "#63c7ff" : "#fdf088");
-  effect.unlit = true;
-  const beam = new Shape()
-    .box("#ffffff", 0, 0, 0, 0.034, 0.034, 1)
-    .mesh(effect, false, false);
-  const pos = blaster.getAbsolutePosition();
-  Vector3.LerpToRef(pos, end, 0.5, beam.position);
-  beam.scaling.z = Vector3.Distance(pos, end);
-  beam.lookAt(end);
-  setTimeout(() => {
-    beam.dispose();
-    effect.dispose();
-  }, 85);
-  if (hit) {
-    const target = hits.get(hit.collider.handle);
-    if (target) damage(target, gun ? 80 : 26, dir.x, dir.z);
+  const ground = groundHit(from, dir, hit?.timeOfImpact ?? range);
+  const end = from.add(dir.scale(ground ?? hit?.timeOfImpact ?? range));
+  if (ground !== undefined) return { end, normal: Vector3.Up() };
+  if (!hit) return { end };
+  const { x, y, z } = hit.normal;
+  return {
+    end,
+    normal: new Vector3(x, y, z),
+    target: hits.get(hit.collider.handle),
+  };
+}
+
+// Resolve input with the camera and hands from the same displayed frame.
+// The reticle picks a destination. Cover between chest and muzzle, or
+// between muzzle and reticle, can still intercept the round.
+function shoot(muzzle: Vector3, view: Vector3, heavy: boolean) {
+  crime(0.26);
+  if (mix && !muted) {
+    const source = mix.fire(heavy);
+    playing.add(source);
+    source.onended = () => playing.delete(source);
   }
+  const chest = player.body.position.add(new Vector3(0, 1.4, 0));
+  const barrel = muzzle.subtract(chest);
+  const blocked = trace(chest, barrel.clone().normalize(), barrel.length());
+  const aim = trace(
+    camera.position,
+    view,
+    125 + Vector3.Distance(camera.position, muzzle),
+  );
+  const ray = aim.end.subtract(muzzle);
+  // Do not turn back toward an obstacle between the eye and the player.
+  if (Vector3.Dot(ray, view) <= 0) ray.copyFrom(view).scaleInPlace(125);
+  const dir = ray.normalizeToNew();
+  const hit = blocked.normal ? blocked : trace(muzzle, dir, 125);
+  // If the extended hand clips into a wall, keep the flash on our side.
+  const origin = blocked.normal
+    ? blocked.end.subtract(dir.scale(0.09))
+    : muzzle;
+  effects.shoot(origin, dir, heavy);
+  const { target, normal, end } = hit;
+  if (normal && (!target || "kind" in target || target.chassis)) {
+    const metal =
+      target &&
+      ("kind" in target
+        ? target.kind === "lamp" || target.kind === "sign"
+        : !!target.chassis);
+    effects.impact(end, normal, !!metal);
+  }
+  if (target) damage(target, heavy ? 80 : 26, dir.x, dir.z);
 }
 const menu = el("menu") as HTMLDialogElement;
 const touch = touchControls({
@@ -773,6 +831,7 @@ const touch = touchControls({
   swap: () => {
     if (!failed) gun = 1 - gun;
   },
+  honk,
   fire,
   look: turnCamera,
   audio,
@@ -781,14 +840,21 @@ let lookPointer: number | undefined,
   lastX = 0,
   lastY = 0;
 function releaseInput() {
+  queued = undefined;
+  stopHorn();
   keys.clear();
   touch.clear();
   lookPointer = undefined;
-  drag = false;
+  panUntil = 0;
 }
 function toggleSound() {
   muted = !muted;
   if (!muted) audio();
+  else {
+    silenceExplosions();
+    silenceShots();
+  }
+  mix?.quiet(muted || paused);
   const label = muted ? "Sound off" : "Sound on";
   el("sound").textContent = label;
   message(label);
@@ -884,21 +950,21 @@ toggleMap.onclick = () => {
 function pause() {
   paused = !paused;
   releaseInput();
+  mix?.quiet(paused || muted);
   if (paused) {
+    silenceExplosions();
     const fee = recoveryCost();
     el("recover").textContent = fee ? "Recover · " + rials(fee) : "Recover car";
+    silenceShots();
     menu.showModal();
     if (!path.length && !routePending) planRoute(driver ?? player);
     showMap();
-    if (gain) gain.gain.value = 0;
-    if (sirenGain)
-      sirenGain.gain
-        .cancelScheduledValues(0)
-        .setValueAtTime(0, context!.currentTime);
   } else {
     cancelTrip();
     overview.close();
     prev = performance.now();
+    sampleStart = undefined;
+    adjustQuality(0);
     menu.close();
   }
 }
@@ -925,6 +991,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyM") toggleSound();
   if (e.code === "KeyR") recover();
   if (failed) return;
+  if (e.code === "KeyB") honk();
   if (e.code === "KeyF") enter();
   if (e.code === "KeyQ") applyKit();
   if (e.code === "KeyE") requestService();
@@ -939,21 +1006,33 @@ document.addEventListener("visibilitychange", () => {
 });
 // Touch browsers may grant audio activation only on release.
 window.addEventListener("pointerup", () => {
-  if (context?.state === "suspended") void context.resume();
+  if (device?.context.state === "suspended") void device.context.resume();
 });
+function lookingAround() {
+  return lookPointer !== undefined || t < panUntil;
+}
 function turnCamera(dx: number, dy: number) {
   followYaw = followPitch = 0;
   look -= dx * 0.005;
   pitch = clamp(pitch + dy * 0.003, -0.42, 0.51);
 }
+canvas.onwheel = (e) => {
+  if (paused || e.ctrlKey || e.metaKey) return;
+  e.preventDefault();
+  const { dx, dy } = wheelPixels(e, canvas);
+  if (!dx && !dy) return;
+  turnCamera(dx, dy);
+  // A trackpad swipe has no pointerup. Leave time to lift and swipe again
+  // before the chase camera recenters or the player lowers the pistol.
+  panUntil = t + 0.65;
+};
 canvas.onpointerdown = (e) => {
-  if (drag || paused) return;
+  if (lookPointer !== undefined || paused) return;
   audio();
   canvas.setPointerCapture(e.pointerId);
   lookPointer = e.pointerId;
   lastX = e.clientX;
   lastY = e.clientY;
-  drag = true;
   if (!driver && e.pointerType === "mouse" && e.button === 0) fire();
 };
 canvas.oncontextmenu = (e) => e.preventDefault();
@@ -961,13 +1040,12 @@ canvas.onpointerup =
   canvas.onpointercancel =
   canvas.onlostpointercapture =
     (e) => {
-      if (e.pointerId === lookPointer) {
-        lookPointer = undefined;
-        drag = false;
-      }
+      if (e.pointerId === lookPointer) lookPointer = undefined;
     };
 canvas.onpointermove = (e) => {
   if (lookPointer !== e.pointerId || paused) return;
+  // A second mouse button changes a held pointer via pointermove.
+  if (e.pointerType === "mouse" && e.button === 0 && e.buttons & 1) fire();
   turnCamera(e.clientX - lastX, e.clientY - lastY);
   lastX = e.clientX;
   lastY = e.clientY;
@@ -979,6 +1057,9 @@ function hillResistance(o: Actor) {
   const grade = terrain.grade(o.x, o.z, -sin(o.a), -cos(o.a));
   return (9.81 * grade) / Math.hypot(1, grade);
 }
+let underPower = false,
+  tyreSlip = 0,
+  nextStep = 0;
 function drive(o: Actor, dt: number) {
   const throttle = down("KeyW", "gas") - down("KeyS", "brake"),
     hand = !!down("Space", "handbrake") || (!!repair && !throttle),
@@ -1016,19 +1097,31 @@ function drive(o: Actor, dt: number) {
   const across = side * cos(turn) + f * sin(turn);
   f = f * cos(turn) - side * sin(turn);
   side = across * Math.exp(-dt * (hand ? 2.3 : grip + 2));
+  underPower = engine > 0;
+  // Locked rear wheels scrub even in a straight line.
+  tyreSlip = clamp(
+    Math.max(
+      (Math.abs(across) - 0.7) / 3,
+      hand ? (speed - 2) / 11 : braking ? (speed - 7) / 45 : 0,
+    ),
+    0,
+    1,
+  );
   o.a += turn;
   o.brake = !!hand || braking;
   o.v = f;
-  o.rb.setLinvel(
-    vec(-sin(o.a) * f + cos(o.a) * side, -cos(o.a) * f - sin(o.a) * side),
-    true,
+  const velocity = vec(
+    -sin(o.a) * f + cos(o.a) * side,
+    -cos(o.a) * f - sin(o.a) * side,
   );
-  if (!drag) {
+  o.rb.setLinvel(velocity, true);
+  if (!lookingAround()) {
     followYaw = delta(o.a - look) * dt * 6;
     followPitch = (0.146 - pitch) * dt * 4;
     look += followYaw;
     pitch += followPitch;
   }
+  return velocity;
 }
 function walk(o: Actor) {
   if (touch.held("fire")) fire();
@@ -1098,8 +1191,13 @@ function pedestrian(o: Actor, f: Actor, dt: number) {
   const walk = o.walk!,
     path = walk.path;
   const distance = along(path, o);
-  const fleeing = o.panic > 0 && dist(o.x, o.z, f.x, f.z) < 20;
+  const range = dist(o.x, o.z, f.x, f.z);
+  const fleeing = o.panic > 0 && range < 20;
+  if (o.panic <= 0) walk.screamed = false;
   if (fleeing) {
+    if (!walk.screamed && !muted)
+      mix?.scream(o.model.endsWith("-woman"), range);
+    walk.screamed = true;
     const away = (o.x - f.x) * path.dx + (o.z - f.z) * path.dz;
     if (Math.abs(away) > 0.01) walk.dir = Math.sign(away);
   } else if (distance < 0.15) walk.dir = 1;
@@ -1112,6 +1210,59 @@ function pedestrian(o: Actor, f: Actor, dt: number) {
   o.v = Math.min(speed, remaining / dt);
   const next = point(path, distance + walk.dir * o.v * dt);
   o.rb.setLinvel(vec((next.x - o.x) / dt, (next.z - o.z) / dt), true);
+}
+// A freshly placed car's nearest node can be on the opposite carriageway.
+// Only use a connected approach to measure space on either side of the road.
+function approach(o: Actor) {
+  let start = o.prev;
+  if (!o.goal.next.includes(start) && o.goal.next.length) {
+    const bearing = (p: Point) => Math.atan2(p.x - o.goal.x, p.z - o.goal.z);
+    const angle = bearing(o);
+    const error = (n: Node) => Math.abs(delta(bearing(n) - angle));
+    start = o.goal.next.reduce((a, b) => (error(a) < error(b) ? a : b));
+  }
+  const dx = o.goal.x - start.x,
+    dz = o.goal.z - start.z;
+  const length = Math.hypot(dx, dz) || 1;
+  return {
+    heading: Math.atan2(-dx, -dz),
+    shoulder: start.main && o.goal.main ? 2.9 : 1.7,
+    offset: (p: Actor) =>
+      ((p.z - start.z) * dx - (p.x - start.x) * dz) / length,
+  };
+}
+function clearWay(car: Actor) {
+  for (const p of people)
+    if (p.active && dist(p.x, p.z, car.x, car.z) < 20)
+      p.panic = Math.max(p.panic, 2.4);
+  for (const o of cars) {
+    if (!o.active || !o.ai) continue;
+    const dx = o.x - car.x,
+      dz = o.z - car.z;
+    const ahead = -dx * sin(car.a) - dz * cos(car.a);
+    const across = dx * cos(car.a) - dz * sin(car.a);
+    if (
+      Math.hypot(dx, dz) > 13 &&
+      !(ahead > 0 && ahead < 36 && Math.abs(across) < 8)
+    )
+      continue;
+    // Choose once per encounter. Steering past the player must not cause
+    // a driver to keep switching shoulders while the horn is held.
+    if (!o.yieldToHorn || o.yieldToHorn.until <= t) {
+      const road = approach(o);
+      const lane = road.offset(car),
+        gap = road.offset(o) - lane;
+      // When both cars hug the same curb, use the other side.
+      const side =
+        Math.abs(gap) < 1.5 && Math.abs(lane) > 0.6
+          ? -Math.sign(lane)
+          : gap < -0.5
+            ? -1
+            : 1;
+      o.yieldToHorn = { side, until: 0, backing: false };
+    }
+    o.yieldToHorn.until = t + 2.6;
+  }
 }
 function autopilot(o: Actor, f: Actor, dt: number) {
   if (o.walk) return pedestrian(o, f, dt);
@@ -1136,25 +1287,51 @@ function autopilot(o: Actor, f: Actor, dt: number) {
     g = o.goal;
   }
   const target = chase ? f : g;
-  const goalAngle = Math.atan2(o.x - target.x, o.z - target.z);
+  if (o.yieldToHorn && t >= o.yieldToHorn.until) o.yieldToHorn = undefined;
+  const yielding = o.yieldToHorn;
+  let goalAngle = Math.atan2(o.x - target.x, o.z - target.z);
+  if (yielding) {
+    // Aim a few metres along the shoulder, even on long road segments.
+    const road = approach(o);
+    const offset = road.offset(o) - yielding.side * road.shoulder;
+    goalAngle =
+      road.heading + Math.atan2(yielding.backing ? -offset : offset, 6);
+  }
   const error = delta(goalAngle - o.a);
   const { wheelbase } = o.handling!;
   const turn = clamp(error, -dt * 2.45, dt * 2.45);
   o.steer = clamp(
-    Math.atan2(turn * wheelbase, Math.max(o.v, 0) * dt),
+    Math.atan2(turn * wheelbase * (o.v < 0 ? -1 : 1), Math.abs(o.v) * dt),
     -0.55,
     0.55,
   );
   o.a += (dt * o.v * Math.tan(o.steer)) / wheelbase;
-  const free =
-    o.police ||
-    !actors.some(
+  const blocked =
+    !o.police &&
+    actors.find(
       (b) =>
         b !== o &&
         b.active &&
         dist(o.x - 4.8 * sin(o.a), o.z - 4.8 * cos(o.a), b.x, b.z) < 3,
     );
-  const speed = o.police ? 14 + Math.ceil(wanted) * 2 : free ? 8.8 : 0;
+  let speed = o.police ? 14 + Math.ceil(wanted) * 2 : blocked ? 0 : 8.8;
+  if (yielding) {
+    // Clear the lane ahead, drop back behind the player and keep the
+    // normal clearance check. A nose-to-nose car needs space to turn.
+    const behind = (o.x - f.x) * sin(f.a) + (o.z - f.z) * cos(f.a) > 2;
+    if (blocked === f && o.v < 1) yielding.backing = true;
+    if (yielding.backing) {
+      const occupied = actors.some(
+        (b) =>
+          b !== o &&
+          b.active &&
+          dist(o.x + 5 * sin(o.a), o.z + 5 * cos(o.a), b.x, b.z) < 3,
+      );
+      speed = occupied || d > 11 ? 0 : -2.5;
+    } else if (!blocked) {
+      speed = behind && cos(o.a - f.a) > 0.5 ? clamp(f.v - 3, 0, 8) : 12;
+    }
+  }
   o.brake = speed < o.v - 0.1;
   const hill = hillResistance(o);
   o.v += clamp(speed - o.v, -dt * (13 + hill), dt * (6 - hill));
@@ -1169,6 +1346,8 @@ let updateAt = 0;
 let nextNotice = 0;
 function step(dt: number) {
   t += dt;
+  if (hornUntil && t >= hornUntil && !down("KeyB", "horn")) hornUntil = 0;
+  if (hornUntil && driver) clearWay(driver);
   followYaw = followPitch = 0;
   if (failed && t > failed) recover();
   const f = driver ?? player;
@@ -1182,12 +1361,13 @@ function step(dt: number) {
     loadPhysics(f.x, f.z);
     populate(f);
   }
+  let driving: ReturnType<typeof drive> | undefined;
   for (const o of actors) {
     o.wait -= dt;
     if (!o.active) continue;
     o.motion.remember(o.body);
     if (o === f && !failed) {
-      if (driver) drive(o, dt);
+      if (driver) driving = drive(o, dt);
       else walk(o);
     } else if (o.ai) autopilot(o, f, dt);
     else {
@@ -1198,6 +1378,26 @@ function step(dt: number) {
     o.rb.setRotation(up(o.a), true);
   }
   world.step(events);
+  events.drainContactForceEvents((event) => {
+    if (!driver || failed || !driving) return;
+    const a = hits.get(event.collider1()),
+      b = hits.get(event.collider2());
+    const victim = a === driver ? b : b === driver ? a : null;
+    if (!victim || !("walk" in victim) || !victim.walk || !victim.active)
+      return;
+    // The normal points from the first collider to the second. Require
+    // motion into the pedestrian, including a sideways skid. A walker
+    // pushing a parked car moves it in the opposite direction.
+    const n = event.maxForceDirection();
+    const toward =
+      (driving.x * n.x + driving.z * n.z) * (a === driver ? 1 : -1);
+    if (toward < 0.1) return;
+    const impact = Math.hypot(driving.x, driving.z) + Math.abs(victim.v) * 0.55;
+    damage(victim, victim.hp);
+    crime(1);
+    if (impact >= 4.5) damage(driver, impact * 0.61);
+    mix?.impact(impact);
+  });
   events.drainCollisionEvents((a, b, begin) => {
     if (!begin) return;
     const p = hits.get(a),
@@ -1208,7 +1408,7 @@ function step(dt: number) {
       p.walk.dir *= -1;
       q.walk.dir *= -1;
     }
-    if (!other || failed) return;
+    if (!other || failed || (driver && "walk" in other && other.walk)) return;
     if (Math.abs(f.v) < 1 && !("police" in other && other.police)) return;
     const impact =
       Math.abs(f.v) + ("rb" in other ? Math.abs(other.v) * 0.55 : 0);
@@ -1217,7 +1417,7 @@ function step(dt: number) {
     const direction = -Math.sign(f.v);
     damage(other, impact * 3.2, direction * sin(f.a), direction * cos(f.a));
     if ("walk" in other && other.walk) crime(1);
-    sound(126);
+    mix?.impact(impact);
   });
   for (const o of actors)
     if (o.active) {
@@ -1277,8 +1477,17 @@ function step(dt: number) {
       if (o === player) {
         const velocity = o.rb.linvel();
         pace = Math.min(pace, Math.hypot(velocity.x, velocity.z));
+        if (!failed && pace > 0.5 && t >= nextStep) {
+          mix?.step(pace);
+          nextStep = t + clamp(1.52 / pace, 0.24, 0.48);
+        }
         const heading =
-          pace > 0.15 ? Math.atan2(-velocity.x, -velocity.z) : o.a;
+          pace > 0.15 &&
+          !lookingAround() &&
+          queued === undefined &&
+          t - lastShot > 0.85
+            ? Math.atan2(-velocity.x, -velocity.z)
+            : o.a;
         o.body.rotation.y += clamp(
           delta(heading - o.body.rotation.y),
           -dt * 12,
@@ -1288,7 +1497,7 @@ function step(dt: number) {
       o.animate({
         time: t,
         dt,
-        occupied: o.ai || o === driver,
+        occupant: o === driver ? "player" : o.ai ? "traffic" : null,
         a: o.body.rotation.y,
         v: pace,
         steer: o.steer,
@@ -1405,7 +1614,7 @@ function navigate(f: Actor) {
     save();
     updateBalance();
     message("Earned " + rials(reward) + " • Next stop " + stops[stage].name);
-    sound(900);
+    mix?.chime(900);
   }
   planRoute(f);
   el("street").innerHTML = "";
@@ -1578,7 +1787,7 @@ function hud(f: Actor) {
   el("model").textContent = driver
     ? driver.model +
       "   /   " +
-      (f.v < -0.1 ? "R" : km === 0 ? "N" : "D" + (1 + Math.floor(km / 42)))
+      (f.v < -0.1 ? "R" : km === 0 ? "N" : "D" + gear(f.v))
     : gun
       ? "02   /   NOVA"
       : "01   /   PULSE";
@@ -1590,7 +1799,7 @@ function hud(f: Actor) {
     touch.setDriving(!!driver);
     el("controls").dataset.mode = String(!!driver);
     el("controls").innerHTML = driver
-      ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
+      ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>B</kbd>Horn<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
       : "<kbd>WASD</kbd>Move<kbd>Click</kbd>Fire<kbd>F</kbd>Enter<kbd>H</kbd>Controls";
     el("cross").style.display = driver ? "none" : "block";
   }
@@ -1617,6 +1826,28 @@ function hud(f: Actor) {
 const ride = new RideCamera();
 const cameraOffset = Vector3.Zero(),
   cameraTarget = Vector3.Zero();
+// Use actual display intervals, independent of fixed physics ticks and the
+// simulation's delta clamp. Start a fresh window after loading or a pause.
+let sampleStart: number | undefined,
+  frameCount = 0;
+function measureFrames(now: number) {
+  if (sampleStart === undefined) {
+    sampleStart = now;
+    frameCount = 0;
+    return;
+  }
+  frameCount++;
+  const elapsed = now - sampleStart;
+  if (elapsed < 1000) return;
+  const fps = (1000 * frameCount) / elapsed;
+  sampleStart = now;
+  frameCount = 0;
+  if (showFps) el("fps").textContent = Math.round(fps) + " FPS";
+  if (adjustQuality(fps)) {
+    resize();
+    sceneryChanged = true;
+  }
+}
 let prev = performance.now(),
   lead = 0,
   lastHud = 0;
@@ -1625,6 +1856,7 @@ function frame(now: number) {
   const dt = clamp((now - prev) / 1000, 0, 0.1);
   prev = now;
   if (paused) return;
+  measureFrames(now);
   // Integrate up to the first tick at or beyond the display time.
   // A fractional frame uses both bounding poses, without waiting an
   // extra tick for input or predicting motion through an obstacle.
@@ -1642,30 +1874,55 @@ function frame(now: number) {
   if (reveal < 1 || canvas.style.opacity)
     canvas.style.opacity = reveal === 1 ? "" : String(reveal);
   const f = driver ?? player;
-  patrolAudio(f);
-  if (gain && motor) {
-    gain.gain.value = driver && !muted ? 0.065 : 0;
-    motor.frequency.value = 44 + Math.abs(f.v) * 4;
-  }
+  updateAudio(f);
   if (back)
     for (const o of actors)
       if (o.active) o.motion.present(o.body, !!o.chassis, back);
   const { x, y, z } = f.body.position;
   const yaw = look - followYaw * back;
-  const d = driver ? 6.96 : 3.85,
-    h = driver ? 2.73 : 2.08;
-  const side = driver ? 0 : 0.63;
+  effects.update(dt);
+  const shot = driver || failed ? undefined : queued;
+  queued = undefined;
+  const time = t - lead;
+  if (shot !== undefined) {
+    lastShot = time;
+    lastGun = shot;
+  }
+  if (driver || failed) {
+    focus = 0;
+    lastShot = -Infinity;
+  }
+  const age = time - lastShot;
+  const aiming = lookingAround() || age < 0.85;
+  if (!driver && !failed)
+    focus += (Number(aiming) - focus) * (1 - Math.exp(-dt * 9));
+  const kick =
+    (lastGun ? 0.21 : 0.115) *
+    Math.min(1, age / 0.033) *
+    Math.exp(-Math.max(0, age - 0.033) / (lastGun ? 0.084 : 0.046));
+  const d = driver
+      ? 6.96
+      : 2.05 - (innerWidth < innerHeight ? 1.05 : 1.43) * focus,
+    h = driver ? 2.73 : 1.65;
+  const side = driver ? 0 : clamp((0.7 * innerWidth) / innerHeight, 0.36, 0.54);
   const offset = cameraOffset.set(
     sin(yaw) * d + cos(yaw) * side,
     0,
     cos(yaw) * d - sin(yaw) * side,
   );
-  let aimOffset = 0;
+  let aimOffset = 0,
+    viewPitch = 0;
   if (driver) {
     ride.sample(terrain.height, x, y, z, offset.x, offset.z);
     offset.y = ride.eye - y;
     aimOffset = ride.target - y;
-  } else offset.y = terrain.height(x + offset.x, z + offset.z) - y;
+  } else {
+    // Move along the sightline while shouldering the pistol.
+    const grade = terrain.grade(x, z, sin(yaw), cos(yaw));
+    const slope = Math.tan(pitch) + grade;
+    offset.y = d * slope;
+    viewPitch = Math.atan(slope) - kick * 0.095;
+  }
   // Only terrain follow is filtered. Cast from the actual actor to the
   // adjusted eye and shorten the boom immediately when obstructed.
   const collision = world.castRay(
@@ -1689,10 +1946,11 @@ function frame(now: number) {
     // squared. Aim back toward the car as a wall pushes the camera in.
     aimOffset *= fraction * fraction;
   }
-  const viewPitch =
-    pitch -
-    followPitch * back +
-    Math.atan2(offset.y - aimOffset, Math.hypot(offset.x, offset.z));
+  if (driver)
+    viewPitch =
+      pitch -
+      followPitch * back +
+      Math.atan2(offset.y - aimOffset, Math.hypot(offset.x, offset.z));
   camera.position.set(x + offset.x, y + h + offset.y, z + offset.z);
   camera.setTarget(
     cameraTarget.set(
@@ -1701,6 +1959,23 @@ function frame(now: number) {
       camera.position.z - cos(yaw) * cos(viewPitch),
     ),
   );
+  if (!driver) {
+    const slide =
+      lastGun === gun
+        ? 0.042 *
+          Math.min(1, age / 0.023) *
+          Math.max(0, 1 - (age - 0.023) / 0.064)
+        : 0;
+    const muzzle = poseGun(
+      shot ?? gun,
+      aiming ? yaw : player.body.rotation.y,
+      viewPitch + (aiming ? 0 : 0.048 * (1 - focus)),
+      kick,
+      slide,
+    );
+    if (shot !== undefined)
+      shoot(muzzle, cameraTarget.subtract(camera.position).normalize(), !!shot);
+  }
   moveSun(x, y, z);
   stream(x, z, t, sceneryChanged);
   sceneryChanged = false;

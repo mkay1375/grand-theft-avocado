@@ -106,7 +106,7 @@ export class Shape {
     m.sideOrientation = Material.CounterClockWiseSideOrientation;
     m.material = mat;
     m.receiveShadows = receive;
-    if (cast) shadow.addShadowCaster(m, false);
+    if (cast) shadow?.addShadowCaster(m, false);
     return m;
   }
 }

@@ -16,6 +16,7 @@ const server = await createServer({
             `
           import { mobile } from "./render";
           window.sim={ scene, world, mobile, damage, colliders, things, stream, hero,
+            cars, cops, people, place, recover, toggleSound,
             tick(){step(1/60)}, render(){frame(prev)}, changed(){return sceneryChanged},
             advance(n){for(let i=0;i<n;i++) fragments(1/60)}
           };`
@@ -25,7 +26,7 @@ const server = await createServer({
   ],
 });
 
-function verify() {
+async function verify() {
   const {
     scene,
     world,
@@ -145,7 +146,67 @@ function verify() {
   advance(360);
   stream(hero.x, hero.z, 0, true);
   check(!live().length && pool().length === cap, "Unbounded fragment pool");
-  return { mobile, buildingParts: count, slots: cap };
+  // Check visible fire as well as mesh lifetime on both renderer paths.
+  const { cars, cops, people, place, recover, toggleSound } = window.sim;
+  const explosions = () => scene.meshes.filter((m) => m.name === "explosion");
+  const burning = () => explosions().filter((m) => m.isEnabled());
+  const engine = scene.getEngine();
+  async function firePixels() {
+    render();
+    const pixels = await engine.readPixels(
+      0,
+      0,
+      engine.getRenderWidth(),
+      engine.getRenderHeight(),
+    );
+    let total = 0;
+    for (let i = 0; i < pixels.length; i += 4)
+      if (pixels[i] > 220 && pixels[i + 1] > 80 && pixels[i + 2] < 100) total++;
+    return total;
+  }
+  damage(people[0], 100);
+  damage(hero, 199);
+  check(!burning().length, "Explosion without a wreck");
+  const before = await firePixels();
+  damage(hero, 1);
+  damage(hero, 1);
+  check(burning().length === 1, "Expected exactly one explosion");
+  advance(17);
+  check((await firePixels()) > before + 1000, "Missing fireball on screen");
+  recover();
+  check(!burning().length, "Recovery kept an explosion on the car");
+
+  toggleSound();
+  const car = cars[0];
+  place(car, hero.x + 2, hero.z - 10, 1.3);
+  damage(car, 100);
+  const blast = burning()[0];
+  check(
+    blast && blast.position.equals(car.body.position),
+    "Misplaced traffic explosion",
+  );
+  advance(60);
+  render();
+  check(
+    blast.isEnabled() && hero.hp === 200,
+    "Missing smoke or unintended damage",
+  );
+  advance(90);
+  check(!burning().length, "Explosion did not expire");
+
+  const limit = mobile ? 2 : 4;
+  for (const [i, cop] of cops.entries()) {
+    place(cop, hero.x + i * 4, hero.z - 15, 0);
+    damage(cop, 100);
+  }
+  render();
+  check(
+    explosions().length === limit &&
+      burning().length === limit &&
+      burning().every((m) => m.geometry === blast.geometry),
+    "Explosion pool did not reuse geometry",
+  );
+  return { mobile, buildingParts: count, slots: cap, explosions: limit };
 }
 
 let browser;
@@ -166,8 +227,12 @@ try {
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(
+      server.resolvedUrls.local[0] +
+        (mobile ? "?quality=medium" : "?quality=high"),
+    );
     await page.waitForFunction(() => window.sim !== undefined);
+    await page.keyboard.press("1"); // Enable audio with a gesture.
     const result = await page.evaluate(verify);
     assert.equal(result.mobile, mobile);
     assert.deepEqual(errors, []);
