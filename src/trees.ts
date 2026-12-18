@@ -35,7 +35,7 @@ export async function trees(batches: Batch[]) {
       const add = (m: Mesh, wind = false) => {
         m.receiveShadows = lod < 2;
         if (lod < 2) shadow.addShadowCaster(m, false);
-        const b = new Batch(m, lod === 0);
+        const b = new Batch(m, lod === 0, wind);
         batches.push(b);
         list.push(b);
         if (wind) crowns.push(b);

@@ -5,7 +5,6 @@ import { scene, color, shadow } from "./render";
 export type Point = [number, number, number];
 // Right handed, +Y up, UV origin at upper left. One vertex buffer per surface.
 export class Shape {
-  data = new VertexData();
   pos: number[] = [];
   normal: number[] = [];
   indices: number[] = [];
@@ -88,13 +87,18 @@ export class Shape {
     return this;
   }
   vertices() {
-    return Object.assign(this.data, {
-      positions: this.pos,
-      normals: this.normal,
-      indices: this.indices,
-      uvs: this.uv,
-      colors: this.colors,
-    });
+    // Babylon retains CPU copies for picking and context restoration.
+    // Keep the packed upload buffers instead of the growing JS arrays.
+    const data = new VertexData();
+    data.positions = new Float32Array(this.pos);
+    data.normals = new Float32Array(this.normal);
+    data.uvs = new Float32Array(this.uv);
+    data.colors = new Float32Array(this.colors);
+    data.indices =
+      this.pos.length / 3 <= 65535
+        ? new Uint16Array(this.indices)
+        : new Uint32Array(this.indices);
+    return data;
   }
   mesh(mat: Material, cast = true, receive = true, name = mat.name) {
     const m = new Mesh(name, scene);

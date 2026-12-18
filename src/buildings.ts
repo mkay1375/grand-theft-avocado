@@ -300,31 +300,34 @@ function upperFloors(face: Face, id: number, count: number, lod: number) {
   // profile, even when the small window fittings have streamed out.
   const height = count * storey,
     mid = storey + height / 2;
+  // Recess the ends of the vertical trim inside the floor bands. Otherwise
+  // its caps compete with the masonry when seen from street level.
+  const insetHeight = height - 0.08;
   if (kind === "limestone") {
     for (const x of [-7.65, -4.17, 4.17, 7.65]) {
       wall(x, mid, 0.28, 0.68, height, 0.6);
-      trim(x, mid, 0.59, 0.48, height, 0.085, "#dfceb4");
+      trim(x, mid, 0.59, 0.48, insetHeight, 0.085, "#dfceb4");
       for (const y of [storey + 0.22, storey + height - 0.18])
         trim(x, y, 0.37, 0.88, 0.32, 0.76, plaster);
     }
     trim(0, storey + height - 0.24, 0.37, 16.91, 0.24, 0.85, plaster);
   } else if (kind === "terrace") {
     for (const x of [0.83, 6.65])
-      trim(x, mid, 0.56, 0.34, height, 1.12, "#e8dfcc");
+      trim(x, mid, 0.56, 0.34, insetHeight, 1.12, "#e8dfcc");
     for (let j = 0; j < 9; j++)
       trim(
         -1 + j * 0.19,
         mid,
         0.37,
         0.11,
-        height,
+        insetHeight,
         0.4,
         j % 2 ? "#a06440" : "#915235",
       );
   } else if (kind === "office") {
     for (const x of [-7.91, -4, 0, 4, 7.91]) {
-      trim(x, mid, 0.25, 0.26, height, 0.55, "#414e51");
-      trim(x, mid, 0.54, 0.19, height, 0.09, "#d1c4a9");
+      trim(x, mid, 0.25, 0.26, insetHeight, 0.55, "#414e51");
+      trim(x, mid, 0.54, 0.19, insetHeight - 0.08, 0.09, "#d1c4a9");
     }
   }
   const r = random(id * 37 + side);
@@ -340,7 +343,8 @@ function upperFloors(face: Face, id: number, count: number, lod: number) {
       edge = x + width / 2;
       if (kind === "brick" || kind === "limestone") {
         trim(x, bottom, 0.23, width + 0.32, 0.11, 0.5, plaster);
-        trim(x, y + head + 0.07, 0.19, width + 0.4, 0.14, 0.42, plaster);
+        // Drop the lintel 4 cm below the wall above the window.
+        trim(x, y + head + 0.05, 0.19, width + 0.4, 0.18, 0.42, plaster);
       }
       if (!lod) {
         pane(x, (y + head + bottom) / 2, 0.045, width, head - sill);
@@ -359,7 +363,7 @@ function upperFloors(face: Face, id: number, count: number, lod: number) {
     }
     wall((8.14 + edge) / 2, y + head / 2, 0.12, 8.14 - edge, head, 0.28);
     if (kind === "office") {
-      trim(0, y, 0.31, s ? 17.23 : 16.01, 0.22, 0.61, "#d0ccbf");
+      trim(0, y, 0.31, s ? 17.23 : 16.1, 0.22, 0.61, "#d0ccbf");
     } else if (kind === "terrace") {
       trim(-3.71, y, 0.34, 8.97, 0.25, 0.72, "#f1e7d2");
       trim(3.74, y + storey - 0.09, 0.6, 6.12, 0.21, 1.2, "#f1e7d2");

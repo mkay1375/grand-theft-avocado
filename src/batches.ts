@@ -26,10 +26,12 @@ export class Batch {
   constructor(
     readonly mesh: Mesh,
     reflect = false,
+    wind = false,
   ) {
     mesh.setEnabled(false);
     mesh.doNotSyncBoundingInfo = true;
-    mesh.alwaysSelectAsActiveMesh = true;
+    // Wind shears crowns between uploads, outside their static bounds.
+    mesh.alwaysSelectAsActiveMesh = wind;
     mesh.isPickable = false;
     if (reflect) capture.push(mesh);
   }
@@ -74,6 +76,10 @@ export class Batch {
       m.thinInstanceCount = this.count;
       if (this.count) m.thinInstanceBufferUpdated("matrix");
     }
+    // Only the active prefix is valid. Refresh once when scenery changes,
+    // after setting the count, never against unused buffer capacity.
+    if (this.count && !m.alwaysSelectAsActiveMesh)
+      m.thinInstanceRefreshBoundingInfo();
     this.count = 0;
   }
   breeze(t: number) {

@@ -17,7 +17,7 @@ const server = await createServer({
       import {Ray} from "@babylonjs/core/Culling/ray";
       import {shadow, probe} from "./render";
       import {detail} from "./districts";
-      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,draw,step,player,keys,enter,detail,things,stream,damage,terrain,place,recover,enable,stop(){paused=true;}};
+      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,moveSun,draw,step,player,keys,enter,detail,things,stream,damage,terrain,place,recover,enable,stop(){paused=true;}};
     `
           );
       },
@@ -50,7 +50,9 @@ try {
       cops,
       people,
       scene,
+      shadow,
       probe,
+      moveSun,
       draw,
       step,
       player,
@@ -412,6 +414,18 @@ try {
         "Misaligned " + surface,
       );
     }
+    // Three padded asphalt strips meet at Shariati and Vaezi. No triangle
+    // there should alternate between different lane tints as the eye moves.
+    const tints = new Set();
+    for (const mesh of scene.meshes) {
+      if (mesh.name !== "asphalt_02") continue;
+      const p = mesh.getVerticesData("position");
+      const colors = mesh.getVerticesData("color");
+      for (let i = 0; i < p.length; i += 3)
+        if ((p[i] + 20) ** 2 + (p[i + 2] - 471) ** 2 < 4)
+          tints.add(colors[(i / 3) * 4]);
+    }
+    check(tints.size === 1, "Conflicting asphalt at the junction");
     function launch(heading) {
       recover();
       // Clear passing traffic so both runs have the same empty lane.
@@ -440,6 +454,53 @@ try {
       downhill.speed > uphill.speed + 0.25,
       "Grade did not affect acceleration",
     );
+    // Keep the eye fixed relative to the rear plate. Its backing is less
+    // than a millimetre away, even tens of kilometres across the map.
+    const plate = hero.body
+      .getChildMeshes()
+      .find((m) => m.material?.name === "Plate");
+    const camera = scene.activeCamera;
+    const gl = document.querySelector("#game").getContext("webgl2");
+    const pixels = new Uint8Array(32 * 4 * 4);
+    hero.body.rotation.setAll(0);
+    hero.chassis.rotation.setAll(0);
+    plate.material.albedoColor.set(0, 0, 0);
+    plate.material.emissiveColor.set(0, 1, 0);
+    // Hold the sun over the first pose. The same paint mesh must enter
+    // and leave its shadow map independently of the camera frustum.
+    const panel = paint(hero)[0];
+    let cast = false;
+    shadow.onBeforeShadowMapRenderMeshObservable.add((m) => {
+      if (m === panel) cast = true;
+    });
+    moveSun(-22, 100, 523);
+    for (const [x, z] of [
+      [-22, 523],
+      [-21817, 9521],
+      [-18580, 5889],
+    ]) {
+      hero.body.position.set(x, 100, z);
+      camera.position.set(x, 102.73, z + 6.96);
+      plate.computeWorldMatrix(true);
+      camera.setTarget(plate.getBoundingInfo().boundingBox.centerWorld);
+      cast = false;
+      draw(x, 100, z);
+      check(cast === (x === -22), "Incorrect shadow caster at " + [x, z]);
+      gl.readPixels(
+        gl.drawingBufferWidth / 2 - 16,
+        gl.drawingBufferHeight / 2 - 2,
+        32,
+        4,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        pixels,
+      );
+      for (let i = 0; i < pixels.length; i += 4)
+        check(
+          pixels[i + 1] > pixels[i] + 20 && pixels[i + 1] > pixels[i + 2] + 20,
+          "Body occludes the plate at " + [x, z] + " pixel " + i / 4,
+        );
+    }
     return {
       uphill,
       downhill,
