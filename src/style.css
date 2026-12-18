@@ -66,6 +66,25 @@ body {
 #load::after {
   background: linear-gradient(#0c1d2e40, #10263a42 48%, #091824d9 92%, #08121b);
 }
+#load-low {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(14px + env(safe-area-inset-right));
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #fff6;
+  border-radius: 24px;
+  background: #10171fd4;
+  color: white;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+#load-low:hover,
+#load-low:focus-visible {
+  border-color: var(--lime);
+  color: var(--lime);
+}
 .load-brand {
   display: flex;
   align-items: center;
@@ -264,6 +283,22 @@ aside {
   text-align: right;
   font: var(--sport);
   font-size: 24px;
+}
+#fps {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: #10171fd4;
+  font:
+    600 12px Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.touch #fps {
+  top: calc(100% + 6px);
+  bottom: auto;
 }
 #speed {
   font-size: 80px;
@@ -690,6 +725,64 @@ details {
 summary {
   padding: 12px 0;
   cursor: pointer;
+}
+#current-quality {
+  float: right;
+  color: var(--accent);
+  text-transform: capitalize;
+}
+#graphics p {
+  margin: 8px 0 0;
+  line-height: 1.45;
+}
+#graphics label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+#quality {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr 1fr;
+  padding: 3px;
+  background: var(--surface);
+  border-radius: 10px;
+}
+#quality label {
+  position: relative;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 12px;
+}
+#quality input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#quality label:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+}
+#quality label:has(:checked),
+#apply-graphics {
+  background: var(--cyan);
+  color: #101820;
+}
+#show-fps {
+  width: 18px;
+  height: 18px;
+  margin: 0 8px 0 0;
+  accent-color: var(--accent);
+}
+#restart {
+  border-top: 1px solid var(--rule);
+}
+#apply-graphics {
+  width: 100%;
+  margin: 10px 0 12px;
 }
 .keys {
   display: grid;
