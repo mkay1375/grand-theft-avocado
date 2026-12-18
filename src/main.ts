@@ -13,12 +13,24 @@ import { Shape } from "./geometry";
 import { Motion } from "./motion";
 import {
   npcHP,
+  offer,
   playerHP,
+  purchase,
   recoveryFee,
   regenerate,
+  repairSpeed,
+  type ServiceKind,
   rials,
   transferHP,
+  useKit,
 } from "./health";
+import { serviceHud } from "./serviceHud";
+import {
+  drawServices,
+  nearbyService,
+  servicePoints,
+  type ServicePoint,
+} from "./servicePoints";
 import { RideCamera } from "./rideCamera";
 import { phase, progress } from "./loading";
 import { createOverview } from "./overview";
@@ -304,6 +316,7 @@ for (let i = 0; i < 8; i++) {
   if (nearest) placePedestrian(people[i], nearest, along(nearest, target));
 }
 const colliders = new Map<Thing, R.Collider>();
+let services: ServicePoint[] = [];
 function loadPhysics(x: number, z: number) {
   if (traffic.update(x, z)) {
     for (const o of actors) {
@@ -323,7 +336,9 @@ function loadPhysics(x: number, z: number) {
       world.removeCollider(c, true);
       colliders.delete(t);
     }
-  for (const t of thingsNear(x, z, 148)) {
+  const lots = thingsNear(x, z, 180);
+  services = servicePoints(lots, roadsNear(x, z, 205));
+  for (const t of lots) {
     if (t.hp <= 0 || !local(t) || colliders.has(t)) continue;
     const depth = t.kind === "building" ? foundationDepth : 0;
     const c = world.createCollider(
@@ -420,6 +435,7 @@ let t = 0,
   lastHit = -Infinity,
   wanted = 0,
   cash = 1_250_000,
+  kit = false,
   msgUntil = 0,
   gun = 0,
   cool = 0,
@@ -478,6 +494,90 @@ function message(s: string) {
   el("message").textContent = s;
   msgUntil = t + 2.6;
 }
+const repairTime = 3;
+let repair: { bay: ServicePoint; started: number; hp: number } | undefined;
+let shownOffer: ReturnType<typeof offer> | undefined;
+const showServices = serviceHud(requestService, applyKit);
+
+function shopState() {
+  const v = driver?.rb.linvel();
+  return {
+    cash,
+    kit,
+    wanted,
+    hp: player.hp,
+    carHP: driver?.hp ?? 0,
+    speed: v ? Math.hypot(v.x, v.z) : 0,
+  };
+}
+function completeService(kind: ServiceKind) {
+  const result = purchase(kind, shopState());
+  if (!result) return;
+  const price = cash - result.cash;
+  player.hp = result.hp;
+  if (driver) driver.hp = result.carHP;
+  cash = result.cash;
+  kit = result.kit;
+  updateBalance();
+  save();
+  const label =
+    kind === "garage"
+      ? "Car repaired"
+      : kind === "juice"
+        ? "Avocado shake"
+        : "First aid kit";
+  message(label + " · −" + rials(price));
+  sound(940);
+}
+function requestService() {
+  if (paused || failed || repair || !shownOffer || shownOffer.disabled) return;
+  // Never charge for a different shop or quote between HUD refreshes.
+  const point = nearbyService(services, driver ?? player, !!driver);
+  if (!point || point.kind !== shownOffer.kind) return;
+  const current = offer(point.kind, shopState());
+  if (current.disabled || current.price !== shownOffer.price) return;
+  audio();
+  if (point.kind === "garage" && driver) {
+    repair = { bay: point, started: t, hp: driver.hp };
+    sound(340, 0.1);
+  } else completeService(point.kind);
+  shownOffer = undefined;
+}
+function advanceRepair(dt: number) {
+  if (!repair) return;
+  const { bay, started, hp } = repair;
+  const elapsed = t - started;
+  // Keep the original bay through nearby scenery refreshes. Damage cancels
+  // the quote, and leaving early never debits the player's balance.
+  if (
+    !driver ||
+    failed ||
+    wanted ||
+    driver.hp !== hp ||
+    !nearbyService([bay], driver, true) ||
+    shopState().speed > repairSpeed
+  ) {
+    repair = undefined;
+    if (!failed) message("Repair cancelled");
+  } else if (elapsed >= repairTime - 1e-8) {
+    repair = undefined;
+    completeService("garage");
+  } else if (Math.floor(elapsed * 3) !== Math.floor((elapsed - dt) * 3)) {
+    sound(420, 0.09);
+  }
+}
+function canUseKit() {
+  return kit && !driver && !failed && player.hp < playerHP;
+}
+function applyKit() {
+  if (paused || !canUseKit()) return;
+  audio();
+  player.hp = useKit(player.hp);
+  kit = false;
+  save();
+  sound(760);
+  message("First aid applied");
+}
 function crime(n: number) {
   policeTrackUntil = t + 10;
   wanted = Math.min(5, wanted + n);
@@ -520,6 +620,7 @@ function recoveryCost() {
   return recoveryFee(cash, player.hp, Math.min(current, original));
 }
 function recover() {
+  repair = shownOffer = undefined;
   const fee = recoveryCost();
   if (fee) {
     cash -= fee;
@@ -562,6 +663,7 @@ async function travelTo(target: Point, signal: AbortSignal) {
   const { x, z, a } = await prepareTravel(target, occupied, signal);
   signal.throwIfAborted();
 
+  repair = shownOffer = undefined;
   streaming.update(x, z);
   place(f, x, z, a);
   look = a;
@@ -601,6 +703,7 @@ function enter() {
       player.body.rotation.y = o.a;
       o.hp = transferHP(o.hp, false);
       parked = o;
+      repair = shownOffer = undefined;
       driver = null;
       look = o.a;
       pitch = 0.09;
@@ -632,6 +735,7 @@ function enter() {
     // Traffic starts full. Keep damage the player caused before getting in.
     o.hp = transferHP(o.hp, true);
     driver = o;
+    shownOffer = undefined;
     enable(player, false);
     look = o.a;
     pitch = 0.146;
@@ -871,6 +975,8 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyR") recover();
   if (failed) return;
   if (e.code === "KeyF") enter();
+  if (e.code === "KeyQ") applyKit();
+  if (e.code === "KeyE") requestService();
   if (e.code === "Digit1" || e.code === "Digit2")
     gun = Number(e.code === "Digit2");
 });
@@ -924,7 +1030,7 @@ function hillResistance(o: Actor) {
 }
 function drive(o: Actor, dt: number) {
   const throttle = down("KeyW", "gas") - down("KeyS", "brake"),
-    hand = down("Space", "handbrake"),
+    hand = !!down("Space", "handbrake") || (!!repair && !throttle),
     steer = clamp(down("KeyA") - down("KeyD") - touch.x, -1, 1);
   const v = o.rb.linvel();
   let f = -v.x * sin(o.a) - v.z * cos(o.a),
@@ -1246,6 +1352,7 @@ function step(dt: number) {
       });
     }
   if (!failed) player.hp = regenerate(player.hp, t - lastHit, dt);
+  advanceRepair(dt);
   fragments(dt);
 }
 let stage = 0,
@@ -1264,6 +1371,7 @@ function save() {
       JSON.stringify({
         cash,
         currency: "IRR",
+        kit,
         stage,
         // Local graph nodes also carry cyclic links to their neighbours.
         waypoint: waypoint && { x: waypoint.x, z: waypoint.z },
@@ -1283,6 +1391,7 @@ try {
     Array.isArray(progress.broken)
   ) {
     stage = progress.stage;
+    kit = progress.kit === true;
     const pin = progress.waypoint;
     if (
       pin &&
@@ -1442,6 +1551,7 @@ function radar(f: Actor) {
     c.fillStyle = waypoint ? "#42d9ff" : "#ffcb32";
     c.fillRect(g.x - 6, g.z - 6, 12, 12);
   }
+  drawServices(c, services, f, look);
   for (const o of cops)
     if (o.active && o.ai) {
       c.fillStyle = "#ff5049";
@@ -1482,6 +1592,18 @@ const stars = Array.from({ length: 5 }, () => {
 function hud(f: Actor) {
   if (t >= nextRoute) navigate(f);
   radar(f);
+  // Keep the driving view clear while passing garages at speed.
+  const point =
+    !failed && !repair && (!driver || Math.abs(f.v) < 8)
+      ? nearbyService(services, f, !!driver)
+      : undefined;
+  shownOffer = point && offer(point.kind, shopState());
+  showServices({
+    offer: shownOffer,
+    kit: kit && !driver && !failed,
+    canUseKit: canUseKit(),
+    repair: repair && (t - repair.started) / repairTime,
+  });
   if (t > msgUntil) el("message").textContent = "";
   stars.forEach((s, i) => s.classList.toggle("on", i < wanted));
   const km = Math.round(Math.abs(f.v) * 3.6),
@@ -1518,6 +1640,7 @@ function hud(f: Actor) {
   el("armor").style.transform =
     "scaleX(" + (driver ? driver.hp / playerHP : 1) + ")";
   if (el("controls").dataset.mode !== String(!!driver)) {
+    el("armor").parentElement!.style.visibility = driver ? "" : "hidden";
     touch.setDriving(!!driver);
     el("controls").dataset.mode = String(!!driver);
     el("controls").innerHTML = driver

@@ -1,5 +1,6 @@
 export const playerHP = 200;
 export const npcHP = 100;
+export const repairSpeed = 0.6;
 const fullRepair = 300_000;
 const shakeHP = playerHP * 0.3;
 
@@ -70,7 +71,7 @@ export function offer(kind: ServiceKind, state: State) {
       if (carHP <= 0) reason = "Wrecked";
       else if (carHP >= playerHP) reason = "No damage";
       else if (wanted > 0) reason = "Lose the police";
-      else if (Math.abs(speed) > 0.6) reason = "Stop the car";
+      else if (Math.abs(speed) > repairSpeed) reason = "Stop the car";
       break;
   }
   if (hp <= 0) reason = "Down";
