@@ -1137,12 +1137,16 @@ canvas.onwheel = (e) => {
 canvas.onpointerdown = (e) => {
   if (lookPointer !== undefined || paused || radio.dial.open) return;
   audio();
+  const primary = e.pointerType === "mouse" && e.button === 0;
+  if (primary && view.captureMouse()) return;
   if (document.pointerLockElement !== canvas)
     canvas.setPointerCapture(e.pointerId);
   lookPointer = e.pointerId;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  if (!driver && e.pointerType === "mouse" && e.button === 0) fire();
+  if (e.pointerType !== "mouse") {
+    lastX = e.clientX;
+    lastY = e.clientY;
+  }
+  if (!driver && primary) fire();
 };
 canvas.oncontextmenu = (e) => e.preventDefault();
 document.addEventListener("pointerlockchange", () => {
@@ -1155,26 +1159,24 @@ canvas.onpointerup =
     (e) => {
       if (e.pointerId === lookPointer) lookPointer = undefined;
     };
-function mouseLook(e: MouseEvent) {
-  if (paused || radio.dial.open || !view.fullscreen()) return;
+document.addEventListener("mousemove", (e) => {
+  if (document.pointerLockElement !== canvas || !view.fullscreen()) return;
+  if (paused || radio.dial.open) return;
   if (!e.movementX && !e.movementY) return;
   turnCamera(e.movementX, e.movementY);
   // Looking on foot should not zoom into shoulder aim on every movement.
   if (driver) panUntil = t + 0.65;
-}
-canvas.onmousemove = (e) => {
-  if (document.pointerLockElement === canvas) mouseLook(e);
-};
+});
 canvas.onpointermove = (e) => {
-  if (paused || radio.dial.open) return;
-  if (lookPointer !== e.pointerId) {
-    if (e.pointerType === "mouse" && document.pointerLockElement !== canvas)
-      mouseLook(e);
+  if (paused || radio.dial.open || lookPointer !== e.pointerId) return;
+  if (e.pointerType === "mouse") {
+    // A second mouse button changes a held pointer via pointermove.
+    if (e.button === 0 && e.buttons & 1) fire();
+    // Locked motion is already handled by mousemove, including during aim.
+    if (document.pointerLockElement !== canvas)
+      turnCamera(e.movementX, e.movementY);
     return;
   }
-  // A second mouse button changes a held pointer via pointermove.
-  if (e.pointerType === "mouse" && e.button === 0 && e.buttons & 1) fire();
-  if (document.pointerLockElement === canvas) return;
   turnCamera(e.clientX - lastX, e.clientY - lastY);
   lastX = e.clientX;
   lastY = e.clientY;
@@ -1904,7 +1906,8 @@ function hud(f: Actor) {
     canUseKit: canUseKit(),
     repair: repair && (t - repair.started) / repairTime,
   });
-  if (t > msgUntil) el("message").textContent = "";
+  if (t > msgUntil && el("message").textContent !== view.mouseHint)
+    el("message").textContent = view.mouseHint;
   stars.forEach((s, i) => s.classList.toggle("on", i < wanted));
   const km = Math.round(Math.abs(f.v) * 3.6),
     speed = String(km);

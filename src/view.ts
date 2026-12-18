@@ -39,47 +39,74 @@ export function viewControls(
   const button = document.querySelector<HTMLButtonElement>("#fullscreen")!;
   const root = document.documentElement;
   const fullscreen = () => document.fullscreenElement === root;
-  const playing = () => fullscreen() && !document.querySelector("dialog[open]");
+  const fine = matchMedia("(any-pointer: fine)");
+  const dragHint = "Mouse lock unavailable · Right-drag to look";
+  let entering = false;
+  const playing = () =>
+    (entering || fullscreen()) && !document.querySelector("dialog[open]");
+  let mouse: "idle" | "requesting" | "click" | "retrying" = "idle";
 
   // Both the pause map and radio dial need a real cursor. Recheck on
   // acquisition too, since the browser may finish locking after a dialog opens.
   function releaseMouse() {
+    mouse = "idle";
     if (document.pointerLockElement === canvas) document.exitPointerLock();
   }
-  async function syncMouse() {
-    if (!playing()) return releaseMouse();
-    if (
-      document.pointerLockElement ||
-      !matchMedia("(any-pointer: fine)").matches
-    )
-      return;
-    try {
-      await canvas.requestPointerLock?.();
-    } catch {
-      // Mouse movement over the canvas still works if lock is denied.
+  function lockFailed() {
+    if (mouse === "requesting") mouse = "click";
+    else if (mouse === "retrying") {
+      // A blocked browser must still allow ordinary dragging and firing.
+      mouse = "idle";
+      message(dragHint);
     }
+  }
+  function lockMouse() {
+    mouse = mouse === "click" ? "retrying" : "requesting";
+    try {
+      // Some browsers only report the result via pointerlockchange/error.
+      canvas.requestPointerLock()?.catch(lockFailed);
+    } catch {
+      lockFailed();
+    }
+  }
+  function syncMouse() {
+    if (!playing()) return releaseMouse();
+    if (mouse !== "idle" || document.pointerLockElement || !fine.matches)
+      return;
+    if (typeof canvas.requestPointerLock === "function") lockMouse();
+    else message(dragHint);
   }
   const dialogs = new MutationObserver(syncMouse);
   for (const dialog of document.querySelectorAll("dialog"))
     dialogs.observe(dialog, { attributeFilter: ["open"] });
+  document.addEventListener("pointerlockerror", lockFailed);
   document.addEventListener("pointerlockchange", () => {
-    if (!playing()) releaseMouse();
+    if (!playing()) return releaseMouse();
+    mouse = document.pointerLockElement ? "idle" : "click";
   });
   document.addEventListener("fullscreenchange", () => {
     button.setAttribute("aria-pressed", String(fullscreen()));
     button.querySelector("span")!.textContent = fullscreen()
       ? "Exit full screen"
       : "Full screen";
-    void syncMouse();
+    syncMouse();
   });
   button.hidden = !document.fullscreenEnabled;
   async function toggleFullscreen() {
-    if (button.hidden) return;
+    if (button.hidden || entering) return;
     try {
       if (fullscreen()) await document.exitFullscreen();
-      else await root.requestFullscreen();
+      else {
+        // Fullscreen consumes the key/click activation needed by pointer lock.
+        entering = true;
+        syncMouse();
+        await root.requestFullscreen();
+      }
     } catch {
       message("Full screen unavailable");
+    } finally {
+      entering = false;
+      if (!fullscreen()) releaseMouse();
     }
   }
   button.onclick = () => {
@@ -89,6 +116,15 @@ export function viewControls(
   return {
     fullscreen,
     toggleFullscreen,
+    get mouseHint() {
+      return mouse === "click" ? "Click to lock mouse" : "";
+    },
+    captureMouse() {
+      if (mouse === "idle" || document.pointerLockElement || !playing())
+        return false;
+      if (mouse === "click") lockMouse();
+      return true;
+    },
     get distance() {
       return presets[current];
     },

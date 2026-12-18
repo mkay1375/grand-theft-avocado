@@ -29,7 +29,9 @@ The installed app opens in its own window. Keep an internet connection to load t
 
 ## Full screen and camera
 
-Choose **Full screen** in the pause menu or press **G** during play. Move the mouse to look around without holding a button. The map and radio dial release the cursor while open. Press **G** again to leave full screen. If the browser blocks pointer lock, move the mouse over the game to look around.
+Choose **Full screen** in the pause menu or press **G** during play. Move the mouse to look around without holding a button or hitting the edge of the screen. The map and radio dial release the cursor while open. Press **G** again to leave full screen.
+
+If you see **Click to lock mouse**, click the game to recapture the mouse. That click won't fire your weapon. If the browser blocks pointer lock, hold the right mouse button and drag to look around.
 
 Choose **Close**, **Normal** or **Far** under **Camera distance** in the pause menu, or press **V** to cycle while playing. The same choice applies on foot and in a vehicle. The browser remembers it between visits. Aiming still brings the camera over your shoulder.
 

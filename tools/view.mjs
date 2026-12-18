@@ -70,11 +70,21 @@ try {
   await lock(true);
   await press("f");
   await page.waitForSelector("#model:text('PULSE')");
-  // The checkpoint moves on screen when the camera turns, without a drag.
-  async function checkLook() {
-    const target = page.locator("#objective");
-    const before = (await target.boundingBox()).x;
-    await page.mouse.move(700, 380);
+  // The browser can release the mouse without leaving full screen.
+  await page.evaluate(() => document.exitPointerLock());
+  await lock(false);
+  const prompt = page.getByText("Click to lock mouse", { exact: true });
+  await prompt.waitFor();
+  // Capture at the last pixel, then move beyond the viewport.
+  await page.mouse.click(1199, 380);
+  await lock(true);
+  await prompt.waitFor({ state: "hidden" });
+  // The checkpoint moves on screen when the camera turns.
+  const targetX = async () =>
+    (await page.locator("#objective").boundingBox()).x;
+  async function checkLook(x) {
+    const before = await targetX();
+    await page.mouse.move(x, 380);
     await page.waitForFunction(
       (x) =>
         Math.abs(
@@ -83,15 +93,15 @@ try {
       before,
     );
   }
-  await checkLook();
+  await checkLook(1299);
   assert.equal(await page.locator("#stars .on").count(), 0);
-  await page.mouse.click(700, 380);
+  await page.mouse.click(1299, 380);
   await page.waitForSelector("#stars .on");
   await press("g");
   await page.waitForFunction(
     () => !document.fullscreenElement && !document.pointerLockElement,
   );
-  console.log("Full screen, mouse look, radio, pause and firing passed");
+  console.log("Full screen, mouse recapture, radio, pause and firing passed");
 
   await context.setOffline(true);
   await page.goto(base + "?quality=low&offline", {
@@ -103,7 +113,9 @@ try {
   await ready();
   assert.equal(await selected(), "close");
   await page.evaluate(() => {
+    window.lockAttempts = [];
     document.getElementById("game").requestPointerLock = async () => {
+      window.lockAttempts.push(navigator.userActivation.isActive);
       throw new DOMException("Denied", "NotAllowedError");
     };
   });
@@ -112,10 +124,33 @@ try {
   await page.mouse.move(600, 380);
   await press("g");
   await lock(false);
-  await checkLook();
+  await prompt.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.lockAttempts), [true]);
+  // Moving the free cursor to recapture it must not turn the camera.
+  const before = await targetX();
+  await page.mouse.move(700, 380);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  assert(Math.abs((await targetX()) - before) < 5);
+  await page.mouse.click(700, 380);
+  await page.getByText("Mouse lock unavailable · Right-drag to look").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.lockAttempts), [
+    true,
+    true,
+  ]);
+  await page.mouse.down({ button: "right" });
+  await checkLook(800);
+  await page.mouse.up({ button: "right" });
+  assert.equal(await page.locator("#stars .on").count(), 0);
+  await page.mouse.click(800, 380);
+  await page.waitForSelector("#stars .on");
   assert.deepEqual(errors, []);
   console.log(
-    "Installability, offline launch, retry, saved distance and unlocked mouse passed",
+    "Installability, offline launch, retry, saved distance and mouse fallback passed",
   );
 } finally {
   await context?.close();
