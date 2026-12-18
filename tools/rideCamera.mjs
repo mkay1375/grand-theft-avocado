@@ -16,6 +16,13 @@ for (const [x, z, a] of [
   assert(Math.abs(ride.target - plane(x, z)) < 1e-10);
 }
 
+// On a jump keep the car framed without lifting the eye by the entire gap.
+ride.sample(plane, 0, 2, 0, d, 0);
+assert.equal(ride.target, 2);
+assert(ride.eye > plane(d, 0) && ride.eye < plane(d, 0) + 2);
+ride.sample(plane, 0, 0, 0, d, 0);
+assert(Math.abs(ride.eye - plane(d, 0)) < 1e-10);
+
 // Cross a 10 m vertical curve at 90 km/h with and without camera smoothing.
 function peaks(filter, grade) {
   const height = (x) => grade * (x < -5 ? 0 : x > 5 ? x : (x + 5) ** 2 / 20);

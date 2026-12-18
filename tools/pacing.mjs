@@ -19,19 +19,23 @@ const server = await createServer({
           `
         let pose;
         const axles = hero.body.getChildTransformNodes().filter(n => n.name === "axle");
+        const shade = hero.body.getChildMeshes().find(m => m.name === "contact");
         function captureRide() {
           const { x, y, z } = camera.position;
           const world = hero.body.computeWorldMatrix(true);
-          let gap = 0;
+          let gap = 0, lowest = Infinity;
           for (const axle of axles) {
             const bottom = axle.position.clone();
             // Front and rear rolling radii of the original Azar GT.
             bottom.y -= bottom.z < 0 ? 0.335 : 0.35;
             const p = Vector3.TransformCoordinates(bottom, world);
-            gap = Math.max(gap, Math.abs(p.y - terrain.height(p.x, p.z)));
+            const clearance = p.y - terrain.height(p.x, p.z);
+            gap = Math.max(gap, Math.abs(clearance));
+            lowest = Math.min(lowest, clearance);
           }
           const subject = (driver ?? player).body.position;
           return { car: hero.body.position.z, camera: z, gap, count: axles.length,
+            lowest, shadow: shade.isVisible, elevation: subject.y, rise: subject.y - terrain.height(subject.x, subject.z),
             distance: (x - subject.x) * sin(look) + (z - subject.z) * cos(look),
             eye: y - 2.73 - terrain.height(x, z),
             road: hero.body.rotation.x, cabin: hero.chassis.rotation.x,
@@ -52,7 +56,43 @@ const server = await createServer({
             hero.v = hill ? 25 : 16;
             hero.rb.setLinvel(vec(-sin(hero.a)*hero.v, -cos(hero.a)*hero.v), true);
           },
-          recover,
+          crest() {
+            // Northbound Shariati, just before the crest at Z = 308 m.
+            this.start();
+            lead = 0;
+            look = Math.atan2(-5, 71);
+            place(hero, -12, 326, look);
+            loadPhysics(hero.x, hero.z);
+            hero.v = 43;
+            hero.rb.setLinvel(vec(-sin(look)*hero.v, -cos(look)*hero.v), true);
+          },
+          traffic() {
+            this.start();
+            place(hero, -15, 390, -0.05);
+            const yaw = Math.atan2(-5, 71);
+            return [cars[0], cops[0]].map(o => {
+              place(o, -12, 326, yaw);
+              // Give each AI a running start along the same road, then
+              // move its target sideways while the wheels are unloaded.
+              o.v = 49;
+              o.goal = { x: -5, z: 226 };
+              let ticks = 0;
+              for (let i = 0; i < 105; i++) {
+                const air = o.suspension.airborne;
+                const heading = o.a;
+                if (air) {
+                  ticks++;
+                  o.goal = { x: 45, z: 226 };
+                }
+                step(1 / 60);
+                if (air && o.a !== heading) throw Error("AI steered in flight");
+                if (ticks && !o.suspension.clearance) break;
+              }
+              enable(o, false);
+              return { ticks, landed: !o.suspension.clearance };
+            });
+          },
+          keys, recover,
           view: () => ({ yaw: look, pitch, driving: !!driver, wanted, focus }),
           obstructed() {
             // A low overhead obstacle forces a close view in the middle of the curve.
@@ -74,6 +114,9 @@ const server = await createServer({
             frame(prev + ms);
             if (!pose) throw Error("Missing draw");
             return { ...pose, ms, t, speed: hero.v, z: hero.z,
+              yaw: hero.a, airborne: hero.suspension.airborne,
+              bodyY: hero.body.position.y, colliderY: hero.rb.translation().y,
+              spring: hero.chassis.position.y,
               body: hero.body.position.z, physics: hero.rb.translation().z };
           }
         };`
@@ -107,6 +150,68 @@ try {
     recover();
     return { moving, hill, close, parked: [1, 8, 20, 27].map(sample) };
   });
+  const { jump, reset } = await page.evaluate(() => {
+    const { sample, keys, recover } = window.pacing;
+    window.pacing.crest();
+    const jump = [];
+    for (let i = 0; i < 200; i++) {
+      const pose = sample(1000 / 120);
+      jump.push(pose);
+      // Try steering, braking and using the handbrake in mid-air.
+      for (const key of ["KeyA", "KeyS", "Space"])
+        if (pose.airborne) keys.add(key);
+        else keys.delete(key);
+    }
+    window.pacing.crest();
+    for (let i = 0; i < 90; i++) {
+      if (sample(1000 / 120).rise < 0.3) continue;
+      recover();
+      return { jump, reset: sample(1000 / 120) };
+    }
+    throw Error("No jump before recovery");
+  });
+  const air = jump.filter((p) => p.airborne);
+  const height = Math.max(...jump.map((p) => p.rise));
+  console.log("Shariati crest at 120 Hz", {
+    height,
+    seconds: air.length / 120,
+  });
+  assert(air.length > 60 && height > 0.45 && height < 1);
+  assert(air.some((p) => p.lowest > 0.35 && p.eye > 0.15));
+  assert(
+    air.every((p) => !p.shadow) && reset.shadow,
+    "Floating contact shadow",
+  );
+  assert(air[0].pitch > air.at(-1).pitch + 0.05, "Nose stayed up");
+  for (const p of air) {
+    assert(
+      Math.abs(p.speed - air[0].speed) < 0.001 && p.yaw === air[0].yaw,
+      "Input changed airborne momentum",
+    );
+  }
+  for (let i = 1; i < jump.length; i++) {
+    const p = jump[i];
+    assert(Math.abs(p.colliderY - p.bodyY) < 0.0001, "Collider left the car");
+    assert(
+      Math.abs(p.elevation - jump[i - 1].elevation) < 0.08,
+      "Interpolated car snapped to the road",
+    );
+  }
+  const landing = jump.slice(jump.lastIndexOf(air.at(-1)) + 1);
+  assert(
+    landing.some((p) => p.spring < -0.02),
+    "No landing compression",
+  );
+  assert(jump.at(-1).gap < 0.002 && !jump.at(-1).airborne);
+  assert(
+    reset.car === 523 && reset.gap < 0.002 && !reset.airborne,
+    "Recovery retained flight state",
+  );
+  const traffic = await page.evaluate(() => window.pacing.traffic());
+  assert(
+    traffic.every((p) => p.ticks > 15 && p.landed),
+    JSON.stringify(traffic),
+  );
   const distances = await page.evaluate(() => {
     const { sample, recover } = window.pacing;
     recover();

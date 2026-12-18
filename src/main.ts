@@ -188,7 +188,7 @@ function spawn(
   const goal = closest(x, z);
   const actor: Actor = {
     ...model,
-    motion: new Motion(model.presentSuspension),
+    motion: new Motion(model.suspension),
     steer: 0,
     brake: false,
     rb,
@@ -658,8 +658,10 @@ function enter() {
   followYaw = followPitch = 0;
   if (driver) {
     const o = driver;
-    if (Math.abs(o.v) > 9) {
-      message("Slow down to exit");
+    if (o.suspension?.airborne || Math.abs(o.v) > 9) {
+      message(
+        o.suspension?.airborne ? "Wait for landing" : "Slow down to exit",
+      );
       return;
     }
     for (const side of [-1, 1]) {
@@ -697,6 +699,7 @@ function enter() {
           p.active &&
           p.hp > 0 &&
           p.chassis &&
+          !p.suspension?.airborne &&
           dist(p.x, p.z, player.x, player.z) < 4.4 &&
           inside(p.x, p.z) &&
           streaming.ready(p.x, p.z, 800),
@@ -1174,12 +1177,6 @@ function drive(o: Actor, dt: number) {
     -cos(o.a) * f - sin(o.a) * side,
   );
   o.rb.setLinvel(velocity, true);
-  if (!lookingAround()) {
-    followYaw = delta(o.a - look) * dt * 6;
-    followPitch = (0.146 - pitch) * dt * 4;
-    look += followYaw;
-    pitch += followPitch;
-  }
   return velocity;
 }
 function walk(o: Actor) {
@@ -1425,7 +1422,18 @@ function step(dt: number) {
     o.wait -= dt;
     if (!o.active) continue;
     o.motion.remember(o.body);
-    if (o === f && !failed) {
+    if (o.suspension?.airborne) {
+      // Neither player input nor autopilot can redirect momentum in air.
+      // Keep any collision impulse Rapier applied on the previous tick.
+      const v = o.rb.linvel();
+      o.v = -v.x * sin(o.a) - v.z * cos(o.a);
+      o.brake = false;
+      if (o === driver && !failed) {
+        driving = v;
+        underPower = false;
+        tyreSlip = 0;
+      }
+    } else if (o === f && !failed) {
       if (driver) driving = drive(o, dt);
       else walk(o);
     } else if (o.ai) autopilot(o, f, dt);
@@ -1435,6 +1443,12 @@ function step(dt: number) {
       o.rb.setLinvel(vec(-sin(o.a) * o.v, -cos(o.a) * o.v), true);
     }
     o.rb.setRotation(up(o.a), true);
+  }
+  if (driving && !lookingAround()) {
+    followYaw = delta(f.a - look) * dt * 6;
+    followPitch = (0.146 - pitch) * dt * 4;
+    look += followYaw;
+    pitch += followPitch;
   }
   world.step(events);
   events.drainContactForceEvents((event) => {
@@ -1511,11 +1525,9 @@ function step(dt: number) {
           nextNotice = t + 2;
         }
       }
-      // Rapier resolves planar motion. Project the resulting position, even
-      // after a collision or sidewalk correction, onto the shared surface.
-      const y = terrain.height(o.x, o.z);
-      o.rb.setTranslation(vec(o.x, o.z, y), true);
-      o.body.position.set(o.x, y, o.z);
+      // Start from the road at the resolved X/Z. The four wheel samples
+      // below can lift the vehicle and its collider above this surface.
+      o.body.position.set(o.x, terrain.height(o.x, o.z), o.z);
       if (o.chassis) {
         const slope = terrain.incline(o.x, o.z, o.a);
         o.body.rotation.x = slope.pitch;
@@ -1561,9 +1573,13 @@ function step(dt: number) {
         v: pace,
         steer: o.steer,
         brake: o.brake,
-        handbrake: o === driver && !!down("Space", "handbrake"),
+        handbrake:
+          o === driver &&
+          !o.suspension?.airborne &&
+          !!down("Space", "handbrake"),
         distance,
       });
+      o.rb.setTranslation(vec(o.x, o.z, o.body.position.y), true);
     }
   if (!failed) player.hp = regenerate(player.hp, t - lastHit, dt);
   advanceRepair(dt);
@@ -1938,8 +1954,7 @@ function frame(now: number) {
   const f = driver ?? player;
   updateAudio(f);
   if (back)
-    for (const o of actors)
-      if (o.active) o.motion.present(o.body, !!o.chassis, back);
+    for (const o of actors) if (o.active) o.motion.present(o.body, back);
   const { x, y, z } = f.body.position;
   const yaw = look - followYaw * back;
   effects.update(dt);

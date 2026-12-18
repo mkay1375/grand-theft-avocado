@@ -116,4 +116,62 @@ assert(
 );
 for (const w of wheels.filter((w) => w.level === 0))
   assert(Math.abs(w.pivot.position.y - w.radius) < 1e-8);
-console.log("Wheel contact, suspension travel, interpolation and reset passed");
+// A rounded crest and its mirror image. Use the same wheelbase and
+// alternate LODs to catch tyres that keep tracking the ground in flight.
+function traverse(speed, sign) {
+  const height = (_, z) =>
+    sign * 0.1 * (Math.abs(z) > 5 ? -Math.abs(z) : -2.5 - (z * z) / 10);
+  let reads = 0;
+  const rig = suspension(body, chassis, wheels, (x, z) => {
+    reads++;
+    return height(x, z);
+  });
+  const air = [];
+  let launches = 0,
+    compression = 0,
+    peak = 0;
+  for (let i = 0; (i * speed) / 60 < 110; i++) {
+    const z = 20 - (i * speed) / 60;
+    const floor = height(0, z);
+    body.position.set(0, floor, z);
+    body.rotation.set(
+      Math.atan((height(0, z - 1) - height(0, z + 1)) / 2),
+      0,
+      0,
+    );
+    if (!i) rig.reset();
+    reads = 0;
+    const wasAirborne = rig.airborne;
+    rig.update(1 / 60, 0, 0, i % 2);
+    assert.equal(reads, 4);
+    assert(body.position.y >= floor);
+    if (rig.airborne) {
+      if (!wasAirborne) launches++;
+      air.push(body.position.y);
+      peak = Math.max(peak, rig.clearance);
+      for (const w of wheels.filter((w) => w.level === i % 2))
+        assert(Math.abs(w.pivot.position.y - w.radius + 0.055) < 1e-8);
+    } else if (air.length) {
+      compression = Math.max(compression, -chassis.position.y);
+    }
+  }
+  assert.equal(rig.clearance, 0);
+  assert(!rig.airborne);
+  assert(
+    Math.abs(chassis.position.y) < 0.001,
+    "Springs failed to settle after landing",
+  );
+  for (let i = 2; i < air.length; i++) {
+    const acceleration = (air[i] - 2 * air[i - 1] + air[i - 2]) * 60 ** 2;
+    assert(Math.abs(acceleration + 9.81) < 1e-6, "Non-ballistic trajectory");
+  }
+  return { launches, peak, compression };
+}
+assert.equal(traverse(11, 1).launches, 0, "Slow car left the road");
+assert.equal(traverse(42, -1).launches, 0, "Dip launched the car");
+const fast = traverse(42, 1);
+assert.equal(fast.launches, 1);
+assert(fast.peak > traverse(28, 1).peak && fast.compression > 0.03);
+console.log(
+  "Wheel contact, free fall, suspension travel, interpolation and reset passed",
+);

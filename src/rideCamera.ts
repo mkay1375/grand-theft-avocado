@@ -20,21 +20,28 @@ export class RideCamera {
     dx: number,
     dz: number,
   ) {
+    // Filter the road independently of flight so a jump doesn't look
+    // like a spike in the terrain. Raise the eye partway with the car.
+    const floor = height(x, z);
+    const rise = Math.max(0, y - floor);
     const mid = height(x + dx / 2, z + dz / 2);
     const rear = height(x + dx, z + dz);
-    this.target = rounded(
-      height(x - dx, z - dz),
-      height(x - dx / 2, z - dz / 2),
-      y,
-      mid,
-      rear,
-    );
-    this.eye = rounded(
-      y,
-      mid,
-      rear,
-      height(x + 1.5 * dx, z + 1.5 * dz),
-      height(x + 2 * dx, z + 2 * dz),
-    );
+    this.target =
+      rounded(
+        height(x - dx, z - dz),
+        height(x - dx / 2, z - dz / 2),
+        floor,
+        mid,
+        rear,
+      ) + rise;
+    this.eye =
+      rounded(
+        floor,
+        mid,
+        rear,
+        height(x + 1.5 * dx, z + 1.5 * dz),
+        height(x + 2 * dx, z + 2 * dz),
+      ) +
+      0.65 * rise;
   }
 }
