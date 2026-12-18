@@ -17,7 +17,8 @@ const server = await createServer({
             paused = true;
             for (const o of actors.slice(2)) enable(o, false);
             window.sim = {
-              hero, cars, people, cops, things, place, enable, recover, crime,
+              hero, player, cars, people, cops, things, place, enable,
+              recover, crime, damage, enter,
               autopilot, closest, populate, hud, get wanted() { return wanted; },
               advance(ticks) {
                 updateAt = Infinity;
@@ -41,7 +42,14 @@ try {
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => window.sim !== undefined);
   const collisions = await page.evaluate(() => {
-    const { hero, cars, people, things, place, enable, advance } = window.sim;
+    const { hero, player, cars, people, cops, things, place, enable, advance } =
+      window.sim;
+    if (
+      hero.hp !== 200 ||
+      player.hp !== 200 ||
+      [...cars, ...people, ...cops].some((o) => o.hp !== 100)
+    )
+      throw Error("Unexpected initial player or NPC health");
     function crash(target, gap) {
       place(hero, target.x, target.z + gap, 0);
       hero.rb.setLinvel({ x: 0, y: 0, z: -15 }, true);
@@ -63,11 +71,52 @@ try {
     enable(person, false);
     return { civilian, sign, pedestrian };
   });
-  assert(collisions.civilian.hp < 100);
+  assert(collisions.civilian.hp > 0 && collisions.civilian.hp < 100);
   assert.equal(collisions.civilian.wanted, 0);
   assert.deepEqual(collisions.sign, { hp: 0, wanted: 0 });
   assert(collisions.pedestrian.hp < 100);
   assert.equal(collisions.pedestrian.wanted, 1);
+
+  const health = await page.evaluate(() => {
+    const { player, cars, place, enter, damage, recover, advance } = window.sim;
+    recover();
+    advance(1);
+    // Taking the car from the crash must preserve its damage. Switch to
+    // fresh traffic further up the street, away from the previous car.
+    function take(car, z) {
+      enter();
+      place(car, -22, z, 0);
+      place(player, -20, z, 0);
+      enter();
+      return car.hp;
+    }
+    const dented = take(cars[0], 510);
+    const fresh = take(cars[1], 500);
+    damage(cars[1], 160);
+    enter();
+    damage(player, 180);
+    advance(599);
+    const hurt = player.hp;
+    advance(300);
+    const parked = cars[1].hp;
+    enter();
+    return {
+      dented,
+      fresh,
+      hurt,
+      healed: player.hp,
+      parked,
+      reentered: cars[1].hp,
+    };
+  });
+  assert.deepEqual(health, {
+    dented: collisions.civilian.hp * 2,
+    fresh: 200,
+    hurt: 20,
+    healed: 60,
+    parked: 20,
+    reentered: 40,
+  });
 
   await page.evaluate(() => {
     const {
@@ -127,7 +176,9 @@ try {
     if (window.sim.wanted) throw Error("Wanted level did not decay");
   });
   assert(await page.locator("#stars").isHidden());
-  console.log("Collision, police tracking and wanted decay checks passed");
+  console.log(
+    "Collision, health, police tracking and wanted decay checks passed",
+  );
 } finally {
   await browser?.close();
   await server.close();
