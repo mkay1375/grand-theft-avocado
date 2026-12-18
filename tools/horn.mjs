@@ -275,6 +275,12 @@ try {
     });
     at(10.6, () => mix.quiet(true));
     at(10.9, () => mix.quiet(false));
+    at(11.1, () => mix.nitro(true));
+    at(11.4, () => mix.quiet(true));
+    at(11.6, () => {
+      mix.nitro(false);
+      mix.quiet(false);
+    });
     const data = (await ctx.startRendering()).getChannelData(0);
     function rms(t) {
       const segment = data.slice(t * rate, (t + 0.1) * rate);
@@ -295,6 +301,9 @@ try {
       b = await cruise();
     return {
       clean: a.every((v, i) => v === b[i]) && a.some((v) => Math.abs(v) > 0.01),
+      boost: rms(11.2),
+      quietBoost: rms(11.5),
+      boostTail: rms(11.88),
       far: rms(3),
       near: rms(4.8),
       gone: rms(5.4),
@@ -322,6 +331,11 @@ try {
   assert(levels.released < 0.0005 && levels.muted < 0.0005);
   assert(levels.accelerating > levels.idle);
   assert.deepEqual(errors, []);
+  assert(
+    levels.boost > 0.015 &&
+      levels.quietBoost < 0.001 &&
+      levels.boostTail < 0.003,
+  );
   console.log("Horn, recovery and audio checks passed", levels);
 } finally {
   await browser?.close();

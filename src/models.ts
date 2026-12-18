@@ -40,6 +40,7 @@ export type Pose = {
 export type Visual = {
   body: TransformNode;
   chassis?: TransformNode;
+  exhaust?: Point;
   handling?: { mass: number; power: number; grip: number; wheelbase: number };
   breakWheels?: () => void;
   updateBrokenWheels?: (dt: number) => void;
@@ -70,6 +71,17 @@ const outfits = [
   "casual-woman",
   "construction-worker",
 ];
+// Tailpipe centres before applying each vehicle's scale, in chassis axes.
+const tailpipes: Record<(typeof types)[number][0], Point> = {
+  saloon: [0.53, 0.34, 2.53],
+  hatch: [0.42, 0.3, 2.02],
+  classic: [0.55, 0.21, 2.48],
+  compact: [0.55, 0.21, 2.48],
+  pickup: [0.55, 0.21, 2.48],
+  sport: [0.48, 0.33, 2.41],
+  suv: [0.58, 0.38, 2.46],
+  "rear-engine-sports-coupe": [0.116, 0.325, 2.18],
+};
 const assets = new Map<string, AssetContainer>();
 const files = [...new Set([...types.map((t) => t[0]), ...outfits])];
 export async function fetchActors(names: string[], ready?: () => void) {
@@ -186,6 +198,7 @@ function seated(seat: TransformNode, player: boolean) {
 let plates: ReturnType<typeof texture>;
 export function car(hex: string, index = 8, police = false): Visual {
   const [file, name, sx, sy, sz, mass, power, grip] = types[index];
+  const [tx, ty, tz] = tailpipes[file];
   const { body, shade } = vehicleBody(name),
     chassis = new TransformNode("suspension", scene);
   chassis.parent = body;
@@ -295,6 +308,7 @@ export function car(hex: string, index = 8, police = false): Visual {
   return {
     body,
     chassis,
+    exhaust: [tx * sx, ty * sy, tz * sz],
     handling: { mass, power: police ? 196 : power, grip, wheelbase },
     breakWheels() {
       if (loose.length) return;

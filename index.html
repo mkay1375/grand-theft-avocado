@@ -55,6 +55,20 @@
           <div id="grade" aria-label="Road grade" hidden></div>
           <div id="model"></div>
         </div>
+        <div
+          id="tank"
+          role="meter"
+          aria-label="Nitro"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="100"
+          hidden
+        >
+          <svg viewBox="0 0 16 20" aria-hidden="true">
+            <path fill="currentColor" d="M8 0h8L9 8h6L1 20l5-10H1Z" />
+          </svg>
+          Nitro<i></i><span id="charge">100%</span>
+        </div>
       </div>
       <div id="services">
         <button id="service" hidden aria-keyshortcuts="E">
@@ -113,6 +127,9 @@
         <button id="swap" class="foot">Swap</button>
         <button id="brake" class="car" aria-label="Brake and reverse">
           Brake
+        </button>
+        <button id="nitro" class="car" aria-label="Hold for nitro">
+          Nitro
         </button>
         <button id="gas" class="car">Gas</button>
         <button id="fire" class="foot">Fire</button>
@@ -277,9 +294,9 @@
           <div class="keys">
             <b>Arrow keys</b>Pan the map<b>+ / −</b>Zoom in or
             out<b>Enter</b>Mark map center<b>Home</b>Fit whole map
-            <b>W A S D</b>Drive or walk<b>Space / Shift</b>Handbrake /
-            Sprint<b>B</b>Honk to clear the way<b>F</b>Enter or exit
-            car<b>G</b>Toggle full screen<b>V</b>Cycle camera distance<b
+            <b>W A S D</b>Drive or walk<b>Space</b>Handbrake<b>Shift</b>Nitro
+            with gas / sprint on foot<b>B</b>Honk to clear the way<b>F</b>Enter
+            or exit car<b>G</b>Toggle full screen<b>V</b>Cycle camera distance<b
               >Mouse move</b
             >Look in full screen<b>Two-finger swipe</b>Look or aim on trackpad<b
               >Right drag</b
@@ -291,10 +308,10 @@
           </div>
           <p class="touch-help">
             Drag the stick to steer or walk. Push to the edge to sprint. Hold
-            Brake to reverse. Tap or hold Horn to clear the way. Tap the radio
-            to choose a live station. Swipe to look around or drag Fire to aim
-            while firing. Tap a shop prompt to buy or repair. Tap your first aid
-            kit on foot to heal.
+            Brake to reverse. Hold Nitro to accelerate with boost. Tap or hold
+            Horn to clear the way. Tap the radio to choose a live station. Swipe
+            to look around or drag Fire to aim while firing. Tap a shop prompt
+            to buy or repair. Tap your first aid kit on foot to heal.
           </p>
           <p class="service-help">
             Walk to an orange cup for a shake or a green cross for a first aid

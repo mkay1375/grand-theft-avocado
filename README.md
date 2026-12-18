@@ -39,7 +39,7 @@ Choose **Close**, **Normal** or **Far** under **Camera distance** in the pause m
 
 Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the map, sound and car recovery.
 
-- **Driving** — Steer with the left stick while holding Gas. Hold Brake to stop and reverse, or use Drift for the handbrake. Tap or hold Horn to clear the way. Tap Exit at low speed.
+- **Driving** — Steer with the left stick while holding Gas. Hold Nitro to accelerate with boost and steer with your other thumb. Hold Brake to stop and reverse, or use Drift for the handbrake. Tap or hold Horn to clear the way. Tap Exit at low speed.
 - **Services** — Tap the offer near a shop or garage. Tap the first aid kit on foot to use it.
 - **On foot** — Move with the stick and push to the edge to sprint. Tap Swap to switch pistols. Hold Fire and drag to aim while firing. Tap Enter near a car.
 
@@ -54,7 +54,7 @@ Swipe with two fingers over the game to look around without clicking. While driv
 | Space | Handbrake |
 | B | Tap or hold the horn while driving |
 | F | Exit at low speed or enter a nearby vehicle |
-| Left Shift | Sprint on foot |
+| Shift | Hold with W for nitro while driving. Left Shift sprints on foot. |
 | G | Enter or leave full screen |
 | V | Cycle camera distance |
 | Mouse movement in full screen | Look around |
@@ -66,6 +66,12 @@ Swipe with two fingers over the game to look around without clicking. While driv
 | R | Recover in the original car on Shariati Street |
 | M | Toggle sound |
 | H / Escape | Map, graphics, controls, save reset and pause |
+
+## Nitro
+
+Hold **Shift + W** in any car or hold **Nitro** on touch screens. The touch button also applies gas. Blue exhaust flames, a rush of air and a wider camera view accompany the boost. Nitro adds 60% to engine thrust and raises the speed limit from 187 to 234 km/h. The car, slope and available road still determine the speed you can reach. Braking, drifting and jumping interrupt the boost.
+
+The blue meter under the speedometer holds five seconds of boost. Release the control after emptying the tank to use it again. A full recharge takes 20 seconds of game time, even on foot. Changing cars and recovering keep the same charge. Drift with the handbrake at speed to recharge four times as fast. Pass close alongside moving traffic in the same direction without contact to earn another 10% of the tank.
 
 ## Live car radio
 
@@ -159,6 +165,7 @@ node tools/tehranDrive.mjs
 node tools/mobile.mjs
 node tools/radio.mjs
 node tools/horn.mjs
+node tools/nitro.mjs
 node tools/police.mjs
 node tools/pedestrians.mjs
 node tools/shadows.mjs
