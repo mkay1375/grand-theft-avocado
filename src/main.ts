@@ -200,7 +200,7 @@ function spawn(
   return actor;
 }
 const hero = spawn(-22, 523, -0.05, car("#e52617"), false);
-const player = spawn(0, 0, 0, person("#232933"), false);
+const player = spawn(0, 0, 0, person(), false);
 let driver: Actor | null = hero;
 let parked = hero;
 function enable(o: Actor, on: boolean) {
@@ -1303,7 +1303,7 @@ function step(dt: number) {
       o.animate({
         time: t,
         dt,
-        occupied: o.ai || o === driver,
+        occupant: o === driver ? "player" : o.ai ? "traffic" : null,
         a: o.body.rotation.y,
         v: pace,
         steer: o.steer,
