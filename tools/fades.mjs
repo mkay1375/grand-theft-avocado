@@ -140,6 +140,7 @@ try {
     recover();
     advance(1);
     enter();
+    if (hero.hp !== 100) throw Error("Parked car retained driver health");
     damage(hero, 100);
     advance(24);
     if (!hero.body.rotation.z) throw Error("Expected an overturned car");
@@ -154,6 +155,10 @@ try {
     )
       throw Error("Recovered car retained wreck pose");
     const heroWheels = tyres(hero);
+    damage(hero, 100);
+    if (hero.hp !== 100) throw Error("Occupied car lost its extra health");
+    if (detached(heroWheels).length)
+      throw Error("Wheels detached before the car was wrecked");
     damage(hero, 100);
     if (detached(heroWheels).length !== 2)
       throw Error("Expected loose wheels on driven car");

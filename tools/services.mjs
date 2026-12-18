@@ -1,0 +1,143 @@
+import { chromium } from "playwright";
+import { createServer } from "vite";
+import assert from "node:assert/strict";
+
+// Let real keyboard and touch events run between explicit simulation ticks.
+const server = await createServer({
+  cacheDir: "node_modules/.vite-services",
+  server: { host: "127.0.0.1", port: 4197, hmr: false },
+  plugins: [
+    {
+      name: "service-test",
+      enforce: "pre",
+      transform(source, id) {
+        if (id.endsWith("/src/main.ts"))
+          return (
+            source.replaceAll("requestAnimationFrame(frame);", "") +
+            `
+            updateAt = Infinity;
+            for (const o of actors.slice(2)) enable(o, false);
+            window.sim = {
+              injure(amount) { damage(driver ?? player, amount); },
+              setWanted(value) { wanted = value; },
+              visit(kind) {
+                const f = driver ?? player;
+                const distance = p => dist(f.x, f.z, p.x, p.z);
+                const p = services.filter(p => p.kind === kind)
+                  .sort((a, b) => distance(a) - distance(b))[0];
+                if (!p) throw Error("No nearby " + kind);
+                const d = driver ? 11 : 4;
+                place(f, p.x + p.nx * d, p.z + p.nz * d, 0);
+                hud(f);
+              },
+              advance(ticks) {
+                for (let i = 0; i < ticks; i++) step(1 / 60);
+                const f = driver ?? player;
+                hud(f);
+                return { hp: f.hp, cash, kit, repairing: !!repair };
+              },
+            };`
+          );
+      },
+    },
+  ],
+});
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--enable-unsafe-swiftshader"],
+  });
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const ready = () => page.waitForFunction(() => !!window.sim);
+  const press = (key) => page.keyboard.press(key);
+  const injure = (amount) => page.evaluate((n) => window.sim.injure(n), amount);
+  const visit = (kind) => page.evaluate((k) => window.sim.visit(k), kind);
+  const service = page.locator("#service");
+  const kit = page.locator("#use-kit");
+  async function check(
+    hp,
+    cash,
+    { kit = false, repairing = false, ticks = 0 } = {},
+  ) {
+    const actual = await page.evaluate((n) => window.sim.advance(n), ticks);
+    assert.deepEqual(actual, { hp, cash, kit, repairing });
+  }
+
+  await page.goto(server.resolvedUrls.local[0]);
+  await ready();
+  await press("f");
+  await injure(180);
+  await visit("juice");
+  await press("e");
+  await check(80, 1_200_000);
+  await visit("pharmacy");
+  await service.tap();
+  await check(80, 1_050_000, { kit: true });
+  assert(await service.isDisabled());
+  await press("e");
+  await check(80, 1_050_000, { kit: true });
+
+  await page.reload();
+  await ready();
+  await press("f");
+  await injure(170);
+  await check(30, 1_050_000, { kit: true });
+  await kit.tap();
+  await check(130, 1_050_000);
+  await press("q");
+  await check(130, 1_050_000);
+  assert(await kit.isHidden());
+  assert.equal(
+    await page.evaluate(
+      () => JSON.parse(localStorage.getItem("avocado.tehran.v1")).kit,
+    ),
+    false,
+  );
+  await visit("pharmacy");
+  await press("e");
+  await press("q");
+  await check(200, 900_000);
+
+  await press("r");
+  await injure(100);
+  await page.evaluate(() => window.sim.setWanted(1));
+  await visit("garage");
+  assert(await service.isDisabled());
+  await press("e");
+  await check(100, 900_000);
+  await page.evaluate(() => window.sim.setWanted(0));
+  await check(100, 900_000);
+  await service.tap();
+  await check(100, 900_000, { repairing: true, ticks: 30 });
+  await injure(20);
+  await check(80, 900_000, { ticks: 1 });
+
+  // The new quote is charged once, on the very last tick.
+  assert.equal(await service.locator("small").textContent(), "180,000 IRR");
+  await press("e");
+  await check(80, 900_000, { repairing: true, ticks: 179 });
+  await check(200, 720_000, { ticks: 1 });
+  await press("e");
+  await check(200, 720_000);
+
+  await injure(10);
+  await press("r");
+  await check(200, 420_000);
+  await injure(200);
+  await check(200, 420_000, { ticks: 100 });
+  assert.deepEqual(errors, []);
+  console.log(
+    "Shakes, saved kits, interrupted and completed repairs, and recovery passed",
+  );
+} finally {
+  await browser?.close();
+  await server.close();
+}

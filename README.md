@@ -26,6 +26,7 @@ Open the local URL printed by Vite. All gameplay runs in the browser. The static
 Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the map, sound and car recovery.
 
 - **Driving** — Steer with the left stick while holding Gas. Hold Brake to stop and reverse, or use Drift for the handbrake. Tap Exit at low speed.
+- **Services** — Tap the offer near a shop or garage. Tap the first aid kit on foot to use it.
 - **On foot** — Move with the stick and push to the edge to sprint. Tap Swap to switch blasters. Hold Fire and drag to aim while firing. Tap Enter near a car.
 
 ## Keyboard and mouse
@@ -40,17 +41,31 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 | Right mouse drag | Look around and aim |
 | 1 / 2 | Select Pulse or Nova on foot |
 | Left click | Fire on foot |
+| E | Buy at a shop on foot or repair a stopped car at a garage |
+| Q | Use a first aid kit on foot |
 | R | Recover in the original car on Shariati Street |
 | M | Toggle sound |
 | H / Escape | Map, controls, save reset and pause |
 
 ## Gameplay and saves
 
-The lime bar shows player health and the blue bar shows vehicle condition while driving. Crashing into cars or destroying scenery in a collision still causes damage but leaves your wanted level unchanged.
+The lime bar shows player health and the blue bar shows vehicle condition while driving. Both hold 200 HP at full strength. Pedestrians, traffic and police retain 100 HP. A fresh car starts at full strength. If you hit or shoot a car before taking it, it keeps that damage. Getting in or out preserves the health percentage. After 10 seconds without taking damage, the player heals 10 HP per second up to 60 HP. Cars need repairs.
+
+Use the radar to find nearby services. Approach a storefront from the street and press E or tap the offer.
+
+| Radar | Service | Cost |
+| --- | --- | --- |
+| Orange cup | Walk to a juice bar for an avocado shake that restores up to 60 HP. | 50,000 IRR |
+| Green cross | Buy one first aid kit at a pharmacy. Use it later on foot to restore up to 100 HP. | 150,000 IRR |
+| Blue wrench | Lose any wanted stars and stop by a garage for a three-second repair. Pay only when it finishes. | Up to 300,000 IRR, proportional to damage |
+
+Manual recovery returns you to Shariati Street in the original car. If you or your car need healing or repairs, it costs 300,000 IRR or your remaining balance, whichever is less. Automatic recovery after a wreck or knockout is free.
+
+Crashing into cars or destroying scenery in a collision still causes damage but leaves your wanted level unchanged.
 
 Stealing a vehicle, firing a shot or hitting a pedestrian raises your wanted level up to five stars. Police track your position for 10 seconds after each crime. After that, only patrols within 50 meters can track you. Keep clear of patrols and avoid new crimes to lose stars. The stars disappear when your wanted level reaches zero.
 
-Local storage keeps your active waypoint, checkpoint progress, the rial balance and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
+Local storage keeps your active waypoint, checkpoint progress, the rial balance, your first aid kit and destroyed scenery for this browser origin. Open Save data in the pause menu to reset them.
 
 The HUD, checkpoint rewards and pause menu show Iranian rials with English digits and the IRR currency code. Existing saves automatically receive 1,000 game rials per old currency unit once, preserving the number of checkpoints earned.
 
@@ -61,6 +76,9 @@ The green percentage under the speedometer shows the local grade in the directio
 ```sh
 npm run build
 npm test
+node tools/health.mjs
+node tools/servicePoints.mjs
+node tools/services.mjs
 node tools/loading.mjs
 node tools/curves.mjs
 node tools/suspension.mjs

@@ -1,3 +1,5 @@
+import type { Thing } from "./city";
+
 // Each district has a row in its own WebP sheet. The first ten trades
 // appear across Tehran. The last five respond to the local street mix.
 const everyday = [
@@ -62,4 +64,30 @@ export function storefrontSlot(
     return right ? 15 : 16 + ((seed >>> 8) % 2);
   const slot = (seed >>> 8) % 15;
   return right ? (slot + 1 + ((seed >>> 20) % 14)) % 15 : slot;
+}
+
+// Both the scene and the radar use the same doors, including the rotated
+// façades of lots outside the original northern street grid.
+export function storefronts(
+  lot: Thing,
+  district: number,
+  variant: number,
+  visit: (x: number, z: number, a: number, side: number, slot: number) => void,
+) {
+  for (const side of [-1, 1]) {
+    const a = lot.a + (side * Math.PI) / 2,
+      c = Math.cos(a),
+      s = Math.sin(a);
+    for (const right of [false, true]) {
+      const x = ((right ? 1 : -1) * lot.d) / 4,
+        z = lot.w / 2;
+      visit(
+        lot.x + x * c + z * s,
+        lot.z - x * s + z * c,
+        a,
+        side,
+        storefrontSlot(lot.x, lot.z, district, variant, side, right),
+      );
+    }
+  }
 }
