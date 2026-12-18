@@ -24,7 +24,9 @@ import "@babylonjs/core/Rendering/prePassRendererSceneComponent";
 import "@babylonjs/core/Rendering/geometryBufferRendererSceneComponent";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { graphics } from "./graphics";
-import { horizon, toSun } from "./panorama";
+import { horizon } from "./panorama";
+import { solar, updateSolar } from "./solar";
+import { smoothstep } from "./fades";
 
 export const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 export const mobile = matchMedia("(pointer: coarse)").matches;
@@ -73,13 +75,15 @@ resize();
 window.addEventListener("resize", resize);
 export const color = (hex: string) => Color3.FromHexString(hex).toLinearSpace();
 scene.fogMode = Scene.FOGMODE_EXP2;
-scene.fogColor = Color3.FromHexString(horizon);
+const dayFog = Color3.FromHexString(horizon);
+const duskFog = Color3.FromHexString("#ffa87e");
+const nightFog = Color3.FromHexString("#435075");
 scene.clearColor.set(0.24, 0.51, 0.76, 1);
 scene.imageProcessingConfiguration.toneMappingEnabled = true;
 scene.imageProcessingConfiguration.toneMappingType =
   ImageProcessingConfiguration.TONEMAPPING_ACES;
 scene.imageProcessingConfiguration.exposure = 1.18;
-scene.environmentIntensity = 1.24;
+
 export const daylight = new Promise<void>((resolve, reject) => {
   scene.environmentTexture = new HDRCubeTexture(
     assetUrl("art/urban_street_04_1k.hdr"),
@@ -93,14 +97,15 @@ export const daylight = new Promise<void>((resolve, reject) => {
     (msg, e) => reject(e ?? Error(msg)),
   );
 });
-const sunlight = new Vector3(...toSun).normalize().scale(118);
+const sunlight = new Vector3();
+const daylightColor = color("#ffe7c6");
+const goldenHour = color("#ff9960");
+const moonlight = color("#94baff");
 export const sun = new DirectionalLight(
-  "afternoon",
-  sunlight.negate().normalize(),
+  "sun and moon",
+  solar.sun.negate(),
   scene,
 );
-sun.intensity = 4.8;
-sun.diffuse = color("#ffe7c6");
 sun.shadowFrustumSize = 86;
 sun.shadowMinZ = 1;
 sun.shadowMaxZ = 238;
@@ -138,14 +143,41 @@ if (shadow) {
     return casters;
   };
 }
-const right = Vector3.Cross(Vector3.Up(), sunlight).normalize();
-const vertical = Vector3.Cross(sunlight, right).normalize();
-export function moveSun(x: number, y: number, z: number) {
+const right = new Vector3(),
+  vertical = new Vector3(),
+  center = new Vector3();
+export function moveSun(x: number, y: number, z: number, time = 0) {
+  updateSolar(time);
+  const { sun: direction, day, twilight } = solar;
+  const height = direction.y;
+  // Share the directional light and its one shadow map. Both sources fade
+  // to zero at the horizon, where the direction switches to the opposite arc.
+  const lunar = height < 0;
+  direction.scaleToRef(lunar ? 1 : -1, sun.direction);
+  if (lunar) sun.diffuse.copyFrom(moonlight);
+  else Color3.LerpToRef(daylightColor, goldenHour, twilight, sun.diffuse);
+  sun.intensity = lunar
+    ? 0.45 * smoothstep(-height, 0, 0.25)
+    : 4.8 * smoothstep(height, 0, 0.38);
+  scene.environmentIntensity = 0.095 + 1.145 * day;
+  Color3.LerpToRef(nightFog, dayFog, day, scene.fogColor);
+  Color3.LerpToRef(
+    scene.fogColor,
+    duskFog,
+    twilight * smoothstep(height, -0.15, 0.04),
+    scene.fogColor,
+  );
+
   if (!shadow) return;
-  const center = new Vector3(x, y, z);
+  sun.direction.scaleToRef(-118, sunlight);
+  Vector3.CrossToRef(Vector3.UpReadOnly, sunlight, right);
+  right.normalize();
+  Vector3.CrossToRef(sunlight, right, vertical);
+  vertical.normalize();
+  center.set(x, y, z);
   for (const axis of [right, vertical]) {
     const offset = Vector3.Dot(center, axis);
-    center.addInPlace(axis.scale(Math.round(offset / texel) * texel - offset));
+    axis.scaleAndAddToRef(Math.round(offset / texel) * texel - offset, center);
   }
   center.addToRef(sunlight, sun.position);
 }
@@ -185,9 +217,16 @@ if (probe) {
   probe.refreshRate = 0;
 }
 let lastX = Infinity,
-  lastZ = Infinity;
+  lastZ = Infinity,
+  lastCapture = new Vector3();
 export function draw(x: number, y: number, z: number) {
-  if (probe && Math.hypot(lastX - x, lastZ - z) > 12) {
+  // Refresh parked reflections too, at most once per 2 degrees of sky motion.
+  if (
+    probe &&
+    (Math.hypot(lastX - x, lastZ - z) > 12 ||
+      Vector3.Dot(lastCapture, solar.sun) < Math.cos(Math.PI / 90))
+  ) {
+    lastCapture.copyFrom(solar.sun);
     lastX = x;
     lastZ = z;
     probe.position.set(x, y + 1.3, z);

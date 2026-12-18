@@ -2003,7 +2003,7 @@ function frame(now: number) {
     if (shot !== undefined)
       shoot(muzzle, cameraTarget.subtract(camera.position).normalize(), !!shot);
   }
-  moveSun(x, y, z);
+  moveSun(x, y, z, time);
   stream(x, z, t, sceneryChanged);
   sceneryChanged = false;
   draw(x, y, z);
