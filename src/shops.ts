@@ -1,3 +1,4 @@
+import { assetUrl } from "./assets";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -32,7 +33,7 @@ class Fronts {
     // Give softly lit displays a little self-illumination in deep shadows.
     this.material.emissiveColor.set(0.18, 0.18, 0.18);
     this.texture = new Texture(
-      "./shops/" + district + "-" + (mobile ? "mobile" : "full") + ".webp",
+      assetUrl(`shops/${district}-${mobile ? "mobile" : "full"}.webp`),
       scene,
       false,
       false,

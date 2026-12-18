@@ -1,3 +1,4 @@
+import { assetUrl } from "./assets";
 import { phase } from "./loading";
 import { random } from "./art";
 import { heightField } from "./terrain";
@@ -7,16 +8,16 @@ export type { Road } from "./region";
 export const asphaltOverhang = 0.335;
 const mapReady = phase("Loading the map", 10, 25, 3);
 async function download<T>(url: string, decode: (r: Response) => Promise<T>) {
-  const response = await fetch(url);
+  const response = await fetch(assetUrl(url));
   if (!response.ok) throw Error("Failed to load " + url);
   const result = await decode(response);
   mapReady();
   return result;
 }
 const [central, field, north] = await Promise.all([
-  download<Road[]>("./roads.json", (r) => r.json()),
-  download("./terrain.bin", (r) => r.arrayBuffer().then(heightField)),
-  download<North>("./north.json", (r) => r.json()),
+  download<Road[]>("roads.json", (r) => r.json()),
+  download("terrain.bin", (r) => r.arrayBuffer().then(heightField)),
+  download<North>("north.json", (r) => r.json()),
 ]);
 export const terrain = field,
   roads = central.concat(north.roads),

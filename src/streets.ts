@@ -1,3 +1,4 @@
+import { assetUrl } from "./assets";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { roads, dist, asphaltOverhang, near, terrain, type Road } from "./city";
@@ -37,7 +38,7 @@ function skyDome() {
   }
   const material = surface("Alborz");
   material.unlit = true;
-  const map = new Texture("./art/alborz.webp", scene, false, false);
+  const map = new Texture(assetUrl("art/alborz.webp"), scene, false, false);
   map.wrapV = Texture.CLAMP_ADDRESSMODE;
   map.level = skyIntensity;
   material.albedoTexture = map;
