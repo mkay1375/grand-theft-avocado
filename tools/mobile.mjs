@@ -53,6 +53,7 @@ try {
       "#gas",
       "#brake",
       "#handbrake",
+      "#nitro",
       "#horn",
     ]) {
       const r = await page.locator(selector).boundingBox();
@@ -70,6 +71,21 @@ try {
   }
 
   await checkLayout(568, 320);
+  const nitro = await center("#nitro");
+  const steering = await center("#stick", 2);
+  await touch("touchStart", nitro);
+  await touch("touchStart", nitro, steering);
+  await page.waitForSelector("#tank.boosting");
+  await page.waitForFunction(
+    () =>
+      Number(document.querySelector("#tank").getAttribute("aria-valuenow")) <
+      98,
+  );
+  assert(await page.isVisible("#stick.held"));
+  await touch("touchCancel");
+  await page.waitForSelector("#tank.boosting", { state: "detached" });
+  await tap("#pause");
+  await tap("#recover");
   const gas = await center("#gas");
   const horn = await center("#horn", 3);
   const stick = await center("#stick", 2);
@@ -98,6 +114,8 @@ try {
   await tap("#interact");
   await page.waitForSelector("#fire");
   assert(await page.locator("#horn").isHidden());
+  assert(await page.isHidden("#nitro"));
+  assert(await page.isHidden("#tank"));
   await tap("#swap");
   await page.waitForSelector("#model:text('NOVA')");
   const swipe = { x: 256, y: 242 };

@@ -83,8 +83,7 @@ export function createMix(ctx: BaseAudioContext) {
     return osc;
   }
 
-  // Keep broadband noise out of normal driving. Only skids and short
-  // transients use it. Nearby traffic has its own quieter engine note.
+  // Skids and nitro share a noise source, silent during normal driving.
   const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const samples = buffer.getChannelData(0);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
@@ -95,6 +94,10 @@ export function createMix(ctx: BaseAudioContext) {
   const tyres = volume();
   noise.connect(skid).connect(tyres);
   noise.start();
+  const rush = resonator(400, 0.85);
+  const boost = volume();
+  noise.connect(rush).connect(boost);
+  let boosting = false;
   const trafficMotor = tone(47, [0, 0.35, 1, 0.22, 0.55, 0.16, 0.24]);
   const passing = volume();
   trafficMotor.connect(passing);
@@ -192,6 +195,16 @@ export function createMix(ctx: BaseAudioContext) {
   return {
     master,
     horn,
+    nitro(active: boolean) {
+      if (boosting === active) return;
+      boosting = active;
+      if (active) {
+        thump(135, 0.16, 0.24);
+        rush.frequency.setValueAtTime(2400, ctx.currentTime);
+      }
+      follow(rush.frequency, active ? 850 : 240, 0.19);
+      follow(boost.gain, active ? 0.37 : 0, active ? 0.014 : 0.06);
+    },
     stopSamples,
     async loadSamples() {
       // Install independently so one failed download doesn't silence both.

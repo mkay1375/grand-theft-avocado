@@ -240,7 +240,7 @@ try {
   const levels = await page.evaluate(async () => {
     const { createMix } = await import("/src/audio.ts");
     const rate = 44100;
-    const ctx = new OfflineAudioContext(1, rate * 15, rate);
+    const ctx = new OfflineAudioContext(1, rate * 16, rate);
     const mix = createMix(ctx);
     await mix.loadSamples();
     mix.horn(true);
@@ -275,18 +275,24 @@ try {
     });
     at(10.6, () => mix.quiet(true));
     at(10.9, () => mix.quiet(false));
+    at(11.1, () => mix.nitro(true));
+    at(11.4, () => mix.quiet(true));
+    at(11.6, () => {
+      mix.nitro(false);
+      mix.quiet(false);
+    });
     let softRate, hardRate;
-    at(11.5, () => {
+    at(12.5, () => {
       softRate = mix.land(0.15, 0).playbackRate.value;
     });
-    at(12.2, () => {
+    at(13.2, () => {
       hardRate = mix.land(1, 0).playbackRate.value;
     });
-    at(12.9, () => mix.land(1, 22));
-    at(13.6, () => mix.land(1, 60));
-    at(14.2, () => mix.land(1, 0));
-    at(14.25, () => mix.quiet(true));
-    at(14.3, () => mix.quiet(false));
+    at(13.9, () => mix.land(1, 22));
+    at(14.6, () => mix.land(1, 60));
+    at(15.2, () => mix.land(1, 0));
+    at(15.25, () => mix.quiet(true));
+    at(15.3, () => mix.quiet(false));
     const data = (await ctx.startRendering()).getChannelData(0);
     function rms(t) {
       const segment = data.slice(t * rate, (t + 0.1) * rate);
@@ -307,6 +313,9 @@ try {
       b = await cruise();
     return {
       clean: a.every((v, i) => v === b[i]) && a.some((v) => Math.abs(v) > 0.01),
+      boost: rms(11.2),
+      quietBoost: rms(11.5),
+      boostTail: rms(11.88),
       far: rms(3),
       near: rms(4.8),
       gone: rms(5.4),
@@ -323,11 +332,11 @@ try {
       muted: rms(1.8),
       softRate,
       hardRate,
-      soft: rms(11.55),
-      hard: rms(12.25),
-      nearby: rms(12.95),
-      distant: rms(13.65),
-      stoppedLanding: rms(14.35),
+      soft: rms(12.55),
+      hard: rms(13.25),
+      nearby: rms(13.95),
+      distant: rms(14.65),
+      stoppedLanding: rms(15.35),
     };
   });
   assert(levels.clean);
@@ -345,6 +354,11 @@ try {
   assert(levels.hard > levels.nearby && levels.nearby > 0.005);
   assert(levels.distant < 0.0005 && levels.stoppedLanding < 0.0005);
   assert.deepEqual(errors, []);
+  assert(
+    levels.boost > 0.015 &&
+      levels.quietBoost < 0.001 &&
+      levels.boostTail < 0.003,
+  );
   console.log("Horn, recovery and audio checks passed", levels);
 } finally {
   await browser?.close();

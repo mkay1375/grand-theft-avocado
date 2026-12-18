@@ -53,6 +53,7 @@ export const camera = new FreeCamera("chase", new Vector3(0, 2, 6), scene);
 // Give distant facade details and paint on the road more depth precision.
 camera.minZ = 0.32;
 camera.maxZ = 920;
+let baseFov = 0;
 export function resize() {
   const ratio = Math.min(
     devicePixelRatio,
@@ -65,11 +66,18 @@ export function resize() {
   );
   // Keep the same haze at the edge of the visible district at every range.
   scene.fogDensity = 0.00355 * (390 / graphics.drawDistance);
-  camera.fov =
+  camera.fov = baseFov =
     ((59 +
       21 * Math.max(0, Math.min(1, (0.85 - innerWidth / innerHeight) / 0.4))) *
       Math.PI) /
     180;
+}
+let widening = 0;
+export function boostCamera(dt: number, active: boolean, driving: boolean) {
+  const target = active ? 0.16 : 0;
+  widening += (target - widening) * (1 - Math.exp(-dt * (active ? 8 : 5)));
+  if (!driving || widening < 0.0001) widening = 0;
+  camera.fov = baseFov + widening;
 }
 resize();
 window.addEventListener("resize", resize);
