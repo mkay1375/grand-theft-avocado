@@ -33,6 +33,7 @@ export type Pose = {
   brake: boolean;
   handbrake?: boolean;
   distance: number;
+  visibility?: number;
   time: number;
   dt: number;
   occupant: "player" | "traffic" | null;
@@ -273,7 +274,36 @@ export function car(hex: string, index = 8, police = false): Visual {
   const blink = police ? patrolTrim(chassis) : [];
   if (index === 0) taxiTrim(chassis);
   if (index === 8 && stop) coupeTrim(chassis, stop);
-  const ride = suspension(body, chassis, wheels, terrain.height);
+  const inverse = Quaternion.Identity(),
+    surfaceRotation = Quaternion.Identity();
+  const localRotation = (shade.rotationQuaternion = Quaternion.Identity());
+  let coverage = 1;
+  function projectShadow(clearance: number) {
+    // Keep the patch attached for pooling and fades, but cancel the car's
+    // airborne pose in local space so the patch follows the road beneath.
+    if (!clearance) {
+      shade.position.setAll(0);
+      localRotation.set(0, 0, 0, 1);
+      shade.scaling.setAll(1);
+      shade.visibility = coverage;
+      return;
+    }
+    const { x, z } = body.position;
+    const yaw = body.rotation.y;
+    const { pitch, roll } = terrain.incline(x, z, yaw);
+    Quaternion.FromEulerVectorToRef(body.rotation, inverse).conjugateInPlace();
+    shade.position
+      .set(0, -clearance, 0)
+      .rotateByQuaternionToRef(inverse, shade.position);
+    Quaternion.RotationYawPitchRollToRef(yaw, pitch, roll, surfaceRotation);
+    inverse.multiplyToRef(surfaceRotation, localRotation);
+    // Soften and spread the patch continuously, including on Low where
+    // the sun shadow map is disabled. Preserve each actor's spawn fade.
+    const spread = clearance / (1 + clearance);
+    shade.scaling.set(1 + 0.32 * spread, 1, 1 + 0.22 * spread);
+    shade.visibility = coverage * (1 - 0.83 * spread);
+  }
+  const ride = suspension(body, chassis, wheels, terrain.height, projectShadow);
   let previous = 0,
     lastLevel = -2;
   const loose: {
@@ -356,13 +386,24 @@ export function car(hex: string, index = 8, police = false): Visual {
     },
     resetSuspension() {
       previous = 0;
+      coverage = 1;
       ride.reset();
-      shade.position.y = 0;
-      shade.isVisible = true;
+      projectShadow(0);
     },
     suspension: ride,
     model: police ? "PATROL" : name,
-    animate({ time, dt, v, brake, handbrake, steer, distance, occupant }) {
+    animate({
+      time,
+      dt,
+      v,
+      brake,
+      handbrake,
+      steer,
+      distance,
+      occupant,
+      visibility = 1,
+    }) {
+      coverage = visibility;
       selectLevel(levels.length ? Math.min(detail(distance), 2) : -1);
       const level = lastLevel;
       seat(level <= 0 ? occupant : null);
@@ -374,10 +415,6 @@ export function car(hex: string, index = 8, police = false): Visual {
       const roll =
         -lateral * (file === "suv" || file === "pickup" ? 0.0045 : 0.0028);
       ride.update(dt, accel, roll, level);
-      // The contact patch is parented to the car. Sun shadows still cast
-      // onto the pavement when the tyres are off the ground.
-      shade.position.y = -ride.clearance;
-      shade.isVisible = !ride.airborne && ride.clearance < 0.18;
 
       // Ackermann steering. Each tyre traces a different circle about the
       // turn centre, including the GT's larger rear wheels. Keep LODs in sync.

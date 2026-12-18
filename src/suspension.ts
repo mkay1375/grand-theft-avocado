@@ -122,6 +122,7 @@ export function suspension(
   chassis: TransformNode,
   wheels: Wheel[],
   height: (x: number, z: number) => number,
+  projectShadow?: (clearance: number) => void,
 ) {
   // All detail levels share four footprints in FL, FR, RL, RR order.
   const corners = wheels
@@ -139,6 +140,9 @@ export function suspension(
     pitch = new Spring(),
     roll = new Spring();
   let clearance = 0,
+    previousClearance = 0,
+    peak = 0,
+    landing = 0,
     airborne = false,
     lastSpeed = 0,
     ready = false;
@@ -154,6 +158,11 @@ export function suspension(
     chassis.position.y = heave.sample(back);
     chassis.rotation.x = pitch.sample(back) - body.rotation.x;
     chassis.rotation.z = roll.sample(back) - body.rotation.z;
+    // The displayed body can be halfway through takeoff or touchdown.
+    if (clearance || previousClearance) {
+      const { x, y, z } = body.position;
+      projectShadow?.(back ? Math.max(0, y - height(x, z)) : clearance);
+    }
   }
 
   function update(dt: number, acceleration: number, lean: number, lod: number) {
@@ -196,6 +205,7 @@ export function suspension(
           2,
       );
     flight.step(ready ? dt : 0, body, tilt, bank);
+    previousClearance = clearance;
     clearance = flight.y - y;
     airborne = flight.aboveRoad && !flight.onObstacle;
     if (!ready) {
@@ -242,10 +252,24 @@ export function suspension(
       }
       lastSpeed = flight.speed;
     }
+    // Only the first returning tyre triggers a landing. Measure the fall
+    // relative to the road so even an uphill jump can land hard.
+    landing = 0;
+    if (airborne) peak = Math.max(peak, clearance);
+    else if (peak > 0) {
+      const drop = Math.max(0, peak - clearance);
+      const closing = Math.max(0, previousClearance - clearance) / dt;
+      landing = Math.min(
+        1,
+        0.65 * Math.sqrt(drop / 1.5) + (0.35 * closing) / 5.5,
+      );
+      peak = 0;
+    }
     present(0);
   }
 
   function reset() {
+    peak = 0;
     ready = false;
     update(0, 0, 0, level);
   }
@@ -258,6 +282,9 @@ export function suspension(
     },
     get clearance() {
       return clearance;
+    },
+    get landing() {
+      return landing;
     },
     get airborne() {
       return airborne;

@@ -240,7 +240,7 @@ try {
   const levels = await page.evaluate(async () => {
     const { createMix } = await import("/src/audio.ts");
     const rate = 44100;
-    const ctx = new OfflineAudioContext(1, rate * 12, rate);
+    const ctx = new OfflineAudioContext(1, rate * 15, rate);
     const mix = createMix(ctx);
     await mix.loadSamples();
     mix.horn(true);
@@ -275,6 +275,18 @@ try {
     });
     at(10.6, () => mix.quiet(true));
     at(10.9, () => mix.quiet(false));
+    let softRate, hardRate;
+    at(11.5, () => {
+      softRate = mix.land(0.15, 0).playbackRate.value;
+    });
+    at(12.2, () => {
+      hardRate = mix.land(1, 0).playbackRate.value;
+    });
+    at(12.9, () => mix.land(1, 22));
+    at(13.6, () => mix.land(1, 60));
+    at(14.2, () => mix.land(1, 0));
+    at(14.25, () => mix.quiet(true));
+    at(14.3, () => mix.quiet(false));
     const data = (await ctx.startRendering()).getChannelData(0);
     function rms(t) {
       const segment = data.slice(t * rate, (t + 0.1) * rate);
@@ -309,6 +321,13 @@ try {
       idle: rms(0.88),
       accelerating: rms(1.3),
       muted: rms(1.8),
+      softRate,
+      hardRate,
+      soft: rms(11.55),
+      hard: rms(12.25),
+      nearby: rms(12.95),
+      distant: rms(13.65),
+      stoppedLanding: rms(14.35),
     };
   });
   assert(levels.clean);
@@ -321,6 +340,10 @@ try {
   assert(levels.horn > levels.idle && levels.idle > 0.002);
   assert(levels.released < 0.0005 && levels.muted < 0.0005);
   assert(levels.accelerating > levels.idle);
+  assert(levels.hard > 2 * levels.soft && levels.soft > 0.005);
+  assert(levels.hardRate < levels.softRate);
+  assert(levels.hard > levels.nearby && levels.nearby > 0.005);
+  assert(levels.distant < 0.0005 && levels.stoppedLanding < 0.0005);
   assert.deepEqual(errors, []);
   console.log("Horn, recovery and audio checks passed", levels);
 } finally {

@@ -1,5 +1,6 @@
 import { random } from "./art";
 import streetUrl from "./street.mp3";
+import landingUrl from "./landing.wav";
 
 // The audio sprite has three male and three female takes in padded slots,
 // followed by the full blast. One download and decode serves the whole crowd.
@@ -172,21 +173,50 @@ export function createMix(ctx: BaseAudioContext) {
     source.start(ctx.currentTime, Math.random(), length);
   }
 
-  let street: AudioBuffer | undefined;
+  let street: AudioBuffer | undefined, landing: AudioBuffer | undefined;
+  async function decode(url: string) {
+    const response = await fetch(url);
+    if (!response.ok)
+      throw Error(`Audio sample ${url} returned ${response.status}`);
+    return ctx.decodeAudioData(await response.arrayBuffer());
+  }
   const voices = new Set<AudioBufferSourceNode>();
+  const landings = new Set<AudioBufferSourceNode>();
   const nextTake = [0, 0];
-  function stopVoices() {
-    for (const source of voices) source.stop();
-    voices.clear();
+  function stopSamples() {
+    for (const group of [voices, landings]) {
+      for (const source of group) source.stop();
+      group.clear();
+    }
   }
   return {
     master,
     horn,
-    stopVoices,
+    stopSamples,
     async loadSamples() {
-      const response = await fetch(streetUrl);
-      if (!response.ok) throw Error("Street audio " + response.status);
-      street = await ctx.decodeAudioData(await response.arrayBuffer());
+      // Install independently so one failed download doesn't silence both.
+      await Promise.all([
+        decode(streetUrl).then((buffer) => {
+          street = buffer;
+        }),
+        decode(landingUrl).then((buffer) => {
+          landing = buffer;
+        }),
+      ]);
+    },
+    land(force: number, distance: number) {
+      if (!landing || force <= 0 || distance >= 50) return;
+      const source = ctx.createBufferSource();
+      source.buffer = landing;
+      source.playbackRate.value = 1.08 - 0.14 * force;
+      const level = volume();
+      level.gain.value =
+        ((0.16 + 0.78 * force) * (1 - distance / 50)) / (1 + distance / 10);
+      source.connect(level);
+      landings.add(source);
+      source.onended = () => landings.delete(source);
+      source.start();
+      return source;
     },
     scream(female: boolean, distance: number) {
       if (!street || voices.size >= 3) return;
@@ -223,7 +253,7 @@ export function createMix(ctx: BaseAudioContext) {
       return source;
     },
     quiet(on: boolean) {
-      if (on) stopVoices();
+      if (on) stopSamples();
       follow(master.gain, on ? 0 : 1, 0.008);
     },
     chime(hz: number, length = 0.18) {
