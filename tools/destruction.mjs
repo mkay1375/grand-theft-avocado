@@ -227,7 +227,10 @@ try {
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(
+      server.resolvedUrls.local[0] +
+        (mobile ? "?quality=medium" : "?quality=high"),
+    );
     await page.waitForFunction(() => window.sim !== undefined);
     await page.keyboard.press("1"); // Enable audio with a gesture.
     const result = await page.evaluate(verify);

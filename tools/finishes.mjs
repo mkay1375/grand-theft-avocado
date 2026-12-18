@@ -91,7 +91,10 @@ try {
     if (response.status() >= 400)
       errors.push(url.pathname + " " + response.status());
   });
-  await page.goto(server.resolvedUrls.local[0]);
+  await page.goto(
+    server.resolvedUrls.local[0] +
+      (mobile ? "?quality=medium" : "?quality=high"),
+  );
   await page.waitForFunction(() => window.survey);
   for (const [index, district] of [1, 12, 22, 6, 1].entries()) {
     if (index) {

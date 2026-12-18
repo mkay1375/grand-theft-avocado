@@ -6,7 +6,16 @@ import {
   updateExplosions,
 } from "./explosion";
 import { updateFragments } from "./fracture";
-import { scene, camera, canvas, daylight, draw, moveSun } from "./render";
+import {
+  scene,
+  camera,
+  canvas,
+  daylight,
+  draw,
+  moveSun,
+  resize,
+} from "./render";
+import { adjustQuality, showFps } from "./graphics";
 import { sidearms } from "./sidearms";
 import { gunfire, groundHit } from "./gunfire";
 import { Motion } from "./motion";
@@ -945,6 +954,8 @@ function pause() {
     cancelTrip();
     overview.close();
     prev = performance.now();
+    sampleStart = undefined;
+    adjustQuality(0);
     menu.close();
   }
 }
@@ -1778,6 +1789,28 @@ function hud(f: Actor) {
 const ride = new RideCamera();
 const cameraOffset = Vector3.Zero(),
   cameraTarget = Vector3.Zero();
+// Use actual display intervals, independent of fixed physics ticks and the
+// simulation's delta clamp. Start a fresh window after loading or a pause.
+let sampleStart: number | undefined,
+  frameCount = 0;
+function measureFrames(now: number) {
+  if (sampleStart === undefined) {
+    sampleStart = now;
+    frameCount = 0;
+    return;
+  }
+  frameCount++;
+  const elapsed = now - sampleStart;
+  if (elapsed < 1000) return;
+  const fps = (1000 * frameCount) / elapsed;
+  sampleStart = now;
+  frameCount = 0;
+  if (showFps) el("fps").textContent = Math.round(fps) + " FPS";
+  if (adjustQuality(fps)) {
+    resize();
+    sceneryChanged = true;
+  }
+}
 let prev = performance.now(),
   lead = 0,
   lastHud = 0;
@@ -1786,6 +1819,7 @@ function frame(now: number) {
   const dt = clamp((now - prev) / 1000, 0, 0.1);
   prev = now;
   if (paused) return;
+  measureFrames(now);
   // Integrate up to the first tick at or beyond the display time.
   // A fractional frame uses both bounding poses, without waiting an
   // extra tick for input or predicting motion through an obstacle.
