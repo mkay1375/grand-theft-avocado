@@ -42,6 +42,7 @@ import {
   type ServicePoint,
 } from "./servicePoints";
 import { RideCamera } from "./rideCamera";
+import { viewControls } from "./view";
 import { wheelPixels } from "./wheel";
 import { phase, progress } from "./loading";
 import { createOverview } from "./overview";
@@ -841,6 +842,7 @@ function shoot(muzzle: Vector3, view: Vector3, heavy: boolean) {
   if (target) damage(target, heavy ? 80 : 26, dir.x, dir.z);
 }
 const menu = el("menu") as HTMLDialogElement;
+const view = viewControls(canvas, pause, message);
 const touch = touchControls({
   pause,
   interact: () => {
@@ -1007,6 +1009,10 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (paused) return;
+  if (!e.metaKey && !e.ctrlKey && !e.altKey && !radio.dial.open) {
+    if (e.code === "KeyG") return void view.toggleFullscreen();
+    if (e.code === "KeyV") return view.cycle();
+  }
   audio();
   keys.add(e.code);
   if (e.code === "KeyM") toggleSound();
@@ -1054,25 +1060,46 @@ canvas.onwheel = (e) => {
   panUntil = t + 0.65;
 };
 canvas.onpointerdown = (e) => {
-  if (lookPointer !== undefined || paused) return;
+  if (lookPointer !== undefined || paused || radio.dial.open) return;
   audio();
-  canvas.setPointerCapture(e.pointerId);
+  if (document.pointerLockElement !== canvas)
+    canvas.setPointerCapture(e.pointerId);
   lookPointer = e.pointerId;
   lastX = e.clientX;
   lastY = e.clientY;
   if (!driver && e.pointerType === "mouse" && e.button === 0) fire();
 };
 canvas.oncontextmenu = (e) => e.preventDefault();
+document.addEventListener("pointerlockchange", () => {
+  // The button may be released over another element after leaving full screen.
+  if (!document.pointerLockElement) lookPointer = undefined;
+});
 canvas.onpointerup =
   canvas.onpointercancel =
   canvas.onlostpointercapture =
     (e) => {
       if (e.pointerId === lookPointer) lookPointer = undefined;
     };
+function mouseLook(e: MouseEvent) {
+  if (paused || radio.dial.open || !view.fullscreen()) return;
+  if (!e.movementX && !e.movementY) return;
+  turnCamera(e.movementX, e.movementY);
+  // Looking on foot should not zoom into shoulder aim on every movement.
+  if (driver) panUntil = t + 0.65;
+}
+canvas.onmousemove = (e) => {
+  if (document.pointerLockElement === canvas) mouseLook(e);
+};
 canvas.onpointermove = (e) => {
-  if (lookPointer !== e.pointerId || paused) return;
+  if (paused || radio.dial.open) return;
+  if (lookPointer !== e.pointerId) {
+    if (e.pointerType === "mouse" && document.pointerLockElement !== canvas)
+      mouseLook(e);
+    return;
+  }
   // A second mouse button changes a held pointer via pointermove.
   if (e.pointerType === "mouse" && e.button === 0 && e.buttons & 1) fire();
+  if (document.pointerLockElement === canvas) return;
   turnCamera(e.clientX - lastX, e.clientY - lastY);
   lastX = e.clientX;
   lastY = e.clientY;
@@ -1927,10 +1954,13 @@ function frame(now: number) {
     (lastGun ? 0.21 : 0.115) *
     Math.min(1, age / 0.033) *
     Math.exp(-Math.max(0, age - 0.033) / (lastGun ? 0.084 : 0.046));
+  // Keep the same over-the-shoulder sightline at every walk distance.
+  const distance = view.distance;
+  const shoulder = innerWidth < innerHeight ? 1 : 0.62;
   const d = driver
-      ? 6.96
-      : 2.05 - (innerWidth < innerHeight ? 1.05 : 1.43) * focus,
-    h = driver ? 2.73 : 1.65;
+      ? distance.drive
+      : distance.walk + (shoulder - distance.walk) * focus,
+    h = driver ? distance.height : 1.65;
   const side = driver ? 0 : clamp((0.7 * innerWidth) / innerHeight, 0.36, 0.54);
   const offset = cameraOffset.set(
     sin(yaw) * d + cos(yaw) * side,

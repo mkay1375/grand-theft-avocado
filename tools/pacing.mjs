@@ -30,7 +30,9 @@ const server = await createServer({
             const p = Vector3.TransformCoordinates(bottom, world);
             gap = Math.max(gap, Math.abs(p.y - terrain.height(p.x, p.z)));
           }
+          const subject = (driver ?? player).body.position;
           return { car: hero.body.position.z, camera: z, gap, count: axles.length,
+            distance: (x - subject.x) * sin(look) + (z - subject.z) * cos(look),
             eye: y - 2.73 - terrain.height(x, z),
             road: hero.body.rotation.x, cabin: hero.chassis.rotation.x,
             pitch: Math.asin(-hero.chassis.computeWorldMatrix(true).m[9]) };
@@ -105,6 +107,27 @@ try {
     recover();
     return { moving, hill, close, parked: [1, 8, 20, 27].map(sample) };
   });
+  const distances = await page.evaluate(() => {
+    const { sample, recover } = window.pacing;
+    recover();
+    const press = (code) =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { code }));
+    const cycle = () =>
+      Array.from({ length: 3 }, () => {
+        const { distance } = sample(17);
+        press("KeyV");
+        return distance;
+      });
+    const driving = cycle();
+    press("KeyF");
+    const walking = cycle();
+    recover();
+    return { driving, walking };
+  });
+  for (const [normal, far, close] of Object.values(distances)) {
+    assert(close < normal && normal < far, JSON.stringify(distances));
+  }
+  console.log("Camera distances (normal, far, close)", distances);
   const swipe = await page.evaluate(() => {
     const { view, sample } = window.pacing;
     const game = document.querySelector("#game");

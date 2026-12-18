@@ -6,7 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <link rel="icon" href="data:," />
+    <meta name="theme-color" content="#171c20" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
     <link rel="stylesheet" href="./src/style.css" />
     <title>Grand Theft Avocado • Tehran</title>
   </head>
@@ -204,15 +207,47 @@
           <button id="travel" disabled>Fast travel</button>
           <button id="clear-pin" disabled>Clear</button>
         </div>
-        <button id="resume">Resume</button>
+        <div class="play-actions">
+          <button id="resume">Resume</button>
+          <button id="fullscreen" hidden aria-keyshortcuts="G">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5" />
+            </svg>
+            <span>Full screen</span>
+          </button>
+        </div>
         <div class="touch-actions">
           <button id="recover">Recover car</button>
           <button id="sound">Sound on</button>
+        </div>
+        <div class="camera-setting">
+          <span id="distance-label">Camera distance</span>
+          <div
+            class="presets"
+            id="distance"
+            role="radiogroup"
+            aria-labelledby="distance-label"
+            aria-keyshortcuts="V"
+          >
+            <label
+              ><input type="radio" name="distance" value="close" />Close</label
+            >
+            <label
+              ><input
+                type="radio"
+                name="distance"
+                value="normal"
+                checked
+              />Normal</label
+            >
+            <label><input type="radio" name="distance" value="far" />Far</label>
+          </div>
         </div>
         <details id="graphics">
           <summary>Graphics <span id="current-quality"></span></summary>
           <div
             id="quality"
+            class="presets"
             role="radiogroup"
             aria-label="Graphics quality"
             aria-describedby="quality-info"
@@ -243,14 +278,15 @@
             <b>Arrow keys</b>Pan the map<b>+ / −</b>Zoom in or
             out<b>Enter</b>Mark map center<b>Home</b>Fit whole map
             <b>W A S D</b>Drive or walk<b>Space / Shift</b>Handbrake /
-            Sprint<b>B</b>Honk to clear the way<b>F</b>Enter or exit car<b
-              >Two-finger swipe</b
-            >Look or aim on trackpad<b>Right drag</b>Look or aim with mouse<b
-              >1 / 2</b
-            >Switch pistols on foot<b>Click</b>Fire on foot<b>E</b>Buy or
-            repair<b>Q in car</b>Change station · Hold to choose<b>Q on foot</b
-            >Use kit<b>R</b>Recover at Shariati<b>M</b>Sound on / off<b
-              >Esc / H</b
+            Sprint<b>B</b>Honk to clear the way<b>F</b>Enter or exit
+            car<b>G</b>Toggle full screen<b>V</b>Cycle camera distance<b
+              >Mouse move</b
+            >Look in full screen<b>Two-finger swipe</b>Look or aim on trackpad<b
+              >Right drag</b
+            >Look or aim with mouse<b>1 / 2</b>Switch pistols on
+            foot<b>Click</b>Fire on foot<b>E</b>Buy or repair<b>Q in car</b
+            >Change station · Hold to choose<b>Q on foot</b>Use
+            kit<b>R</b>Recover at Shariati<b>M</b>Sound on / off<b>Esc / H</b
             >Pause or resume
           </div>
           <p class="touch-help">
@@ -273,6 +309,7 @@
             Reset waypoint, route, rial balance, first aid kit and city damage
           </button>
         </details>
+        <button id="install" hidden>Install game</button>
         <footer>
           Map data ©
           <a href="https://www.openstreetmap.org/copyright" target="_blank"
@@ -319,6 +356,7 @@
     </div>
     <script type="module">
       import "./src/graphicsMenu.ts";
+      import "./src/install.ts";
 
       import("./src/main.ts").catch((error) => {
         const load = document.getElementById("load");
