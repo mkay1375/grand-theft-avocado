@@ -28,6 +28,88 @@ class Spring {
   }
 }
 
+type VerticalSweep = (from: number, to: number) => number | undefined;
+
+// Project the actual displacement onto both four-wheel support planes.
+// A crest releases the car when following the road would require more
+// downward acceleration than gravity. Using the same displacement on both
+// planes prevents braking or hitting a wall on a steady grade from launching it.
+class Flight {
+  sweep?: VerticalSweep;
+  aboveRoad = false;
+  onObstacle = false;
+  y = 0;
+  pitch = 0;
+  roll = 0;
+  speed = 0;
+  private x = 0;
+  private z = 0;
+  private gradeX = 0;
+  private gradeZ = 0;
+  private slopeRate = 0;
+
+  step(dt: number, body: TransformNode, tilt: number, bank: number) {
+    const { x, y, z } = body.position;
+    const a = body.rotation.y;
+    const sin = Math.sin(a),
+      cos = Math.cos(a);
+    const dx = x - this.x,
+      dz = z - this.z;
+    const gravity = 9.81;
+    if (!dt) this.aboveRoad = false;
+    this.onObstacle = false;
+    this.x = x;
+    this.z = z;
+    const along = Math.tan(tilt),
+      across = Math.tan(bank) / Math.cos(tilt);
+    const gx = across * cos - along * sin;
+    const gz = -across * sin - along * cos;
+    const rise = this.gradeX * dx + this.gradeZ * dz;
+    const roadRise = gx * dx + gz * dz;
+    const drop = rise - roadRise;
+    // Allow 0.1 mm per tick for numerical noise at the edge of a curve.
+    if (dt && !this.aboveRoad && drop > gravity * dt * dt + 0.0001) {
+      this.aboveRoad = true;
+      this.speed = rise / dt;
+      // Aim along the chord from takeoff to the current position. Its
+      // grade changes at half the rate of the instantaneous velocity,
+      // which keeps the nose from diving into the landing slope.
+      this.slopeRate =
+        (0.5 * gravity * dt * (dx * sin + dz * cos)) / (dx * dx + dz * dz);
+    }
+    this.gradeX = gx;
+    this.gradeZ = gz;
+    if (this.aboveRoad) {
+      const next = Math.max(y, this.y + (this.speed - 0.5 * gravity * dt) * dt);
+      const stop = this.sweep?.(this.y, next);
+      if (stop !== undefined && stop > y) {
+        // A roof supports the car until it drives off the edge. A hit
+        // from below only cancels the ascent. Recheck support next tick.
+        this.onObstacle = next < this.y;
+        this.y = stop;
+        this.speed = this.slopeRate = 0;
+        if (this.onObstacle) this.pitch = this.roll = 0;
+        return;
+      }
+      if (next > y) {
+        this.y = next;
+        this.speed -= gravity * dt;
+        this.pitch = Math.atan(Math.tan(this.pitch) + this.slopeRate * dt);
+        return;
+      }
+      // Use the surface velocity on impact, independent of how far
+      // through this tick the tyres touched down.
+      this.speed = roadRise / dt;
+    } else {
+      this.speed = dt ? (y - this.y) / dt : 0;
+    }
+    this.aboveRoad = false;
+    this.y = y;
+    this.pitch = tilt;
+    this.roll = bank;
+  }
+}
+
 type Wheel = {
   pivot: TransformNode;
   level: number;
@@ -49,12 +131,15 @@ export function suspension(
   const base = corners[2].z - corners[0].z;
   const frontTrack = corners[1].x - corners[0].x;
   const rearTrack = corners[3].x - corners[2].x;
+  const flight = new Flight();
+  const floors = new Float64Array(4);
   const current = new Float64Array(4),
     previous = new Float64Array(4);
   const heave = new Spring(),
     pitch = new Spring(),
     roll = new Spring();
-  let lastY = 0,
+  let clearance = 0,
+    airborne = false,
     lastSpeed = 0,
     ready = false;
   let level = wheels[0].level;
@@ -93,6 +178,7 @@ export function suspension(
         x + side * ca + along * sa,
         z + along * ca - side * sa,
       );
+      floors[i] = floor;
       const gap = floor - y - (wheel.x * sr * cp - wheel.z * sp);
       previous[i] = current[i];
       // Project the vertical gap onto the suspension axis (local +Y).
@@ -109,6 +195,9 @@ export function suspension(
           (current[3] - current[2]) / rearTrack) /
           2,
       );
+    flight.step(ready ? dt : 0, body, tilt, bank);
+    clearance = flight.y - y;
+    airborne = flight.aboveRoad && !flight.onObstacle;
     if (!ready) {
       previous.set(current);
       heave.reset(lift);
@@ -119,14 +208,40 @@ export function suspension(
     } else {
       // Solve heave relative to the moving road. Only a change of vertical
       // speed loads the springs, so climbing at steady speed adds no sag.
-      const speed = (y - lastY) / dt;
-      heave.speed -= (speed - lastSpeed) * cp * cr;
-      lastSpeed = speed;
-      heave.step(dt, lift, -Math.abs(acceleration) * 0.0009, 15, 0.055);
-      pitch.step(dt, tilt, acceleration * 0.00155, 17, 0.05);
-      roll.step(dt, bank, lean, 18, 0.065);
+      if (flight.aboveRoad) {
+        // The axles unload in free fall. Only the change of velocity on
+        // contact compresses the springs, with travel limited by the stops.
+        if (flight.onObstacle) heave.speed -= flight.speed - lastSpeed;
+        heave.step(dt, 0, 0, 15, 0.055);
+        pitch.step(dt, flight.pitch, 0, 17, 0.05);
+        roll.step(dt, flight.roll, 0, 18, 0.065);
+        body.position.y = flight.y;
+        // Ease the axles back into the road plane near touchdown. Reuse
+        // the four samples and limit extension so tyres leave the ground.
+        const weight = Math.min(1, clearance / 0.18);
+        const px = flight.onObstacle ? 0 : p + (pitch.value - p) * weight;
+        const rz = flight.onObstacle ? 0 : r + (roll.value - r) * weight;
+        body.rotation.x = px;
+        body.rotation.z = rz;
+        const side = Math.sin(rz) * Math.cos(px),
+          along = Math.sin(px);
+        const up = Math.cos(px) * Math.cos(rz);
+        const droop = 0.055;
+        for (let i = 0; i < 4; i++) {
+          const gap =
+            floors[i] - flight.y - (corners[i].x * side - corners[i].z * along);
+          current[i] = flight.onObstacle ? 0 : Math.max(-droop, gap * up);
+          // A shallow crest can unload the springs without losing grip.
+          if (current[i] > -droop) airborne = false;
+        }
+      } else {
+        heave.speed -= (flight.speed - lastSpeed) * cp * cr;
+        heave.step(dt, lift, -Math.abs(acceleration) * 0.0009, 15, 0.055);
+        pitch.step(dt, tilt, acceleration * 0.00155, 17, 0.05);
+        roll.step(dt, bank, lean, 18, 0.065);
+      }
+      lastSpeed = flight.speed;
     }
-    lastY = y;
     present(0);
   }
 
@@ -134,5 +249,18 @@ export function suspension(
     ready = false;
     update(0, 0, 0, level);
   }
-  return { update, reset, present };
+  return {
+    update,
+    reset,
+    present,
+    setSweep(sweep: VerticalSweep) {
+      flight.sweep = sweep;
+    },
+    get clearance() {
+      return clearance;
+    },
+    get airborne() {
+      return airborne;
+    },
+  };
 }

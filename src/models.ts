@@ -45,7 +45,7 @@ export type Visual = {
   updateBrokenWheels?: (dt: number) => void;
   restoreWheels?: () => void;
   resetSuspension?: () => void;
-  presentSuspension?: (back: number) => void;
+  suspension?: ReturnType<typeof suspension>;
   model: string;
   animate: (pose: Pose) => void;
 };
@@ -110,7 +110,7 @@ function vehicleBody(name: string) {
     .flat(0, 0.043, 0, 3.61, 6.58)
     .mesh(contactMat, false, false, "contact");
   shade.parent = body;
-  return body;
+  return { body, shade };
 }
 function instance(file: string, parent: TransformNode) {
   const model = assets
@@ -186,7 +186,7 @@ function seated(seat: TransformNode, player: boolean) {
 let plates: ReturnType<typeof texture>;
 export function car(hex: string, index = 8, police = false): Visual {
   const [file, name, sx, sy, sz, mass, power, grip] = types[index];
-  const body = vehicleBody(name),
+  const { body, shade } = vehicleBody(name),
     chassis = new TransformNode("suspension", scene);
   chassis.parent = body;
   const { root } = instance(file, chassis);
@@ -357,8 +357,10 @@ export function car(hex: string, index = 8, police = false): Visual {
     resetSuspension() {
       previous = 0;
       ride.reset();
+      shade.position.y = 0;
+      shade.isVisible = true;
     },
-    presentSuspension: ride.present,
+    suspension: ride,
     model: police ? "PATROL" : name,
     animate({ time, dt, v, brake, handbrake, steer, distance, occupant }) {
       selectLevel(levels.length ? Math.min(detail(distance), 2) : -1);
@@ -372,6 +374,10 @@ export function car(hex: string, index = 8, police = false): Visual {
       const roll =
         -lateral * (file === "suv" || file === "pickup" ? 0.0045 : 0.0028);
       ride.update(dt, accel, roll, level);
+      // The contact patch is parented to the car. Sun shadows still cast
+      // onto the pavement when the tyres are off the ground.
+      shade.position.y = -ride.clearance;
+      shade.isVisible = !ride.airborne && ride.clearance < 0.18;
 
       // Ackermann steering. Each tyre traces a different circle about the
       // turn centre, including the GT's larger rear wheels. Keep LODs in sync.

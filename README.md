@@ -127,6 +127,8 @@ Older saves keep the same number of checkpoint rewards, including partial reward
 
 The green percentage under the speedometer shows the local grade in the direction of travel. Positive values indicate a climb. At rest it reads the slope ahead, and in reverse it reads the slope behind. A 6% climb gains 6 m per 100 horizontal metres. Gravity affects acceleration, coasting and braking. A stopped car holds its position.
 
+Carry speed over a crest to jump. Slow passes and dips keep the tyres on the road. Once all four wheels lift, the car keeps its momentum. Steering, throttle and braking have no effect until a tyre touches down. The same rules apply to traffic and patrol cars.
+
 ## Build and test
 
 ```sh
@@ -178,7 +180,7 @@ npm run preview
 
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
 
-The curve, suspension and camera tests cover steady climbs, crests, dips, tyre contact, spring settling and terrain seams. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals and the first frame after recovery.
+The curve, suspension and camera tests cover steady climbs, crests, dips, tyre contact, spring settling and terrain seams. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals, an airborne pass over a second Shariati crest, mid-air controls, landing compression and recovery during the jump.
 
 The view test checks the production site under the GitHub Pages subpath with a temporary Chrome profile. It verifies installability, offline launch and retry, full screen with and without pointer lock, menu interaction and camera preference persistence.
 
@@ -216,7 +218,7 @@ The playable footprint comprises 206 squares of 2 × 2 km. It covers all 22 Open
 
 The terrain rises about 40 m from the starting car on Shariati Street to Tajrish Square. Streets, sidewalks, buildings and actors share one height field. The game keeps the original elevations at real scale and joins adjacent grades with short parabolic curves along each grid axis. Each transition spans 6–12 m depending on the change in grade. This rounds sharp crests and dips locally while preserving steady slopes. Gravity and the speedometer use the height difference between points one metre ahead and behind the vehicle. The source measures terrain at roughly 25 × 31 m intervals here. Short ramps, bridges, tunnels and road camber are unresolved, and local terrain can be steeper than the paved road. Rapier resolves horizontal movement and the game sets each actor's elevation after each physics step.
 
-Each wheel samples the road at its own contact point. Damped springs control vertical movement, pitch and roll at 60 Hz. All levels of detail share the same four samples. The chase camera smooths its height and aim independently along the line of sight, so changing cars, recovering and fast travel never carry over motion from the previous location.
+Each wheel samples the road at its own contact point. Damped springs control vertical movement, pitch and roll at 60 Hz. All levels of detail share the same four samples. The suspension compares the grades under the wheels along the actual displacement each tick. Where the ground drops away faster than gravity, the vehicle carries its vertical speed into free fall under 9.81 m/s². Rapier resolves horizontal motion first. During jumps the game also sweeps the car’s collision box vertically to catch low obstacles and overhead surfaces. The wheels extend to their travel limits and the springs absorb the change in vertical speed on landing. The chase camera smooths its height and aim independently along the line of sight, so changing cars, recovering and fast travel never carry over motion from the previous location.
 
 ## Map streaming
 
