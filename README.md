@@ -27,7 +27,7 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 
 - **Driving** — Steer with the left stick while holding Gas. Hold Brake to stop and reverse, or use Drift for the handbrake. Tap Exit at low speed.
 - **Services** — Tap the offer near a shop or garage. Tap the first aid kit on foot to use it.
-- **On foot** — Move with the stick and push to the edge to sprint. Tap Swap to switch blasters. Hold Fire and drag to aim while firing. Tap Enter near a car.
+- **On foot** — Move with the stick and push to the edge to sprint. Tap Swap to switch pistols. Hold Fire and drag to aim while firing. Tap Enter near a car.
 
 ## Keyboard and mouse
 
@@ -48,6 +48,8 @@ Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the
 | H / Escape | Map, controls, save reset and pause |
 
 ## Gameplay and saves
+
+Pulse is a compact pistol with a quick follow-up shot. Nova has a longer slide, heavier recoil and more damage per hit. Drag to bring the camera over your shoulder. The crosshair shows where you're aiming, but cover in front of the barrel can block a shot. The camera settles back after firing.
 
 The lime bar shows player health and the blue bar shows vehicle condition while driving. Both hold 200 HP at full strength. Pedestrians, traffic and police retain 100 HP. A fresh car starts at full strength. If you hit or shoot a car before taking it, it keeps that damage. Getting in or out preserves the health percentage. After 10 seconds without taking damage, the player heals 10 HP per second up to 60 HP. Cars need repairs.
 
@@ -103,6 +105,7 @@ node tools/pedestrians.mjs
 node tools/shadows.mjs
 node tools/fades.mjs
 node tools/destruction.mjs
+node tools/gunfire.mjs
 node tools/visuals.mjs
 node tools/drive.mjs
 node tools/drive.mjs --mobile
@@ -121,6 +124,8 @@ The curve, suspension and camera tests cover steady climbs, crests, dips, tyre c
 The loading test delays required files and simulates a failed download before a reload. The progress bar reflects completed map, model, physics and rendering work. It reaches 100% when the scene is playable. Additional traffic downloads in the background.
 
 The mobile test uses Chrome touch emulation against the production build in portrait and landscape. The police test checks collision penalties, pursuit range, tracking time and wanted level decay. The pedestrian, shadow and fade tests use temporary Vite development servers to check sidewalk clearance, shadow alignment through turns, and spawn and recovery transitions.
+
+The gunfire test checks both pistols, recoil, shot timing, mute and pause, cover, terrain impacts, and the reuse of smoke, flashes, sparks and casings.
 
 The destruction test runs in desktop and touch browser contexts. It checks impact direction, original materials, collider removal, geometry reuse, and the number of active pieces during repeated collapses. It also checks vehicle explosions, visible flames, effect reuse and cleanup. The fades test also verifies wheel detachment and recovery.
 
