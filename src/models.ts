@@ -377,7 +377,7 @@ export function car(hex: string, index = 8, police = false): Visual {
       // The contact patch is parented to the car. Sun shadows still cast
       // onto the pavement when the tyres are off the ground.
       shade.position.y = -ride.clearance;
-      shade.isVisible = !ride.airborne;
+      shade.isVisible = !ride.airborne && ride.clearance < 0.18;
 
       // Ackermann steering. Each tyre traces a different circle about the
       // turn centre, including the GT's larger rear wheels. Keep LODs in sync.

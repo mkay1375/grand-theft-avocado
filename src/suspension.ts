@@ -28,20 +28,24 @@ class Spring {
   }
 }
 
+type VerticalSweep = (from: number, to: number) => number | undefined;
+
 // Project the actual displacement onto both four-wheel support planes.
 // A crest releases the car when following the road would require more
 // downward acceleration than gravity. Using the same displacement on both
 // planes prevents braking or hitting a wall on a steady grade from launching it.
 class Flight {
-  freeFall = false;
+  sweep?: VerticalSweep;
+  aboveRoad = false;
+  onObstacle = false;
   y = 0;
   pitch = 0;
   roll = 0;
+  speed = 0;
   private x = 0;
   private z = 0;
   private gradeX = 0;
   private gradeZ = 0;
-  speed = 0;
   private slopeRate = 0;
 
   step(dt: number, body: TransformNode, tilt: number, bank: number) {
@@ -52,7 +56,8 @@ class Flight {
     const dx = x - this.x,
       dz = z - this.z;
     const gravity = 9.81;
-    if (!dt) this.freeFall = false;
+    if (!dt) this.aboveRoad = false;
+    this.onObstacle = false;
     this.x = x;
     this.z = z;
     const along = Math.tan(tilt),
@@ -63,8 +68,8 @@ class Flight {
     const roadRise = gx * dx + gz * dz;
     const drop = rise - roadRise;
     // Allow 0.1 mm per tick for numerical noise at the edge of a curve.
-    if (dt && !this.freeFall && drop > gravity * dt * dt + 0.0001) {
-      this.freeFall = true;
+    if (dt && !this.aboveRoad && drop > gravity * dt * dt + 0.0001) {
+      this.aboveRoad = true;
       this.speed = rise / dt;
       // Aim along the chord from takeoff to the current position. Its
       // grade changes at half the rate of the instantaneous velocity,
@@ -74,8 +79,18 @@ class Flight {
     }
     this.gradeX = gx;
     this.gradeZ = gz;
-    if (this.freeFall) {
-      const next = this.y + (this.speed - 0.5 * gravity * dt) * dt;
+    if (this.aboveRoad) {
+      const next = Math.max(y, this.y + (this.speed - 0.5 * gravity * dt) * dt);
+      const stop = this.sweep?.(this.y, next);
+      if (stop !== undefined && stop > y) {
+        // A roof supports the car until it drives off the edge. A hit
+        // from below only cancels the ascent. Recheck support next tick.
+        this.onObstacle = next < this.y;
+        this.y = stop;
+        this.speed = this.slopeRate = 0;
+        if (this.onObstacle) this.pitch = this.roll = 0;
+        return;
+      }
       if (next > y) {
         this.y = next;
         this.speed -= gravity * dt;
@@ -88,7 +103,7 @@ class Flight {
     } else {
       this.speed = dt ? (y - this.y) / dt : 0;
     }
-    this.freeFall = false;
+    this.aboveRoad = false;
     this.y = y;
     this.pitch = tilt;
     this.roll = bank;
@@ -182,7 +197,7 @@ export function suspension(
       );
     flight.step(ready ? dt : 0, body, tilt, bank);
     clearance = flight.y - y;
-    airborne = flight.freeFall;
+    airborne = flight.aboveRoad && !flight.onObstacle;
     if (!ready) {
       previous.set(current);
       heave.reset(lift);
@@ -193,9 +208,10 @@ export function suspension(
     } else {
       // Solve heave relative to the moving road. Only a change of vertical
       // speed loads the springs, so climbing at steady speed adds no sag.
-      if (flight.freeFall) {
+      if (flight.aboveRoad) {
         // The axles unload in free fall. Only the change of velocity on
         // contact compresses the springs, with travel limited by the stops.
+        if (flight.onObstacle) heave.speed -= flight.speed - lastSpeed;
         heave.step(dt, 0, 0, 15, 0.055);
         pitch.step(dt, flight.pitch, 0, 17, 0.05);
         roll.step(dt, flight.roll, 0, 18, 0.065);
@@ -203,19 +219,20 @@ export function suspension(
         // Ease the axles back into the road plane near touchdown. Reuse
         // the four samples and limit extension so tyres leave the ground.
         const weight = Math.min(1, clearance / 0.18);
-        const px = p + (pitch.value - p) * weight;
-        const rz = r + (roll.value - r) * weight;
+        const px = flight.onObstacle ? 0 : p + (pitch.value - p) * weight;
+        const rz = flight.onObstacle ? 0 : r + (roll.value - r) * weight;
         body.rotation.x = px;
         body.rotation.z = rz;
         const side = Math.sin(rz) * Math.cos(px),
           along = Math.sin(px);
         const up = Math.cos(px) * Math.cos(rz);
+        const droop = 0.055;
         for (let i = 0; i < 4; i++) {
           const gap =
             floors[i] - flight.y - (corners[i].x * side - corners[i].z * along);
-          current[i] = Math.max(-0.055, gap * up);
+          current[i] = flight.onObstacle ? 0 : Math.max(-droop, gap * up);
           // A shallow crest can unload the springs without losing grip.
-          if (current[i] > -0.055) airborne = false;
+          if (current[i] > -droop) airborne = false;
         }
       } else {
         heave.speed -= (flight.speed - lastSpeed) * cp * cr;
@@ -236,6 +253,9 @@ export function suspension(
     update,
     reset,
     present,
+    setSweep(sweep: VerticalSweep) {
+      flight.sweep = sweep;
+    },
     get clearance() {
       return clearance;
     },

@@ -66,6 +66,27 @@ const server = await createServer({
             hero.v = 43;
             hero.rb.setLinvel(vec(-sin(look)*hero.v, -cos(look)*hero.v), true);
           },
+          obstacle(roof) {
+            this.crest();
+            // The GT passes under a beam on ascent or over a low wall
+            // on descent. Both would intersect its unconstrained arc.
+            const y = roof ? -12.95 : -12.25;
+            const block = world.createCollider(
+              R.ColliderDesc.cuboid(3, 0.1, roof ? 5 : 2.5)
+                .setTranslation(-10, y + (roof ? -0.1 : 0.1), roof ? 280 : 305),
+            );
+            let min = Infinity;
+            let touched = 0;
+            for (let i = 0; i < 110; i++) {
+              step(1 / 60);
+              const gap = hero.c.contactCollider(block, 0.15)?.distance;
+              if (gap === undefined) continue;
+              min = Math.min(min, gap);
+              if (gap < 0.003) touched++;
+            }
+            world.removeCollider(block, false);
+            return { min, touched, z: hero.z, clearance: hero.suspension.clearance };
+          },
           traffic() {
             this.start();
             place(hero, -15, 390, -0.05);
@@ -207,6 +228,24 @@ try {
     reset.car === 523 && reset.gap < 0.002 && !reset.airborne,
     "Recovery retained flight state",
   );
+  for (const roof of [false, true]) {
+    const result = await page.evaluate(
+      (roof) => window.pacing.obstacle(roof),
+      roof,
+    );
+    console.log(
+      roof ? "Landing on a low obstacle" : "Overhead clearance",
+      result,
+    );
+    assert(
+      result.min > -0.002 && result.touched > 0,
+      "Missed vertical collision",
+    );
+    assert(
+      result.z < 270 && result.clearance === 0,
+      "Car did not return to the road",
+    );
+  }
   const traffic = await page.evaluate(() => window.pacing.traffic());
   assert(
     traffic.every((p) => p.ticks > 15 && p.landed),

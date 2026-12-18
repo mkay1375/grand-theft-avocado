@@ -208,6 +208,27 @@ function spawn(
     fade: ai ? actorFade(model.body) : undefined,
     hp: ai ? npcHP : playerHP,
   };
+  // Rapier has already resolved X/Z. Sweep the same box along the
+  // remaining vertical segment during jumps, excluding the car itself.
+  model.suspension?.setSweep((from, to) => {
+    const dy = to - from;
+    if (!dy) return;
+    const hit = world.castShape(
+      c.translation(),
+      c.rotation(),
+      vec(0, 0, dy),
+      c.shape,
+      0.001,
+      1,
+      false,
+      undefined,
+      undefined,
+      c,
+    );
+    // A grazing side contact must not become a roof or ceiling.
+    if (hit && hit.normal1.y * Math.sign(dy) < -0.5)
+      return from + dy * hit.time_of_impact;
+  });
   actors.push(actor);
   hits.set(c.handle, actor);
   return actor;
