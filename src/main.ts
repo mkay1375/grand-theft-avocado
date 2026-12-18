@@ -11,6 +11,14 @@ import {
 } from "./render";
 import { Shape } from "./geometry";
 import { Motion } from "./motion";
+import {
+  npcHP,
+  playerHP,
+  recoveryFee,
+  regenerate,
+  rials,
+  transferHP,
+} from "./health";
 import { RideCamera } from "./rideCamera";
 import { phase, progress } from "./loading";
 import { createOverview } from "./overview";
@@ -167,7 +175,7 @@ function spawn(
     wait: 0,
     age: 0,
     fade: ai ? actorFade(model.body) : undefined,
-    hp: 100,
+    hp: ai ? npcHP : playerHP,
   };
   actors.push(actor);
   hits.set(c.handle, actor);
@@ -176,6 +184,7 @@ function spawn(
 const hero = spawn(-22, 523, -0.05, car("#e52617"), false);
 const player = spawn(0, 0, 0, person("#232933"), false);
 let driver: Actor | null = hero;
+let parked = hero;
 function enable(o: Actor, on: boolean) {
   o.active = on;
   o.body.setEnabled(on);
@@ -230,8 +239,9 @@ const cops = Array.from({ length: 5 }, () =>
 const people = Array.from({ length: 18 }, (_, i) => makePerson(i));
 for (const o of actors.slice(2)) enable(o, false);
 function assign(o: Actor, x: number, z: number, a: number) {
+  if (o === parked) parked = hero;
   place(o, x, z, a);
-  o.hp = 100;
+  o.hp = npcHP;
   o.ai = true;
   let n = closest(x - 19 * sin(a), z - 19 * cos(a), true);
   const dx = n.x - x,
@@ -276,7 +286,7 @@ function placePedestrian(o: Actor, path: Sidewalk, distance: number) {
   const dir = rand() < 0.5 ? -1 : 1;
   place(o, x, z, Math.atan2(-dir * path.dx, -dir * path.dz));
   o.walk = { path, dir };
-  o.hp = 100;
+  o.hp = npcHP;
 }
 // Seed both sidewalks ahead of the starting car.
 for (let i = 0; i < 8; i++) {
@@ -407,6 +417,7 @@ const reward = 500_000;
 let t = 0,
   policeTrackUntil = 0,
   lastPoliceContact = -Infinity,
+  lastHit = -Infinity,
   wanted = 0,
   cash = 1_250_000,
   msgUntil = 0,
@@ -500,13 +511,28 @@ function patrolAudio(f: Actor) {
   );
 }
 const keys = new Set<string>();
+function recoveryCost() {
+  if (failed) return 0;
+  // Getting out must not waive the fee. Compare both cars on the same
+  // scale, including the original car that recovery always restores.
+  const current = driver?.hp ?? transferHP(parked.hp, true);
+  const original = driver === hero ? hero.hp : transferHP(hero.hp, true);
+  return recoveryFee(cash, player.hp, Math.min(current, original));
+}
 function recover() {
+  const fee = recoveryCost();
+  if (fee) {
+    cash -= fee;
+    save();
+    updateBalance();
+  }
   followYaw = followPitch = 0;
   arrived = t;
   enable(player, false);
-  player.hp = 100;
-  hero.hp = 100;
+  player.hp = hero.hp = playerHP;
+  parked = hero;
   if (driver && driver !== hero) {
+    driver.hp = transferHP(driver.hp, false);
     driver.ai = true;
     enable(driver, false);
   }
@@ -524,7 +550,7 @@ function recover() {
   lastPoliceContact = -Infinity;
   loadPhysics(-22, 523);
   resetRoute();
-  message("Shariati Street");
+  message(fee ? "Shariati Street · −" + rials(fee) : "Shariati Street");
 }
 async function travelTo(target: Point, signal: AbortSignal) {
   const f = driver ?? player;
@@ -573,6 +599,8 @@ function enter() {
       o.steer = 0;
       place(player, x, z, o.a);
       player.body.rotation.y = o.a;
+      o.hp = transferHP(o.hp, false);
+      parked = o;
       driver = null;
       look = o.a;
       pitch = 0.09;
@@ -601,6 +629,8 @@ function enter() {
     }
     if (o.ai) crime(o.police ? 2 : 1);
     o.ai = false;
+    // Traffic starts full. Keep damage the player caused before getting in.
+    o.hp = transferHP(o.hp, true);
     driver = o;
     enable(player, false);
     look = o.a;
@@ -608,7 +638,8 @@ function enter() {
   }
 }
 function damage(o: Actor | Thing, amount: number) {
-  if (o.hp <= 0) return;
+  if (o.hp <= 0 || amount <= 0) return;
+  if (o === player || o === driver) lastHit = t;
   o.hp = Math.max(0, o.hp - amount);
   if (o.hp > 0) return;
   if ("kind" in o) {
@@ -799,6 +830,8 @@ function pause() {
   paused = !paused;
   releaseInput();
   if (paused) {
+    const fee = recoveryCost();
+    el("recover").textContent = fee ? "Recover · " + rials(fee) : "Recover car";
     menu.showModal();
     if (!path.length && !routePending) planRoute(driver ?? player);
     showMap();
@@ -1212,6 +1245,7 @@ function step(dt: number) {
         distance,
       });
     }
+  if (!failed) player.hp = regenerate(player.hp, t - lastHit, dt);
   fragments(dt);
 }
 let stage = 0,
@@ -1272,9 +1306,6 @@ el("reset").onclick = () => {
   } catch {}
   location.reload();
 };
-function rials(amount: number) {
-  return amount.toLocaleString("en-US") + " IRR";
-}
 function updateBalance() {
   el("cash").textContent = rials(cash);
   el("task").textContent =
@@ -1483,9 +1514,9 @@ function hud(f: Actor) {
     : gun
       ? "02   /   NOVA"
       : "01   /   PULSE";
-  el("life").style.transform = "scaleX(" + player.hp / 100 + ")";
+  el("life").style.transform = "scaleX(" + player.hp / playerHP + ")";
   el("armor").style.transform =
-    "scaleX(" + (driver ? driver.hp / 100 : 1) + ")";
+    "scaleX(" + (driver ? driver.hp / playerHP : 1) + ")";
   if (el("controls").dataset.mode !== String(!!driver)) {
     touch.setDriving(!!driver);
     el("controls").dataset.mode = String(!!driver);
