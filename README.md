@@ -129,7 +129,7 @@ Older saves keep the same number of checkpoint rewards, including partial reward
 
 The green percentage under the speedometer shows the local grade in the direction of travel. Positive values indicate a climb. At rest it reads the slope ahead, and in reverse it reads the slope behind. A 6% climb gains 6 m per 100 horizontal metres. Gravity affects acceleration, coasting and braking. A stopped car holds its position.
 
-Carry speed over a crest to jump. Slow passes and dips keep the tyres on the road. Once all four wheels lift, the car keeps its momentum. Steering, throttle and braking have no effect until a tyre touches down. The same rules apply to traffic and patrol cars. The first tyre to touch down triggers a single thump. Higher jumps and faster landings make it louder and deeper.
+Carry speed over a crest to jump. Slow passes and dips keep the tyres on the road. Once all four wheels lift, the car keeps its momentum. Steering, throttle and braking have no effect until a tyre touches down. The same rules apply to traffic and patrol cars. The first tyre to touch down triggers a single thump. Higher jumps and faster landings make it louder and deeper. The body pitches and rolls toward the landing surface, compresses over several frames and rebounds briefly while the tyres stay planted.
 
 ## Build and test
 

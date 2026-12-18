@@ -131,6 +131,7 @@ function traverse(speed, sign) {
   let launches = 0,
     compression = 0,
     peak = 0;
+  const response = [];
   for (let i = 0; (i * speed) / 60 < 110; i++) {
     const z = 20 - (i * speed) / 60;
     const floor = height(0, z);
@@ -160,6 +161,7 @@ function traverse(speed, sign) {
         assert(Math.abs(w.pivot.position.y - w.radius + 0.055) < 1e-8);
     } else if (air.length) {
       compression = Math.max(compression, -chassis.position.y);
+      if (!rig.clearance) response.push(chassis.position.y);
     }
   }
   assert.equal(rig.clearance, 0);
@@ -173,7 +175,7 @@ function traverse(speed, sign) {
     assert(Math.abs(acceleration + 9.81) < 1e-6, "Non-ballistic trajectory");
   }
   assert.equal(landings.length, launches, "Expected one thump per jump");
-  return { launches, peak, compression, force: landings[0] };
+  return { launches, peak, compression, force: landings[0], response };
 }
 assert.equal(traverse(11, 1).launches, 0, "Slow car left the road");
 assert.equal(traverse(42, -1).launches, 0, "Dip launched the car");
@@ -182,6 +184,17 @@ assert.equal(fast.launches, 1);
 const short = traverse(28, 1);
 assert(fast.peak > short.peak && fast.compression > 0.03);
 assert(fast.force > short.force, "Larger jump needs a stronger landing");
+assert(fast.compression > short.compression && fast.compression <= 0.075);
+for (const { response, compression } of [short, fast]) {
+  const bottom = response.indexOf(-compression);
+  assert(bottom >= 2 && bottom <= 6, "Springs bottomed out abruptly");
+  const rebound = Math.max(...response);
+  assert(rebound > 0.003 && rebound < compression / 4, "Uncontrolled rebound");
+  assert(
+    response.slice(36).every((y) => Math.abs(y) < 0.002),
+    "Cabin kept bouncing",
+  );
+}
 console.log(
   "Wheel contact, free fall, suspension travel, interpolation and reset passed",
 );

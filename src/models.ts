@@ -278,7 +278,7 @@ export function car(hex: string, index = 8, police = false): Visual {
     surfaceRotation = Quaternion.Identity();
   const localRotation = (shade.rotationQuaternion = Quaternion.Identity());
   let coverage = 1;
-  function projectShadow(clearance: number) {
+  function projectShadow(clearance: number, pitch = 0, roll = 0) {
     // Keep the patch attached for pooling and fades, but cancel the car's
     // airborne pose in local space so the patch follows the road beneath.
     if (!clearance) {
@@ -288,9 +288,7 @@ export function car(hex: string, index = 8, police = false): Visual {
       shade.visibility = coverage;
       return;
     }
-    const { x, z } = body.position;
     const yaw = body.rotation.y;
-    const { pitch, roll } = terrain.incline(x, z, yaw);
     Quaternion.FromEulerVectorToRef(body.rotation, inverse).conjugateInPlace();
     shade.position
       .set(0, -clearance, 0)
