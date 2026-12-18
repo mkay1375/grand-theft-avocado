@@ -1,4 +1,5 @@
 import { clamp } from "./city";
+import { wheelPixels } from "./wheel";
 
 export type Point = { x: number; z: number };
 
@@ -72,8 +73,16 @@ export function mapViewport(
 
   canvas.onwheel = (e) => {
     e.preventDefault();
-    const unit = e.deltaMode === 0 ? 1 : e.deltaMode === 1 ? 16 : height;
-    zoom(Math.exp(-clamp(e.deltaY * unit, -300, 300) / 300), screen(e));
+    const { dx, dy } = wheelPixels(e, canvas);
+    if (!e.ctrlKey && !e.metaKey && Math.abs(dx) > Math.abs(dy)) {
+      const rect = canvas.getBoundingClientRect();
+      return move(
+        view.x + (dx * width) / rect.width / view.scale,
+        view.z + (dy * height) / rect.height / view.scale,
+        view.scale,
+      );
+    }
+    zoom(Math.exp(-clamp(dy, -300, 300) / 300), screen(e));
   };
   const pointers = new Map<number, PointerEvent>();
   let tap: PointerEvent | undefined;

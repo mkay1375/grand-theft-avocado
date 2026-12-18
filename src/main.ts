@@ -39,6 +39,7 @@ import {
   type ServicePoint,
 } from "./servicePoints";
 import { RideCamera } from "./rideCamera";
+import { wheelPixels } from "./wheel";
 import { phase, progress } from "./loading";
 import { createOverview } from "./overview";
 import type { Point } from "./mapViewport";
@@ -406,7 +407,7 @@ let t = 0,
   pitch = 0.146,
   followYaw = 0,
   followPitch = 0,
-  drag = false,
+  panUntil = 0,
   paused = false,
   muted = false,
   failed = 0;
@@ -570,6 +571,7 @@ function recover() {
     save();
     updateBalance();
   }
+  panUntil = 0;
   followYaw = followPitch = 0;
   arrived = t;
   enable(player, false);
@@ -784,7 +786,7 @@ function releaseInput() {
   keys.clear();
   touch.clear();
   lookPointer = undefined;
-  drag = false;
+  panUntil = 0;
 }
 function toggleSound() {
   muted = !muted;
@@ -946,14 +948,23 @@ function turnCamera(dx: number, dy: number) {
   look -= dx * 0.005;
   pitch = clamp(pitch + dy * 0.003, -0.42, 0.51);
 }
+canvas.onwheel = (e) => {
+  if (paused || e.ctrlKey || e.metaKey) return;
+  e.preventDefault();
+  const { dx, dy } = wheelPixels(e, canvas);
+  if (!dx && !dy) return;
+  turnCamera(dx, dy);
+  // A trackpad swipe has no pointerup. Leave time to lift and swipe again
+  // before the chase camera eases back behind the car.
+  if (driver) panUntil = t + 0.65;
+};
 canvas.onpointerdown = (e) => {
-  if (drag || paused) return;
+  if (lookPointer !== undefined || paused) return;
   audio();
   canvas.setPointerCapture(e.pointerId);
   lookPointer = e.pointerId;
   lastX = e.clientX;
   lastY = e.clientY;
-  drag = true;
   if (!driver && e.pointerType === "mouse" && e.button === 0) fire();
 };
 canvas.oncontextmenu = (e) => e.preventDefault();
@@ -961,10 +972,7 @@ canvas.onpointerup =
   canvas.onpointercancel =
   canvas.onlostpointercapture =
     (e) => {
-      if (e.pointerId === lookPointer) {
-        lookPointer = undefined;
-        drag = false;
-      }
+      if (e.pointerId === lookPointer) lookPointer = undefined;
     };
 canvas.onpointermove = (e) => {
   if (lookPointer !== e.pointerId || paused) return;
@@ -1036,7 +1044,7 @@ function drive(o: Actor, dt: number) {
     vec(-sin(o.a) * f + cos(o.a) * side, -cos(o.a) * f - sin(o.a) * side),
     true,
   );
-  if (!drag) {
+  if (lookPointer === undefined && t >= panUntil) {
     followYaw = delta(o.a - look) * dt * 6;
     followPitch = (0.146 - pitch) * dt * 4;
     look += followYaw;
