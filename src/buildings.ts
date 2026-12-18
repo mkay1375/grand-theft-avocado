@@ -10,6 +10,7 @@ import type { Thing } from "./city";
 import { Shape, type Point } from "./geometry";
 import { surface, blend } from "./render";
 import type { Batch } from "./batches";
+import { CityGlow } from "./cityGlow";
 
 const plaster = "#e2d6c1",
   charcoal = "#282930";
@@ -455,6 +456,7 @@ export function buildings(
   windows.alpha = 0.28;
   const shells = new Map<number, Batch>(),
     details = new Map<number, Batch[]>();
+  const rooms = new Map<number, ReturnType<typeof surface>>();
   const roofs = elevations.map((_, style) =>
     [true, false].map((detailed) =>
       batch(
@@ -468,6 +470,8 @@ export function buildings(
     let b = shells.get(id);
     if (!b) {
       const mat = surface("facade" + id, "#ffffff", facade(id, count));
+      new CityGlow(mat, "RoomLights");
+      rooms.set(id, mat);
       shells.set(id, (b = batch(shell(count).mesh(mat), true)));
     }
     return b;
@@ -504,6 +508,14 @@ export function buildings(
       details.set(key, parts);
     }
     for (const b of details.get(key)!) b.add(o, w, h, d);
+  };
+
+  draw.illuminate = (night: number) => {
+    for (const [id, mat] of rooms) {
+      if (elevations[id % 4].kind === "office")
+        mat.emissiveColor.set(1.45 * night, 1.33 * night, 1.1 * night);
+      else mat.emissiveColor.set(2.1 * night, 1.03 * night, 0.36 * night);
+    }
   };
 
   const walls = new Map<number, Shape[]>(),

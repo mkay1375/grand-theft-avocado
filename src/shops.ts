@@ -10,6 +10,7 @@ import { blend, scene, surface } from "./render";
 import { graphics } from "./graphics";
 import { shopMix, storefronts } from "./shopMix";
 import { repairBay, wrench } from "./servicePoints";
+import { CityGlow } from "./cityGlow";
 
 // One reusable vertex buffer per visible district, not one draw per sign.
 // Positions, normals and UVs only change with the surrounding scenery.
@@ -31,8 +32,7 @@ class Fronts {
     this.mesh.isPickable = false;
     this.mesh.receiveShadows = true;
     this.mesh.material = this.material;
-    // Give softly lit displays a little self-illumination in deep shadows.
-    this.material.emissiveColor.set(0.18, 0.18, 0.18);
+    new CityGlow(this.material, "ShopLights");
     this.texture = new Texture(
       assetUrl(`shops/${district}-${graphics.rich ? "full" : "mobile"}.webp`),
       scene,
@@ -51,7 +51,14 @@ class Fronts {
     );
     this.texture.anisotropicFilteringLevel = graphics.rich ? 4 : 2;
     this.texture.wrapU = this.texture.wrapV = Texture.CLAMP_ADDRESSMODE;
-    this.material.emissiveTexture = this.material.albedoTexture = this.texture;
+    this.material.albedoTexture = this.texture;
+  }
+  illuminate(night: number) {
+    this.material.emissiveColor.set(
+      0.18 + 1.15 * night,
+      0.18 + 0.98 * night,
+      0.18 + 0.78 * night,
+    );
   }
   dispose() {
     this.mesh.dispose();
@@ -264,6 +271,9 @@ export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
         items.produce.add(center, sx, sy, sz);
     });
   }
+  visit.illuminate = (night: number) => {
+    for (const fronts of cached.values()) fronts.illuminate(night);
+  };
   visit.refresh = () => {
     const retry = performance.now();
     for (const fronts of cached.values())
