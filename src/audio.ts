@@ -180,6 +180,7 @@ export function createMix(ctx: BaseAudioContext) {
     voices.clear();
   }
   return {
+    master,
     horn,
     stopVoices,
     async loadSamples() {

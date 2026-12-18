@@ -1,6 +1,7 @@
 import type Hls from "hls.js";
 
 export type RadioStatus = "off" | "connecting" | "live" | "unavailable";
+export const radioRange = 40;
 
 export function createRadioStream(
   context: AudioContext,
@@ -20,7 +21,7 @@ export function createRadioStream(
     const inside = distance < 0;
     const gain = inside
       ? 0.58
-      : (0.25 * Math.max(0, 1 - distance / 40)) / (1 + distance / 5);
+      : (0.25 * Math.max(0, 1 - distance / radioRange)) / (1 + distance / 5);
     level.gain.setTargetAtTime(gain, context.currentTime, 0.06);
     filter.frequency.setTargetAtTime(
       inside ? 18000 : 940,

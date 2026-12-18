@@ -107,6 +107,10 @@ try {
   assert.equal(await page.evaluate(() => window.streams.length), 0);
   await press("Shift");
   await check(7);
+  await page.keyboard.down("q");
+  await page.waitForSelector("#radio-wheel[open]");
+  await page.keyboard.up("q");
+  await check(7);
   await press("f");
   await page.waitForSelector("#fire");
   await press("q");
