@@ -326,6 +326,52 @@ aside {
     linear-gradient(90deg, var(--lime) var(--pct), #ffffff59 var(--pct));
   min-width: 190px;
 }
+#tank:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 3px 7px;
+  color: #77e7ff;
+  background: #071926e0;
+  border-radius: 4px;
+  font-size: 15px;
+  line-height: 1;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+#tank svg {
+  width: 0.8em;
+}
+#tank i {
+  flex: 1;
+  height: 7px;
+  margin: 0 3px;
+  transform: skewX(-18deg);
+  background: linear-gradient(
+    90deg,
+    var(--cyan) var(--charge),
+    #ffffff30 var(--charge)
+  );
+  mask: repeating-linear-gradient(
+    90deg,
+    black 0 calc(10% - 2px),
+    transparent calc(10% - 2px) 10%
+  );
+}
+#charge {
+  width: 2.5em;
+}
+#tank.boosting {
+  color: white;
+  background: #064367f2;
+  box-shadow:
+    inset 0 0 0 1px var(--cyan),
+    0 0 12px #00adff75;
+}
+#tank.boosting i {
+  --cyan: #92faff;
+}
 #readings {
   display: flex;
   gap: 0.6em;
@@ -509,7 +555,7 @@ kbd:first-child {
   font-size: 24px;
   display: none;
 }
-@media (max-width: 900px), (max-height: 560px) {
+@media (max-width: 1000px), (max-height: 560px) {
   #controls {
     bottom: 12px;
     font-size: 0;
@@ -524,6 +570,8 @@ kbd:first-child {
     font-size: 12px;
     margin: 5px;
   }
+}
+@media (max-width: 900px), (max-height: 560px) {
   header,
   #radar {
     transform-origin: top left;
@@ -981,6 +1029,14 @@ footer {
   left: calc(var(--left) + 2.22 * var(--pad) + 10px);
   bottom: calc(var(--bottom) + 1.22 * var(--pad) + 8px);
 }
+#actions #nitro {
+  position: absolute;
+  right: calc(100% + 8px);
+  bottom: calc(0.11 * var(--pad));
+  color: #99efff;
+  border-color: var(--cyan);
+  background: #073354eb;
+}
 #actions #gas,
 #actions #fire {
   grid-area: 2 / 2;
@@ -993,6 +1049,7 @@ footer {
 }
 #touch button:active,
 #touch button.held,
+#actions #nitro.held,
 #actions #gas.held,
 #actions #fire.held {
   background: white;
@@ -1086,6 +1143,16 @@ footer {
   height: 5px;
   margin: 4px 0;
 }
+.touch #tank:not([hidden]) {
+  font-size: 12px;
+  padding: 2px 4px;
+  gap: 2px;
+  margin-top: 3px;
+}
+.touch #tank i {
+  height: 5px;
+  margin: 0;
+}
 .touch #readings {
   font-size: 13px;
   letter-spacing: 0.5px;
@@ -1133,6 +1200,13 @@ footer {
 .touch #diamond b {
   font-size: 12px;
   line-height: 14px;
+}
+@media (orientation: landscape) {
+  .touch:has(#touch:not(.walking)) #message {
+    max-width: calc(
+      100vw - 6.44 * var(--pad) - var(--left) - var(--right) - 36px
+    );
+  }
 }
 @media (orientation: portrait) {
   .touch #services {

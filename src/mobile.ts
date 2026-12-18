@@ -69,7 +69,15 @@ export function touchControls(actions: Actions) {
   }
 
   // Each finger owns its control until it lifts, even outside the button.
-  for (const id of ["stick", "gas", "brake", "handbrake", "horn", "fire"]) {
+  for (const id of [
+    "stick",
+    "gas",
+    "brake",
+    "handbrake",
+    "nitro",
+    "horn",
+    "fire",
+  ]) {
     const target = el(id);
     let x = 0,
       y = 0;

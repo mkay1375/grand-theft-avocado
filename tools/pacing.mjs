@@ -135,7 +135,7 @@ const server = await createServer({
             frame(prev + ms);
             if (!pose) throw Error("Missing draw");
             return { ...pose, ms, t, speed: hero.v, z: hero.z,
-              yaw: hero.a, airborne: hero.suspension.airborne,
+              yaw: hero.a, airborne: hero.suspension.airborne, charge: nitro.fraction,
               bodyY: hero.body.position.y, colliderY: hero.rb.translation().y,
               spring: hero.chassis.position.y,
               body: hero.body.position.z, physics: hero.rb.translation().z };
@@ -178,10 +178,13 @@ try {
     for (let i = 0; i < 200; i++) {
       const pose = sample(1000 / 120);
       jump.push(pose);
-      // Try steering, braking and using the handbrake in mid-air.
-      for (const key of ["KeyA", "KeyS", "Space"])
-        if (pose.airborne) keys.add(key);
-        else keys.delete(key);
+      // Alternate braking and boost while the wheels are off the road.
+      const inputs = i % 4 < 2 ? ["KeyW", "ShiftLeft"] : ["KeyS", "Space"];
+      keys.clear();
+      if (pose.airborne) {
+        keys.add("KeyA");
+        for (const key of inputs) keys.add(key);
+      }
     }
     window.pacing.crest();
     for (let i = 0; i < 90; i++) {
@@ -197,6 +200,10 @@ try {
     height,
     seconds: air.length / 120,
   });
+  assert(
+    air.every((p) => p.charge === 1),
+    "Used nitro in mid-air",
+  );
   assert(air.length > 60 && height > 0.45 && height < 1);
   assert(air.some((p) => p.lowest > 0.35 && p.eye > 0.15));
   assert(

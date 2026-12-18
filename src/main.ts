@@ -10,6 +10,7 @@ import { updateFragments } from "./fracture";
 import {
   scene,
   camera,
+  boostCamera,
   canvas,
   daylight,
   draw,
@@ -19,6 +20,8 @@ import {
 import { adjustQuality, showFps } from "./graphics";
 import { sidearms } from "./sidearms";
 import { gunfire, groundHit } from "./gunfire";
+import { nitroFlames } from "./nitroFlames";
+import { Nitro, speedLimit } from "./nitro";
 import { Motion } from "./motion";
 import { createMix, gear } from "./audio";
 import { createRadio } from "./radio";
@@ -575,6 +578,15 @@ function crime(n: number) {
   for (const p of people) if (p.active) p.panic = 6;
 }
 const keys = new Set<string>();
+const nitro = new Nitro();
+const flames = nitroFlames();
+function stopNitro() {
+  nitro.stop();
+  mix?.nitro(false);
+  keys.delete("ShiftLeft");
+  keys.delete("ShiftRight");
+  touch.release("nitro");
+}
 let hornUntil = 0;
 function honk() {
   if (!driver || failed || paused) return;
@@ -603,6 +615,7 @@ function updateAudio(f: Actor) {
   if (driver && !failed)
     mix.drive(Math.abs(f.v), f.handling!.power, underPower, tyreSlip);
   else mix.drive(0, 0, false, 0);
+  mix.nitro(nitro.active && !muted);
   mix.horn(!!hornUntil);
 }
 function recoveryCost() {
@@ -744,6 +757,7 @@ function enter() {
       parked = o;
       repair = shownOffer = undefined;
       stopHorn();
+      stopNitro();
       driver = null;
       updateRadio();
       panUntil = 0;
@@ -778,6 +792,7 @@ function enter() {
     o.ai = false;
     // Traffic starts full. Keep damage the player caused before getting in.
     o.hp = transferHP(o.hp, true);
+    stopNitro();
     driver = o;
     updateRadio();
     shownOffer = undefined;
@@ -806,6 +821,7 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
   }
   if (o === player || o === driver) {
     stopHorn();
+    stopNitro();
     // Capture the impact before the wreck coasts, and charge once even if
     // the player reloads or uses Recover during the fade.
     const fee = clamp(cash, 0, respawnPrice);
@@ -836,6 +852,8 @@ function silenceShots() {
   playing.clear();
 }
 function resetEffects() {
+  stopNitro();
+  boostCamera(0, false, false);
   clearExplosions();
   mix?.stopVoices();
   silenceShots();
@@ -934,6 +952,7 @@ function releaseInput() {
   radio.dial.cancel();
   queued = undefined;
   stopHorn();
+  stopNitro();
   keys.clear();
   touch.clear();
   lookPointer = undefined;
@@ -1188,11 +1207,15 @@ function hillResistance(o: Actor) {
   const grade = terrain.grade(o.x, o.z, -sin(o.a), -cos(o.a));
   return (9.81 * grade) / Math.hypot(1, grade);
 }
+const boostHeld = () => !!(down("ShiftLeft", "nitro") || down("ShiftRight"));
 let underPower = false,
   tyreSlip = 0,
   nextStep = 0;
 function drive(o: Actor, dt: number) {
-  const throttle = down("KeyW", "gas") - down("KeyS", "brake"),
+  // A single thumb can hold Nitro while the other steers.
+  const brake = down("KeyS", "brake"),
+    gas = down("KeyW", "gas") || Number(!brake && touch.held("nitro")),
+    throttle = gas - brake,
     hand = !!down("Space", "handbrake") || (!!repair && !throttle),
     steer = clamp(down("KeyA") - down("KeyD") - touch.x, -1, 1);
   const v = o.rb.linvel();
@@ -1216,9 +1239,20 @@ function drive(o: Actor, dt: number) {
   const direction = speed > 0.001 ? Math.sign(f) : throttle;
   const engine =
     braking || hand || !throttle ? 0 : thrust * (throttle < 0 ? 0.55 : 1);
-  const acceleration = engine - resistance - decel - direction * hill;
+  const boost = nitro.step(
+    dt,
+    boostHeld(),
+    throttle > 0 && !hand && !braking,
+    hand && f > 10 && Math.abs(side) > 1.5,
+  );
+  const acceleration =
+    engine * (boost ? 1.6 : 1) - resistance - decel - direction * hill;
   f = direction * Math.max(0, speed + acceleration * dt);
-  f = clamp(f, -10, 52);
+  // Ease back to the normal limiter without discarding momentum on release.
+  const limit = boost
+    ? speedLimit * 1.25
+    : Math.max(speedLimit, speed - 4 * dt);
+  f = clamp(f, -10, limit);
 
   // Smooth the rack and reduce lock with speed to bound cornering force.
   const lock = Math.atan(wheelbase / Math.hypot(4.5, (f * f) / grip));
@@ -1486,6 +1520,7 @@ function step(dt: number) {
     loadPhysics(f.x, f.z);
     populate(f);
   }
+  if (!driver && !failed) nitro.step(dt, false, false);
   let driving: ReturnType<typeof drive> | undefined;
   for (const o of actors) {
     o.wait -= dt;
@@ -1498,6 +1533,7 @@ function step(dt: number) {
       o.v = -v.x * sin(o.a) - v.z * cos(o.a);
       o.brake = false;
       if (o === driver && !failed) {
+        nitro.step(dt, boostHeld(), false);
         driving = v;
         underPower = false;
         tyreSlip = 0;
@@ -1550,6 +1586,7 @@ function step(dt: number) {
       p.walk.dir *= -1;
       q.walk.dir *= -1;
     }
+    if (other && driver) nitro.collision();
     if (!other || failed || (driver && "walk" in other && other.walk)) return;
     if (Math.abs(f.v) < 1 && !("police" in other && other.police)) return;
     const impact =
@@ -1650,6 +1687,7 @@ function step(dt: number) {
       });
       o.rb.setTranslation(vec(o.x, o.z, o.body.position.y), true);
     }
+  if (driver && !failed) nitro.passes(driver, cars);
   if (!failed) player.hp = regenerate(player.hp, t - lastHit, dt);
   advanceRepair(dt);
   fragments(dt);
@@ -1922,6 +1960,15 @@ function hud(f: Actor) {
     "--pct",
     (driver ? 8 + (km % 42) * 2 : 100) + "%",
   );
+  const tank = el("tank");
+  tank.hidden = !driver;
+  if (driver) {
+    const charge = Math.round(100 * nitro.fraction);
+    tank.setAttribute("aria-valuenow", String(charge));
+    tank.style.setProperty("--charge", charge + "%");
+    tank.classList.toggle("boosting", nitro.active);
+    el("charge").textContent = charge + "%";
+  }
   const grade = el("grade");
   grade.hidden = !driver;
   if (driver) {
@@ -1947,7 +1994,7 @@ function hud(f: Actor) {
     touch.setDriving(!!driver);
     el("controls").dataset.mode = String(!!driver);
     el("controls").innerHTML = driver
-      ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>B</kbd>Horn<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
+      ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>Shift</kbd>Nitro<kbd>B</kbd>Horn<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
       : "<kbd>WASD</kbd>Move<kbd>Click</kbd>Fire<kbd>F</kbd>Enter<kbd>H</kbd>Controls";
     el("cross").style.display = driver ? "none" : "block";
   }
@@ -2126,6 +2173,8 @@ function frame(now: number) {
     if (shot !== undefined)
       shoot(muzzle, cameraTarget.subtract(camera.position).normalize(), !!shot);
   }
+  boostCamera(dt, nitro.active, !!driver && !failed);
+  flames(nitro.active ? driver : null, time);
   moveSun(x, y, z, time);
   stream(x, z, t, sceneryChanged);
   updateBeams(x, z, failed ? null : (driver?.body ?? null));
