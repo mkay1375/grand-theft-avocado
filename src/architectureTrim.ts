@@ -36,7 +36,9 @@ function trim(district: number, variant: number) {
       width: number,
       depth: number,
       top = height,
-    ) => box(color, x, (top + base) / 2, depth / 2, width, top - base, depth);
+      bottom = base,
+    ) =>
+      box(color, x, (top + bottom) / 2, depth / 2, width, top - bottom, depth);
     // A projecting ribbon with a visible soffit and a mitred ridge.
     function pediment(
       x: number,
@@ -83,15 +85,16 @@ function trim(district: number, variant: number) {
         const columns =
           variant === 0 || variant === 3
             ? [7.71]
-            : [7.71, style === 0 ? 2.89 : 4.12];
+            : [7.71, style === 0 ? 2.89 : 4.17];
         for (const offset of columns) {
           const x = side * offset,
             w = offset === 7.71 ? 0.54 : 0.38;
           post(body, x, w, 0.81);
-          post(accent, x, 0.075, 0.853, height - 0.57);
-          box(body, x, base + 0.29, 0.48, w + 0.22, 0.58, 0.89);
-          box(body, x, height - 0.58, 0.49, w + 0.32, 0.42, 0.96);
-          box(accent, x, height - 0.83, 0.49, w + 0.21, 0.085, 0.92);
+          post(accent, x, 0.075, 0.853, height - 0.57, base + 0.29);
+          // Stagger the corner returns clear of the stonework on the next face.
+          box(body, x, base + 0.29, 0.48, w + 0.14, 0.58, 0.89);
+          box(body, x, height - 0.58, 0.49, w + 0.4, 0.42, 0.96);
+          box(accent, x, height - 0.83, 0.49, w + 0.16, 0.085, 0.92);
         }
       }
       box(accent, 0, height + 0.04, 0.49, 17.9, 0.12, 1.21);
@@ -127,18 +130,21 @@ function trim(district: number, variant: number) {
       const n = 5 + variant + (district % 3);
       const bottom = base + (variant === 4 ? storey : 0);
       const top = height + (district === 2 ? 1.42 : 0.34);
+      // Keep the slats clear of the masonry and stagger their edges
+      // from the balcony rails. Both ends sit inside the crossbars.
+      const pitch = 0.25;
       for (let j = 0; j < n; j++)
         box(
           j % 4 === 3 ? accent : body,
-          x + (j - (n - 1) / 2) * 0.245,
+          x + (j - (n - 1) / 2) * pitch,
           (top + bottom) / 2,
-          0.71,
+          0.75,
           0.14,
-          top - bottom,
-          1.12,
+          top - bottom - 0.26,
+          0.94,
         );
       for (const y of [bottom + 0.13, top - 0.13])
-        box(accent, x, y, 0.68, n * 0.245 + 0.33, 0.26, 1.3);
+        box(accent, x, y, 0.68, n * pitch + 0.33, 0.26, 1.3);
       post(accent, -side * 7.7, district === 4 ? 0.74 : 0.43, 0.89);
       for (let i = 2; i < levels; i += district === 13 ? 2 : 1)
         box(body, -side * 4, i * storey - 0.17, 0.51, 8.67, 0.21, 1.08);
@@ -150,7 +156,7 @@ function trim(district: number, variant: number) {
         const top = height + crown * (side > 0 ? 1 : 0.54 + variant * 0.13);
         const outer = side * 7.83;
         post(body, outer, 0.44, 1.03, top);
-        post(accent, outer, 0.17, 1.14, top);
+        post(accent, outer, 0.17, 1.14, top - 0.06, base + 0.06);
         if (district === 3 || variant % 2 === 0) {
           const x = side * (style === 0 ? 2.89 : 4.04);
           post(body, x, 0.24, 1.06, top - 0.12);
@@ -165,7 +171,7 @@ function trim(district: number, variant: number) {
       // Alternating masonry returns at the corners and stepped soldier
       // courses at the sills. Offset the vertical bond on each storey.
       for (const side of [-1, 1]) {
-        post(body, side * 7.68, 0.63, 0.7);
+        post(body, side * 7.68, 0.63, 0.66);
         for (let j = 1; j < levels; j++) {
           const y = j * storey;
           const long = (variant + j + district) % 2 === 0;
@@ -231,7 +237,7 @@ function trim(district: number, variant: number) {
           );
         }
       }
-      for (const y of [base + 0.09, height + 0.33])
+      for (const y of [base + 0.14, height + 0.33])
         box(accent, 0, y, 0.44, 16.24, 0.18, 0.7);
     } else {
       // Painted portal frames, metal flashing and recessed vent grilles.

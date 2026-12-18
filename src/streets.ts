@@ -192,12 +192,9 @@ function* pavementTile(left: number, top: number) {
   return shape;
 }
 
-// Indexed rows keep the long street segments close to the same curved
-// surface as the pavement. Shared world UVs also line up at intersections.
-const laneShade = Array.from({ length: 10 }, (_, i) => {
-  const wear = Math.abs(i / 10 - 0.5);
-  return 0.97 - 0.21 * Math.exp(-62 * (wear - 0.22) ** 2);
-});
+// Sample the two wheel tracks, centre and boundary of each lane. With
+// lanes up to 5 m wide, even a diagonal between rows stays under 2.4 m.
+const laneShade = [0.97, 0.78, 0.96, 0.78];
 function patch(
   shape: Shape,
   x: number,
@@ -207,8 +204,9 @@ function patch(
   width: number,
   length: number,
   lanes: number,
+  neighbours: Road[],
 ) {
-  const columns = lanes * 10;
+  const columns = lanes * laneShade.length;
   const rows = Math.ceil(length / 2);
   for (let j = 0; j <= rows; j++) {
     const along = length * (1 - j / rows);
@@ -220,7 +218,18 @@ function patch(
       shape.pos.push(u, 0, v);
       shape.normal.push(0, 1, 0);
       shape.uv.push(u / 6, v / 6);
-      const shade = i === 0 || i === columns ? 0.47 : laneShade[i % 10];
+      // Padded road ends and crossings overlap. Match both the world UVs
+      // and the tint across the entire overlapping triangle, so the depth
+      // test cannot alternate between a dark verge and a pale lane.
+      let shade = laneShade[i % laneShade.length];
+      for (const other of neighbours) {
+        // The furthest padded corner is hypot(0.5, asphaltOverhang) widths
+        // from the centreline. Include one triangle beyond that corner.
+        if (near(u, v, other) < 0.61 * other[4] + 2.4) {
+          shade = 0.9;
+          break;
+        }
+      }
       shape.colors.push(shade, shade, shade, 1);
       if (i && j) {
         const a = n - columns - 2;
@@ -294,6 +303,9 @@ export function streets() {
         }
       }
       const pad = asphaltOverhang * w;
+      const neighbours = roadsNear((x + u) / 2, (z + v) / 2, l / 2 + 20).filter(
+        (r) => r !== segment,
+      );
       patch(
         road,
         x - s * pad,
@@ -303,6 +315,7 @@ export function streets() {
         w,
         l + 2 * pad,
         w === 12 ? 3 : 2,
+        neighbours,
       );
       if (w < 10) continue;
       const lines = w === 12 ? [-2, 2] : [0];
@@ -311,9 +324,7 @@ export function streets() {
           stripe(i, Math.min(l, i + 3.1), j, 0.12, "#e8e4d7");
       if (l < 6) continue;
       yield;
-      const junctions = roadsNear((x + u) / 2, (z + v) / 2, l / 2 + 20).filter(
-        (r) => r !== segment && (!name || r[5] !== name),
-      );
+      const junctions = neighbours.filter((r) => !name || r[5] !== name);
       if (name === "Shariati Street") {
         stripe(0, l, 5.48, 0.14, "#efb63b", 0.018);
         stripe(0, l, -5.62, 0.12, "#e8e4d7");

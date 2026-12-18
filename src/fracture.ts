@@ -76,7 +76,10 @@ function parts(source: Mesh | Shape, kind: string, mast: boolean) {
   // mast, arm and fixture boxes together. Landmark models use quads.
   const wood = mesh && source.name === "branches";
   const stride = mast ? 36 : kind === "tree" ? (wood ? 3 : 12) : 6;
-  const middle = mesh ? source.getBoundingInfo().boundingBox.center.y : 0;
+  // Batch bounds cover the whole district. Split the original model locally.
+  const middle = mesh
+    ? (source.rawBoundingInfo ?? source.getBoundingInfo()).boundingBox.center.y
+    : 0;
   for (let i = 0; i < ids.length; i += stride) {
     let group = 0;
     if (mast) group = Math.min(2, i / 36);

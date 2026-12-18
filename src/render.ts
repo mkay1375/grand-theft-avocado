@@ -1,6 +1,7 @@
 import { assetUrl } from "./assets";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
+import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
@@ -30,7 +31,14 @@ export const mobile = matchMedia("(pointer: coarse)").matches;
 export const engine = new Engine(
   canvas,
   graphics.antialias,
-  { alpha: false, stencil: true, powerPreference: "high-performance" },
+  {
+    alpha: false,
+    stencil: true,
+    powerPreference: "high-performance",
+    // The western districts are over 20 km from the map origin. Subtract
+    // the eye before projection so millimetre gaps (e.g. plates) survive.
+    useLargeWorldRendering: true,
+  },
   false,
 );
 export const scene = new Scene(engine);
@@ -40,7 +48,8 @@ scene.skipPointerMovePicking =
   scene.skipPointerUpPicking =
     true;
 export const camera = new FreeCamera("chase", new Vector3(0, 2, 6), scene);
-camera.minZ = 0.08;
+// Give distant facade details and paint on the road more depth precision.
+camera.minZ = 0.32;
 camera.maxZ = 920;
 export function resize() {
   const ratio = Math.min(
@@ -110,6 +119,24 @@ if (shadow) {
   shadow.normalBias = texel * (resolution === 1024 ? 0.75 : 1.5);
   shadow.transparencyShadow = true;
   shadow.enableSoftTransparentShadow = true;
+  // Babylon renders an explicit caster list without frustum culling. Test
+  // against the sun's view, including off-camera objects that cast into it.
+  const casters: AbstractMesh[] = [];
+  const planes = Frustum.GetPlanes(shadow.getTransformMatrix());
+  shadow.getShadowMap()!.getCustomRenderList = (_, meshes, count) => {
+    if (!meshes) return null;
+    Frustum.GetPlanesToRef(shadow.getTransformMatrix(), planes);
+    casters.length = 0;
+    for (let i = 0; i < count; i++) {
+      const mesh = meshes[i];
+      if (
+        mesh.isEnabled() &&
+        (mesh.alwaysSelectAsActiveMesh || mesh.isInFrustum(planes))
+      )
+        casters.push(mesh);
+    }
+    return casters;
+  };
 }
 const right = Vector3.Cross(Vector3.Up(), sunlight).normalize();
 const vertical = Vector3.Cross(sunlight, right).normalize();
