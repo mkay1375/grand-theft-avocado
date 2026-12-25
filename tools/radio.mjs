@@ -20,7 +20,7 @@ try {
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("https://**", (route) => route.abort());
+  await page.route(/^https:/, (route) => route.abort());
   // Keep the real media lifecycle and Web Audio graph. Play a local loop
   // instead of contacting the broadcaster, including on Chrome without HLS.
   await page.addInitScript(() => {
@@ -167,7 +167,7 @@ try {
     route.fulfill({ contentType: "text/html", body: "<html></html>" }),
   );
   await hls.goto(server.resolvedUrls.local[0] + "radio-test");
-  await hls.route("https://**", (route) => {
+  await hls.route(/^https:/, (route) => {
     if (!route.request().url().endsWith(".m3u8")) return route.abort();
     return route.fulfill({
       headers: { "Access-Control-Allow-Origin": "*" },
