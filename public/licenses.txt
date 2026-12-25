@@ -118,8 +118,8 @@ https://polyhaven.com/a/precast_concrete_wall
 https://polyhaven.com/a/whitewashed_brick
 https://polyhaven.com/a/granite_wall
 
-Live car radio • IranSeda • https://radio.iranseda.ir/
-The browser streams the chosen station directly from IranSeda. No broadcast
+Live car radio • Sepehr • https://sepehrtv.ir/live
+The browser streams the chosen station directly from Sepehr. No broadcast
 recordings are included in the game.
 
 hls.js • https://github.com/video-dev/hls.js

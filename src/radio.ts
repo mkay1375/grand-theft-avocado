@@ -1,8 +1,8 @@
 import { createRadioDial } from "./radioDial";
 import { createRadioStream, radioRange, type RadioStatus } from "./radioStream";
 
-// IranSeda's audio-only HLS playlists. Persist the slug so reordering the
-// dial never changes a saved station or loads a URL supplied by storage.
+// Persist the slug so reordering the dial never changes a saved station
+// or loads a URL supplied by storage.
 const stations = [
   ["avaa", "آوا"],
   ["payam", "پیام"],
@@ -50,8 +50,10 @@ export function createRadio(unlock: () => void) {
   function tune(change = false) {
     if (!stream) return show(change && selected !== -1 ? "unavailable" : "off");
     const id = stations[selected]?.[0];
+    // Keep the original saved slug for آوا.
+    const channel = `radio${id === "avaa" ? "ava" : id}`;
     const url = audible()
-      ? `https://s4cdn3.iranseda.ir/liveedge/radio-${id}/playlist.m3u8`
+      ? `https://lb-cdn.sepehrtv.ir/securelive3/${channel}/${channel}.m3u8`
       : null;
     stream.tune(url, change);
   }
