@@ -20,10 +20,11 @@ try {
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("https://**", (route) => route.abort());
+  await page.route(/^https:/, (route) => route.abort());
   // Keep the real media lifecycle and Web Audio graph. Play a local loop
   // instead of contacting the broadcaster, including on Chrome without HLS.
   await page.addInitScript(() => {
+    window.MediaSource = window.ManagedMediaSource = undefined;
     window.streams = [];
     const src = Object.getOwnPropertyDescriptor(
       HTMLMediaElement.prototype,
@@ -45,7 +46,7 @@ try {
     };
   });
   const stations = [
-    "avaa",
+    "ava",
     "payam",
     "javan",
     "tehran",
@@ -66,12 +67,14 @@ try {
     const active = await page.evaluate(() =>
       window.streams
         .filter(({ media }) => media.hasAttribute("src"))
-        .map(({ url }) => new URL(url).pathname),
+        .map(({ url }) => url),
     );
     assert.deepEqual(
       active,
       status === "live"
-        ? [`/liveedge/radio-${stations[index]}/playlist.m3u8`]
+        ? [
+            `https://lb-cdn.sepehrtv.ir/securelive3/radio${stations[index]}/radio${stations[index]}.m3u8`,
+          ]
         : [],
     );
   }
@@ -82,6 +85,7 @@ try {
   for (let i = 0; i < stations.length; i++) {
     await press("q");
     await check(i);
+    if (i === 0) assert.equal(await saved(), "avaa");
   }
   await press("q");
   await check(-1);
@@ -153,6 +157,35 @@ try {
   assert.deepEqual(errors, []);
   console.log(
     "Muted, paused, reconnected and tuned by touch in both orientations",
+  );
+
+  // Exercise hls.js separately from the native audio test. The browser
+  // resolves relative fragments against the redirected playlist URL.
+  const hls = await browser.newPage();
+  const base = "https://lb-cdn.sepehrtv.ir/securelive3/radioava/";
+  await hls.route("**/radio-test", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<html></html>" }),
+  );
+  await hls.goto(server.resolvedUrls.local[0] + "radio-test");
+  await hls.route(/^https:/, (route) => {
+    if (!route.request().url().endsWith(".m3u8")) return route.abort();
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\naudio.ts?part=1\n#EXT-X-ENDLIST\n",
+    });
+  });
+  const fragment = hls.waitForRequest(/audio\.ts/);
+  await hls.evaluate(async (url) => {
+    Object.defineProperty(XMLHttpRequest.prototype, "responseURL", {
+      get: () => url.replace("lb-cdn", "s1-cdn"),
+    });
+    const { createRadioStream } = await import("/src/radioStream.ts");
+    const context = new AudioContext();
+    createRadioStream(context, context.destination, () => {}).tune(url);
+  }, base + "radioava.m3u8");
+  assert.equal((await fragment).url(), base + "audio.ts?part=1");
+  console.log(
+    "Requested redirected HLS fragments through Sepehr's load balancer",
   );
 } finally {
   await browser?.close();

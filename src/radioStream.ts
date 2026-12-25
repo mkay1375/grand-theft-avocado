@@ -97,18 +97,30 @@ export function createRadioStream(
     async function play(src: string) {
       input = context.createMediaElementSource(media);
       input.connect(filter);
-      if (media.canPlayType("application/vnd.apple.mpegurl")) {
-        media.src = src;
-      } else {
-        const { default: Hls } = await import("hls.js");
-        if (stop !== close) return;
-        if (!Hls.isSupported()) return fail();
-        player = new Hls({ backBufferLength: 10, enableWorker: false });
+      const { default: Hls } = await import("hls.js");
+      if (stop !== close) return;
+      if (Hls.isSupported()) {
+        const origin = new URL(src).origin;
+        player = new Hls({
+          backBufferLength: 10,
+          enableWorker: false,
+          // Sepehr redirects playlists to an edge that rejects direct
+          // cross-origin requests. Send relative segments through the same
+          // load balancer as the playlist, even after a redirect.
+          xhrSetup(xhr, url) {
+            const request = new URL(url);
+            xhr.open("GET", origin + request.pathname + request.search);
+          },
+        });
         player.on(Hls.Events.ERROR, (_, error) => {
           if (error.fatal) fail();
         });
         player.attachMedia(media);
         player.loadSource(src);
+      } else if (media.canPlayType("application/vnd.apple.mpegurl")) {
+        media.src = src;
+      } else {
+        return fail();
       }
       await media.play();
     }

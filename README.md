@@ -79,7 +79,7 @@ Tap Q in a car to cycle through Ava, Payam, Javan, Tehran, Saba, Varzesh, Iran, 
 
 The radio starts off. Your browser remembers the last selection and waits for input before playing it on a later visit. When you get out, the sound comes from the parked car and fades as you walk away. Muting, pausing or leaving earshot stops streaming.
 
-The browser connects directly to [IranSeda](https://radio.iranseda.ir/) for the selected station. Live audio uses internet data and depends on the broadcaster's availability in your region. If a station is unavailable, you can keep driving, pick another station or select it again to retry.
+The browser connects directly to [Sepehr](https://sepehrtv.ir/live) for the selected station. Live audio uses internet data and depends on the broadcaster's availability in your region. If a station is unavailable, you can keep driving, pick another station or select it again to retry.
 
 ## Tehran dialogue
 
