@@ -75,7 +75,8 @@ function parts(source: Mesh | Shape, kind: string, mast: boolean) {
   // Keep the two faces of every leaf together and all six sides of the
   // mast, arm and fixture boxes together. Landmark models use quads.
   const wood = mesh && source.name === "branches";
-  const stride = mast ? 36 : kind === "tree" ? (wood ? 3 : 12) : 6;
+  // Precut roof sections can also contain an odd number of triangles.
+  const stride = !mesh ? 3 : mast ? 36 : kind === "tree" ? (wood ? 3 : 12) : 6;
   // Batch bounds cover the whole district. Split the original model locally.
   const middle = mesh
     ? (source.rawBoundingInfo ?? source.getBoundingInfo()).boundingBox.center.y

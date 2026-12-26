@@ -11,6 +11,8 @@ import { Shape, type Point } from "./geometry";
 import { surface, blend } from "./render";
 import type { Batch } from "./batches";
 import { CityGlow } from "./cityGlow";
+import { atlasFloors } from "./footprintPlan";
+import { mappedBuildings } from "./mappedBuildings";
 
 const plaster = "#e2d6c1",
   charcoal = "#282930";
@@ -98,11 +100,23 @@ function shell(count: number) {
       );
     if (s) strip(0, height, 0, count + 1);
     else {
-      strip(storey, height - storey, 0, count);
+      if (count) strip(storey, height - storey, 0, count);
       strip(0, storey, count + 1, 1);
     }
   }
-  return shape.flat(0, height, 0, 16, 16, "#ffffff", 0, 0);
+  if (count) return shape.flat(0, height, 0, 16, 16, "#ffffff", 0, 0);
+  // With no upper rows, sample mortar beside the lobby instead of the lit fascia.
+  return shape.quad(
+    [-8, height, 8],
+    [8, height, 8],
+    [8, height, -8],
+    [-8, height, -8],
+    "#bab3a8",
+    0,
+    0,
+    0.02,
+    0.58,
+  );
 }
 
 // Split each elevation along shared jagged seams in storey units. Project
@@ -112,7 +126,7 @@ function wallPieces(count: number, small: boolean) {
   const pieces: Shape[] = [];
   const levels = count + 1,
     rows = levels + 1,
-    bands = small ? 2 : 3,
+    bands = Math.min(count || 1, small ? 2 : 3),
     rand = random(7129 + count);
   for (let side = 0; side < 4; side++) {
     const { point, s } = frontage(side);
@@ -124,7 +138,8 @@ function wallPieces(count: number, small: boolean) {
           : Math.max(1.05, ((band + 0.65 + rand() * 0.7) * levels) / bands),
       );
       // Leave one course whole and split the others at different bays.
-      const seam = band === side % bands ? 4 : 1 + Math.floor(rand() * 3);
+      const seam =
+        bands > 1 && band === side % bands ? 4 : 1 + Math.floor(rand() * 3);
       let part = new Shape();
       pieces.push(part);
       for (let i = 0; i < 4; i++) {
@@ -137,7 +152,7 @@ function wallPieces(count: number, small: boolean) {
           b = point(x + 4, bottom[i + 1] * storey, 0),
           c = point(x + 4, top[i + 1] * storey, 0),
           d = point(x, top[i] * storey, 0);
-        const base = !s && !band;
+        const base = !s && !band && count > 0;
         // The residential entrance uses the extra row below the shop strip.
         if (base)
           part.quad(
@@ -162,10 +177,11 @@ function wallPieces(count: number, small: boolean) {
           0,
           i / 4,
         );
-        part.uv[uv + 1] = (levels - (base ? 1 : bottom[i])) / rows;
-        part.uv[uv + 3] = (levels - (base ? 1 : bottom[i + 1])) / rows;
-        part.uv[uv + 5] = (levels - top[i + 1]) / rows;
-        part.uv[uv + 7] = (levels - top[i]) / rows;
+        const offset = !s && !count ? 1 : 0;
+        part.uv[uv + 1] = (offset + levels - (base ? 1 : bottom[i])) / rows;
+        part.uv[uv + 3] = (offset + levels - (base ? 1 : bottom[i + 1])) / rows;
+        part.uv[uv + 5] = (offset + levels - top[i + 1]) / rows;
+        part.uv[uv + 7] = (offset + levels - top[i]) / rows;
 
         const inset = ([x, y, z]: Point): Point => [x * 0.96, y, z * 0.96];
         const [p, q, r, t] = [a, b, c, d].map(inset);
@@ -454,9 +470,12 @@ export function buildings(
     surface("reflecting windows", "#7799ad", undefined, 0.15, 0.48),
   );
   windows.alpha = 0.28;
-  const shells = new Map<number, Batch>(),
+  const shells = new Map<
+      number,
+      { batch: Batch; mat: ReturnType<typeof surface> }
+    >(),
     details = new Map<number, Batch[]>();
-  const rooms = new Map<number, ReturnType<typeof surface>>();
+  const rooms = new Map<ReturnType<typeof surface>, number>();
   const roofs = elevations.map((_, style) =>
     [true, false].map((detailed) =>
       batch(
@@ -471,8 +490,9 @@ export function buildings(
     if (!b) {
       const mat = surface("facade" + id, "#ffffff", facade(id, count));
       new CityGlow(mat, "RoomLights");
-      rooms.set(id, mat);
-      shells.set(id, (b = batch(shell(count).mesh(mat), true)));
+      rooms.set(mat, id % 4);
+      b = { batch: batch(shell(count).mesh(mat), true), mat };
+      shells.set(id, b);
     }
     return b;
   }
@@ -483,7 +503,7 @@ export function buildings(
     const w = o.w / 16,
       h = o.h / (count + 1) / storey,
       d = o.d / 16;
-    shellFor(id, count).add(o, w, h, d);
+    shellFor(id, count).batch.add(o, w, h, d);
     if (lod === 3) return;
     roofs[o.style][lod === 2 ? 1 : 0].add(o, w, 1, d, o.a, o.h);
     if (lod > 1) return;
@@ -497,7 +517,7 @@ export function buildings(
       for (let side = 0; side < 4; side++) {
         const face = facadeTools(shapes, o.style, side);
         groundFloor(face, lod);
-        upperFloors(face, id, count, lod);
+        if (count) upperFloors(face, id, count, lod);
       }
       const { masonry, frames, glass } = shapes;
       const parts = [
@@ -510,9 +530,21 @@ export function buildings(
     for (const b of details.get(key)!) b.add(o, w, h, d);
   };
 
+  draw.polygon = mappedBuildings(
+    batch,
+    neutral,
+    materials,
+    windows,
+    (style, mapped) => {
+      const id = style + floorCounts.indexOf(atlasFloors) * 4;
+      if (mapped) rooms.set(mapped, style);
+      return shellFor(id, atlasFloors).mat;
+    },
+  );
+
   draw.illuminate = (night: number) => {
-    for (const [id, mat] of rooms) {
-      if (elevations[id % 4].kind === "office")
+    for (const [mat, style] of rooms) {
+      if (elevations[style].kind === "office")
         mat.emissiveColor.set(1.45 * night, 1.33 * night, 1.1 * night);
       else mat.emissiveColor.set(2.1 * night, 1.03 * night, 0.36 * night);
     }
@@ -521,6 +553,7 @@ export function buildings(
   const walls = new Map<number, Shape[]>(),
     caps = new Map<number, Shape[]>();
   draw.fragments = (o: Thing, small: boolean) => {
+    if (o.footprint) return draw.polygon.fragments(o, small);
     const type = floorType(o.h),
       count = floorCounts[type],
       wallKey = type * 2 + Number(small),
@@ -531,7 +564,7 @@ export function buildings(
       roof(o.style, !small, parts);
       caps.set(capKey, parts);
     }
-    const material = shellFor(o.style + type * 4, count).mesh.material!;
+    const material = shellFor(o.style + type * 4, count).mat;
     const sx = o.w / 16,
       sy = o.h / (count + 1) / storey,
       sz = o.d / 16;

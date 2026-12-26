@@ -118,9 +118,12 @@ for (const w of wheels.filter((w) => w.level === 0))
   assert(Math.abs(w.pivot.position.y - w.radius) < 1e-8);
 // A rounded crest and its mirror image. Use the same wheelbase and
 // alternate LODs to catch tyres that keep tracking the ground in flight.
-function traverse(speed, sign) {
-  const height = (_, z) =>
-    sign * 0.1 * (Math.abs(z) > 5 ? -Math.abs(z) : -2.5 - (z * z) / 10);
+function traverse(speed, sign, grade = 0, bank = 0, distance = 110) {
+  // Change only the landing zone so the launch is identical.
+  const height = (x, z) =>
+    sign * 0.1 * (Math.abs(z) > 5 ? -Math.abs(z) : -2.5 - (z * z) / 10) +
+    grade * Math.max(0, -z - 12) +
+    bank * x * Math.min(1, Math.max(0, (-z - 6) / 5));
   let reads = 0;
   const rig = suspension(body, chassis, wheels, (x, z) => {
     reads++;
@@ -131,15 +134,21 @@ function traverse(speed, sign) {
   let launches = 0,
     compression = 0,
     peak = 0;
-  const response = [];
-  for (let i = 0; (i * speed) / 60 < 110; i++) {
+  const response = [],
+    impacts = [],
+    bounce = [];
+  let first;
+  rig.setTyreImpact((x, y, z) => {
+    impacts.push({ x, axle: Math.sign(z - body.position.z) });
+  });
+  for (let i = 0; (i * speed) / 60 < distance; i++) {
     const z = 20 - (i * speed) / 60;
     const floor = height(0, z);
     body.position.set(0, floor, z);
     body.rotation.set(
       Math.atan((height(0, z - 1) - height(0, z + 1)) / 2),
       0,
-      0,
+      Math.atan((height(1, z) - height(-1, z)) / 2),
     );
     if (!i) rig.reset();
     reads = 0;
@@ -152,10 +161,27 @@ function traverse(speed, sign) {
         wasAirborne && !rig.airborne && rig.landing > 0 && rig.landing <= 1,
       );
       landings.push(rig.landing);
+      assert(
+        chassis.position.y < -0.002,
+        "Delayed compression at first contact",
+      );
+      assert(rig.traction > 0 && rig.traction <= impacts.length / 4);
+      assert.equal(rig.cameraOffset(0), chassis.position.y);
+      first = {
+        touches: impacts.length,
+        roll: body.rotation.z + chassis.rotation.z,
+        clearance: rig.clearance,
+      };
     }
     if (rig.airborne) {
-      if (!wasAirborne) launches++;
-      air.push(body.position.y);
+      assert.equal(rig.traction, 0);
+      if (!rig.jumping) {
+        assert.equal(landings.length, 1);
+        bounce.push(rig.clearance);
+      } else {
+        if (!wasAirborne) launches++;
+        air.push(body.position.y);
+      }
       peak = Math.max(peak, rig.clearance);
       for (const w of wheels.filter((w) => w.level === i % 2))
         assert(Math.abs(w.pivot.position.y - w.radius + 0.055) < 1e-8);
@@ -164,6 +190,8 @@ function traverse(speed, sign) {
       if (!rig.clearance) response.push(chassis.position.y);
     }
   }
+  assert.equal(rig.traction, 1);
+  assert.equal(rig.cameraOffset(0), 0);
   assert.equal(rig.clearance, 0);
   assert(!rig.airborne);
   assert(
@@ -175,7 +203,21 @@ function traverse(speed, sign) {
     assert(Math.abs(acceleration + 9.81) < 1e-6, "Non-ballistic trajectory");
   }
   assert.equal(landings.length, launches, "Expected one thump per jump");
-  return { launches, peak, compression, force: landings[0], response };
+  assert.equal(
+    impacts.length,
+    4 * launches,
+    "Repeated or missing tyre impacts",
+  );
+  return {
+    launches,
+    peak,
+    compression,
+    force: landings[0],
+    response,
+    first,
+    impacts,
+    bounce,
+  };
 }
 assert.equal(traverse(11, 1).launches, 0, "Slow car left the road");
 assert.equal(traverse(42, -1).launches, 0, "Dip launched the car");
@@ -195,6 +237,23 @@ for (const { response, compression } of [short, fast]) {
     "Cabin kept bouncing",
   );
 }
+// A banked landing loads just one rear tyre first, before the body
+// reaches the support plane. Mirroring the camber reverses the roll.
+for (const side of [-1, 1]) {
+  const { first, impacts } = traverse(28, 1, 0, side * 0.04);
+  assert.equal(first.touches, 1);
+  assert(first.clearance > 0.055 && first.roll * side > 0.003);
+  assert.equal(Math.sign(impacts[0].x), side);
+  assert.equal(impacts[0].axle, 1);
+}
+const uphill = traverse(28, 1, 0.16);
+assert.equal(uphill.peak, short.peak);
+assert.equal(uphill.impacts[0].axle, -1);
+assert(uphill.force > short.force && uphill.compression > short.compression);
+assert.equal(fast.bounce.length, 0);
+const hard = traverse(50, 1, 0, 0, 180);
+assert(hard.bounce.length > 0 && hard.bounce.length < 12);
+assert(Math.max(...hard.bounce) < 0.09);
 console.log(
-  "Wheel contact, free fall, suspension travel, interpolation and reset passed",
+  "Tyre contact, landing loads, grip, rebound, interpolation and reset passed",
 );

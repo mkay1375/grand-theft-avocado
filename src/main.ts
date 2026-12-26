@@ -108,6 +108,8 @@ import {
   pharmacySpawn,
   prepareTravel,
 } from "./travel";
+import { blocked as blockedByLot } from "./footprintClearance";
+import { inPhysicsRange, sceneryCollider } from "./sceneryPhysics";
 import {
   broken,
   destroy,
@@ -253,11 +255,21 @@ function spawn(
     if (hit && hit.normal1.y * Math.sign(dy) < -0.5)
       return from + dy * hit.time_of_impact;
   });
+  model.suspension?.setTyreImpact((x, y, z, strength) => {
+    if (actor === driver && !failed && strength > 0.35)
+      effects.tyreDust(x, y, z, strength);
+  });
   actors.push(actor);
   hits.set(c.handle, actor);
   return actor;
 }
-const home = { x: -22, z: 523, a: -0.05 };
+function carFits(x: number, z: number) {
+  // New colliders enter the Rapier query index on the next physics step.
+  // Check the source lots when seeding or recycling traffic in this tick.
+  return !thingsNear(x, z, 25).some((lot) => blockedByLot(x, z, lot, 2.5));
+}
+const start = { x: -22, z: 523, a: -0.05 };
+const home = carFits(start.x, start.z) ? start : (parkingNear(start) ?? start);
 const hero = spawn(home.x, home.z, home.a, car("#e52617"), false);
 const player = spawn(0, 0, 0, person(), false);
 let driver: Actor | null = hero;
@@ -320,6 +332,7 @@ const cops = Array.from({ length: 5 }, () =>
 const people = Array.from({ length: 18 }, (_, i) => makePerson(i));
 for (const o of actors.slice(2)) enable(o, false);
 function assign(o: Actor, x: number, z: number, a: number, span?: Span) {
+  if (!span && !carFits(x, z)) return false;
   if (o === parked) parked = hero;
   place(o, x, z, a, span);
   o.hp = npcHP;
@@ -336,6 +349,7 @@ function assign(o: Actor, x: number, z: number, a: number, span?: Span) {
     );
   } else o.prev = closest(x + 14 * sin(a), z + 14 * cos(a), true, false, span);
   o.goal = n;
+  return true;
 }
 assign(cars[0], -17.3, 501, -0.05);
 cars[0].goal = closest(-20, 471);
@@ -402,8 +416,7 @@ function loadPhysics(x: number, z: number) {
   }
   // Keep the entire inner square, including its corners. Removing the
   // corners by radius made Rapier recreate the same colliders every update.
-  const local = (o: Thing) =>
-    Math.abs(o.x - x) <= 148 && Math.abs(o.z - z) <= 148;
+  const local = (o: Thing) => inPhysicsRange(o, x, z);
   for (const [t, c] of colliders)
     if (t.hp <= 0 || (!local(t) && dist(t.x, t.z, x, z) > 165)) {
       hits.delete(c.handle);
@@ -414,15 +427,42 @@ function loadPhysics(x: number, z: number) {
   services = servicePoints(lots, roadsNear(x, z, 205));
   for (const t of lots) {
     if (t.hp <= 0 || !local(t) || colliders.has(t)) continue;
-    const depth = t.kind === "building" ? (t.foundation ?? foundationDepth) : 0;
-    const c = world.createCollider(
-      R.ColliderDesc.cuboid(t.w / 2, (t.h + depth) / 2, t.d / 2)
-        .setTranslation(t.x, t.y + (t.h - depth) / 2, t.z)
-        .setRotation(up(t.a)),
-    );
+    const c = world.createCollider(sceneryCollider(t, foundationDepth));
     colliders.set(t, c);
     hits.set(c.handle, t);
   }
+}
+// Test the segment at chest height so a wall between two nearby positions
+// still blocks interaction, even if neither endpoint touches the wall.
+function clearSight(from: Actor, to: Point | Actor) {
+  const y = from.body.position.y + 1;
+  return !world.castRay(
+    new R.Ray(
+      vec(from.x, from.z, y),
+      vec(
+        to.x - from.x,
+        to.z - from.z,
+        ("body" in to ? to.body.position.y : from.road.height(to.x, to.z)) +
+          1 -
+          y,
+      ),
+    ),
+    1,
+    true,
+    R.QueryFilterFlags.ONLY_FIXED,
+    undefined,
+    undefined,
+    undefined,
+    (collider) => {
+      const target = hits.get(collider.handle);
+      return (
+        !!target &&
+        "kind" in target &&
+        target.kind === "building" &&
+        target.hp > 0
+      );
+    },
+  );
 }
 let sceneryChanged = true;
 function contactShadows(o: Actor, on: boolean) {
@@ -717,6 +757,15 @@ function respawnSpot(origin: Point) {
       spot = { x, z, a: Math.atan2(-path.dx, -path.dz) };
     }
   }
+  // An airborne wreck can be directly above a wall in a district with
+  // neither pharmacies nor usable sidewalks. Find clear ground first.
+  if (
+    best === Infinity &&
+    thingsNear(origin.x, origin.z, 25).some((lot) =>
+      blockedByLot(origin.x, origin.z, lot, 0.31),
+    )
+  )
+    spot = parkingNear(origin) ?? home;
   return { ...spot, label: "Recovered" };
 }
 function recover() {
@@ -776,7 +825,12 @@ async function travelTo(target: Destination, signal: AbortSignal) {
   const occupied = (x: number, z: number) =>
     dist(x, z, checkpoint.x, checkpoint.z) < 25 ||
     actors.some((o) => o !== f && o.active && dist(o.x, o.z, x, z) < 7);
-  const { x, z, a, span } = await prepareTravel(target, occupied, signal);
+  const { x, z, a, span } = await prepareTravel(
+    target,
+    occupied,
+    signal,
+    !!driver,
+  );
   signal.throwIfAborted();
 
   resetEffects();
@@ -814,6 +868,7 @@ function enter() {
         (o.road.span &&
           distanceToSpan(o.road.span, x, z) > o.road.span.w / 2 - 0.3) ||
         (!o.road.span && cutGround(x, z)) ||
+        !clearSight(o, { x, z }) ||
         world.intersectionWithShape(
           vec(x, z, o.road.height(x, z) + 0.9),
           up(0),
@@ -849,7 +904,8 @@ function enter() {
           dist(p.x, p.z, player.x, player.z) < 4.4 &&
           sameLevel(player, p) &&
           inside(p.x, p.z) &&
-          streaming.ready(p.x, p.z, 800),
+          streaming.ready(p.x, p.z, 800) &&
+          clearSight(player, p),
       )
       .sort(
         (a, b) =>
@@ -886,6 +942,7 @@ function damage(o: Actor | Thing, amount: number, dx = 0, dz = 0) {
   if ("kind" in o) {
     updateAt = 0;
     sceneryChanged = true;
+    pathX = Infinity;
     destroy(o);
     save();
     stream.breakApart(o, dx, dz);
@@ -1312,6 +1369,7 @@ function drive(o: Actor, dt: number) {
   let f = -v.x * sin(o.a) - v.z * cos(o.a),
     side = v.x * cos(o.a) - v.z * sin(o.a);
   const { grip, mass, power, wheelbase } = o.handling!;
+  const traction = o.suspension!.traction;
   const speed = Math.abs(f);
   const braking = throttle * f < -0.001;
   // Limit launch by traction, then by available power. Opposite input
@@ -1336,7 +1394,9 @@ function drive(o: Actor, dt: number) {
     hand && f > 10 && Math.abs(side) > 1.5,
   );
   const acceleration =
-    engine * (boost ? 1.6 : 1) - resistance - decel - direction * hill;
+    (engine * (boost ? 1.6 : 1) - decel) * traction -
+    resistance -
+    direction * hill;
   f = direction * Math.max(0, speed + acceleration * dt);
   // Ease back to the normal limiter without discarding momentum on release.
   const limit = boost
@@ -1347,11 +1407,12 @@ function drive(o: Actor, dt: number) {
   // Smooth the rack and reduce lock with speed to bound cornering force.
   const lock = Math.atan(wheelbase / Math.hypot(4.5, (f * f) / grip));
   o.steer += (steer * lock - o.steer) * dt * 11;
-  const turn = (dt * f * Math.tan(o.steer) * (hand ? 1.65 : 1)) / wheelbase;
+  const turn =
+    (dt * f * Math.tan(o.steer) * (hand ? 1.65 : 1) * traction) / wheelbase;
   // Rotate momentum into the new body frame before applying lateral grip.
   const across = side * cos(turn) + f * sin(turn);
   f = f * cos(turn) - side * sin(turn);
-  side = across * Math.exp(-dt * (hand ? 2.3 : grip + 2));
+  side = across * Math.exp(-dt * traction * (hand ? 2.3 : grip + 2));
   underPower = engine > 0;
   // Locked rear wheels scrub even in a straight line.
   tyreSlip = clamp(
@@ -1432,7 +1493,7 @@ function populate(f: Actor) {
         : (exits.find((p) => p.main) ?? exits[0]),
       a = Math.atan2(n.x - m.x, n.z - m.z);
     if (actors.some((b) => b.active && dist(b.x, b.z, n.x, n.z) < 6)) continue;
-    assign(o, n.x, n.z, a, n.span);
+    if (!assign(o, n.x, n.z, a, n.span)) continue;
     o.prev = n;
     o.goal = m;
   }
@@ -1518,7 +1579,7 @@ function autopilot(o: Actor, f: Actor, dt: number) {
   if (o.walk) return pedestrian(o, f, dt);
   const d = dist(o.x, o.z, f.x, f.z);
   let g = o.goal;
-  const chase = o.police && d < 50 && sameLevel(o, f);
+  const chase = o.police && d < 50 && sameLevel(o, f) && clearSight(o, f);
   if (dist(o.x, o.z, g.x, g.z) < 5) {
     const exits = g.traffic.length ? g.traffic : g.next;
     const next = exits.filter((n) => n !== o.prev);
@@ -1550,13 +1611,14 @@ function autopilot(o: Actor, f: Actor, dt: number) {
   }
   const error = delta(goalAngle - o.a);
   const { wheelbase } = o.handling!;
+  const traction = o.suspension!.traction;
   const turn = clamp(error, -dt * 2.45, dt * 2.45);
   o.steer = clamp(
     Math.atan2(turn * wheelbase * (o.v < 0 ? -1 : 1), Math.abs(o.v) * dt),
     -0.55,
     0.55,
   );
-  o.a += (dt * o.v * Math.tan(o.steer)) / wheelbase;
+  o.a += (dt * o.v * Math.tan(o.steer) * traction) / wheelbase;
   const blocked =
     !o.police &&
     actors.find(
@@ -1584,10 +1646,32 @@ function autopilot(o: Actor, f: Actor, dt: number) {
     } else if (!blocked) {
       speed = behind && cos(o.a - f.a) > 0.5 ? clamp(f.v - 3, 0, 8) : 12;
     }
+    // A shoulder manoeuvre leaves the road centreline. Check the full
+    // car over its braking distance, including when reversing.
+    if (speed) {
+      const travel = Math.sign(speed) * (0.5 + (o.v * o.v) / 26);
+      if (
+        world.castShape(
+          o.c.translation(),
+          up(o.a),
+          vec(-sin(o.a) * travel, -cos(o.a) * travel),
+          o.c.shape,
+          0.02,
+          1,
+          false,
+          R.QueryFilterFlags.ONLY_FIXED,
+        )
+      )
+        speed = 0;
+    }
   }
   o.brake = speed < o.v - 0.1;
   const hill = hillResistance(o);
-  o.v += clamp(speed - o.v, -dt * (13 + hill), dt * (6 - hill));
+  o.v += clamp(
+    speed - o.v,
+    -dt * (13 * traction + hill),
+    dt * (6 * traction - hill),
+  );
   o.rb.setLinvel(vec(-sin(o.a) * o.v, -cos(o.a) * o.v), true);
   if (chase && d < 5.5 && !failed) {
     damage(f, dt * 12);
@@ -1819,7 +1903,7 @@ function step(dt: number) {
     }
   if (driver && !failed) {
     nitro.passes(driver, cars);
-    const bonus = airtime.step(dt, !!driver.suspension?.airborne);
+    const bonus = airtime.step(dt, !!driver.suspension?.jumping);
     if (bonus) {
       cash += bonus;
       save();
@@ -2222,6 +2306,7 @@ function hud(f: Actor) {
   }
 }
 const ride = new RideCamera();
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const cameraOffset = Vector3.Zero(),
   cameraTarget = Vector3.Zero();
 // Use actual display intervals, independent of fixed physics ticks and the
@@ -2318,8 +2403,13 @@ function frame(now: number) {
     viewPitch = 0;
   if (driver) {
     ride.sample(f.road.height, x, y, z, offset.x, offset.z);
-    offset.y = ride.eye - y;
-    aimOffset = ride.target - y;
+    // Follow a fraction of the interpolated spring stroke, including
+    // the rebound. Keep the adjusted eye inside the obstruction test.
+    const stroke = reducedMotion.matches
+      ? 0
+      : driver.suspension!.cameraOffset(back);
+    offset.y = ride.eye - y + 0.8 * stroke;
+    aimOffset = ride.target - y + 0.35 * stroke;
   } else {
     // Move along the sightline while shouldering the pistol.
     const grade = f.road.grade(x, z, sin(yaw), cos(yaw));
@@ -2342,7 +2432,9 @@ function frame(now: number) {
     const obstacle = hits.get(collision.collider.handle);
     const clearance =
       obstacle && "kind" in obstacle && obstacle.kind === "building"
-        ? 0.16 + (1.3 * Math.max(obstacle.w, obstacle.d)) / 16
+        ? obstacle.footprint
+          ? 1.46 // Mapped storefronts have a fixed 16 m facade scale.
+          : 0.16 + (1.3 * Math.max(obstacle.w, obstacle.d)) / 16
         : 0.22;
     const fraction = clamp(collision.timeOfImpact - clearance / d, 0.04, 1);
     offset.scaleInPlace(fraction);

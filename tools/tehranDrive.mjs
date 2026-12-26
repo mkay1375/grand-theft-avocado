@@ -21,7 +21,7 @@ await build({
       import { Ray } from "@babylonjs/core/Culling/ray";
       import { destinations } from "./atlas";
       paused=true;
-      window.survey={hero,stops,streaming,destinations,terrain,traffic,roadsNear,
+      window.survey={hero,stops,thingsNear,streaming,destinations,terrain,traffic,roadsNear,
         get status(){return {routePending,stage,points:path.length,last:path.at(-1)}},
         visit(x,z,a){
           for(const o of actors.slice(2))enable(o,false);
@@ -60,18 +60,21 @@ try {
   });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [],
-    requests = [];
+    requests = [],
+    buildings = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
   page.context().on("request", (r) => {
     const url = new URL(r.url());
+    if (url.pathname.includes("/footprints/")) buildings.push(url);
     if (url.pathname.includes("/tehran/")) requests.push(url.pathname);
   });
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => window.survey);
   assert.deepEqual(requests, [], "City resources at startup");
+  assert.equal(buildings.length, 4, "Only four building pages at launch");
   const stats = await page.evaluate(async () => {
     const s = window.survey;
     const { hero, streaming, terrain, stops } = s;
@@ -89,7 +92,8 @@ try {
       stops.length === 35 && s.destinations.length === 22,
       "Missing checkpoints",
     );
-    let maxTiles = 0,
+    let mappedStops = 0,
+      maxTiles = 0,
       maxColliders = 0,
       maxPath = 0;
     for (let i = 0; i < stops.length; i++) {
@@ -102,6 +106,17 @@ try {
         streaming.update(x, z);
         return streaming.ready(x, z, 1050);
       }, "Load " + name);
+      if (
+        s
+          .thingsNear(x, z, 250)
+          .some(
+            (lot) =>
+              lot.mapId &&
+              lot.footprint &&
+              Math.hypot(lot.x - x, lot.z - z) < 250,
+          )
+      )
+        mappedStops++;
       const road = s
         .roadsNear(x, z, 1)
         .find(([a, b, u, v]) => (a === x && b === z) || (u === x && v === z));
@@ -149,10 +164,25 @@ try {
     check(s.exitAt(x, z), "Safe door at city boundary");
     s.home();
     check(hero.x === -22 && hero.z === 523, "Recovery");
-    return { stops: stops.length, maxTiles, maxColliders, maxPath };
+    check(mappedStops >= 30, "Buildings near only " + mappedStops + " stops");
+    return {
+      stops: stops.length,
+      mappedStops,
+      maxTiles,
+      maxColliders,
+      maxPath,
+    };
   });
   assert.equal(requests.filter((p) => p.endsWith("routes.bin")).length, 1);
   assert(requests.every((p) => p.startsWith("/grand-theft-avocado/tehran/")));
+  assert(
+    buildings.length > 40 &&
+      buildings.every(
+        (url) =>
+          url.pathname.startsWith("/grand-theft-avocado/footprints/") &&
+          /^[0-9a-f]{16}$/.test(url.searchParams.get("v")),
+      ),
+  );
   assert.deepEqual(errors, []);
   console.log("Tehran driving, slopes and routes passed", stats);
 } finally {

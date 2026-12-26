@@ -94,20 +94,20 @@ const fallback = terrain.height(-11000, 9000);
 home();
 assert(inside(-22, 523) && inside(-11000, 9000) && !inside(-25000, 9000));
 assert(streaming.ready(-22, 523, 800) && !seamReady());
-streaming.update(4000, 0);
+streaming.update(600, 0);
 assert.equal(workers, 0);
-streaming.update(4250, 0);
-assert(streaming.ready(4250, 0, 800));
+streaming.update(900, 900);
+assert(streaming.ready(900, 900, 800));
 assert.equal(pending.size, 3);
 
 // A failed worker is replaced after the backoff, even when stationary.
 worker.onerror();
 assert.equal(pending.size, 0);
 now += 2499;
-streaming.update(4250, 0);
+streaming.update(900, 900);
 assert.equal(workers, 1);
 now++;
-streaming.update(4250, 0);
+streaming.update(900, 900);
 assert.equal(workers, 2);
 const stale = [...pending.values()];
 assert.equal(stale.length, 3);

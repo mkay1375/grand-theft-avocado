@@ -347,7 +347,9 @@ export function streets() {
       mark = new Shape();
     const tile = tiles.get(key(i, j));
     const local = tile?.roads ?? [];
-    const extra = streaming.cell(i, j);
+    const extra = (streaming.cell(i, j) ?? []).concat(
+      streaming.alleys(i, j) ?? [],
+    );
     for (const segment of extra?.length
       ? local.concat(extra.filter((r) => !replaced(r)))
       : local) {
@@ -393,7 +395,7 @@ export function streets() {
         c,
         w,
         l + 2 * pad,
-        w === 12 ? 3 : 2,
+        w === 12 ? 3 : w < 7 ? 1 : 2,
         neighbours,
       );
       if (w < 10) continue;
@@ -521,7 +523,9 @@ export function streets() {
           // Wait for elevations at both ends of long crossing links.
           if (!streaming.ready(cx, cz, 270)) continue;
           let radius = tiles.get(k)?.radius ?? 142;
-          for (const [a, b, u, v] of streaming.cell(i, j) ?? [])
+          for (const [a, b, u, v] of (streaming.cell(i, j) ?? []).concat(
+            streaming.alleys(i, j) ?? [],
+          ))
             radius = Math.max(
               radius,
               dist(a, b, cx, cz) + 8,

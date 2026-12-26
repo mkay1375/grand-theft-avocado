@@ -15,7 +15,7 @@ const server = await createServer({
             source.replaceAll("requestAnimationFrame(frame);", "") +
             `
           import { mobile } from "./render";
-          window.sim={ scene, world, mobile, damage, colliders, things, stream, hero,
+          window.sim={ scene, world, mobile, damage, colliders, things, thingsNear, stream, hero,
             cars, cops, people, place, recover, toggleSound,
             tick(){step(1/60)}, render(){frame(prev)}, changed(){return sceneryChanged},
             advance(n){for(let i=0;i<n;i++) fragments(1/60)}
@@ -113,18 +113,21 @@ async function verify() {
     );
     advance(300);
   }
-  const building = one("building");
+  const building = nearby.find((o) => o.footprint && o.h >= 12);
+  check(building, "No mapped polygon near spawn");
   damage(building, 500);
   validate();
   const count = live().length;
   check(
-    count > 8 && count <= (mobile ? 16 : 24),
+    count > 8 && count <= (mobile ? 16 : 32),
     "Unexpected building part count",
   );
   render();
   const cap = mobile ? 16 : 32;
   // Hit enough objects to reuse slots before the previous occupants land.
-  for (const o of nearby.filter((o) => o.kind === "building").slice(1, 7)) {
+  for (const o of nearby
+    .filter((o) => o.kind === "building" && o !== building)
+    .slice(0, 6)) {
     damage(o, 500);
     validate();
   }
@@ -135,7 +138,9 @@ async function verify() {
   render();
   advance(360);
   check(!live().length, "Debris did not expire");
-  const landmark = things.find((o) => o.landmark === "shrine");
+  const landmark = window.sim
+    .thingsNear(-373, -16, 40)
+    .find((o) => o.landmark === "shrine");
   stream(landmark.x, landmark.z, 0, true);
   damage(landmark, 500);
   validate();
