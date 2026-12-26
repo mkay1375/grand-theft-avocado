@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import R from "@dimforge/rapier3d-compat";
 import { runnerImport } from "vite";
 import { blocked } from "../src/footprintClearance.ts";
-import { inPhysicsRange, sceneryCollider } from "../src/sceneryPhysics.ts";
+const {
+  module: { inPhysicsRange, sceneryCollider },
+} = await runnerImport("./src/sceneryPhysics.ts");
 
 await R.init();
 const {
@@ -97,6 +99,25 @@ for (const [x, z, a] of [
   );
   const lot = { ...base, x, z, a, footprint };
   const world = new R.World(dir(0, 0));
+  // The downhill footing would normally reach 14 m beneath the floor.
+  // A tunnel ceiling limits the same polygon to 2 m at both orientations.
+  for (const [foundation, depth] of [
+    [undefined, 14],
+    [2, 2],
+  ]) {
+    const test = world.createCollider(
+      sceneryCollider({ ...lot, footing: 14, foundation }, 10),
+    );
+    world.step();
+    const hit = world.castRay(
+      new R.Ray(pos(10, -5, -20), dir(0, 0, 1)),
+      30,
+      true,
+    );
+    assert.equal(hit?.collider, test);
+    close(hit.timeOfImpact, 20 - depth);
+    world.removeCollider(test, true);
+  }
   const wall = world.createCollider(sceneryCollider(lot, 10));
   assert.equal(world.colliders.len(), 1);
   assert.equal(wall.shapeType(), R.ShapeType.Compound);

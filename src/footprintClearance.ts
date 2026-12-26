@@ -41,3 +41,9 @@ export function blocked(x: number, z: number, lot: Thing, radius: number) {
     (!lot.footprint || touchesFootprint(lot.footprint, x, z, radius))
   );
 }
+
+// The terrain can require a deeper footing, but the tunnel ceiling always
+// takes precedence. Rendering and Rapier must use the same lower face.
+export function footingDepth(lot: Thing, standard: number) {
+  return lot.foundation ?? Math.max(standard, lot.footing ?? 0);
+}

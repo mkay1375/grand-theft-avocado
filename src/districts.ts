@@ -1,3 +1,4 @@
+import { footingDepth } from "./footprintClearance";
 import { fracture } from "./fracture";
 import { buildings } from "./buildings";
 import { levelsAt, paint, sign } from "./art";
@@ -150,7 +151,13 @@ export async function districts() {
           if (front) shop(front, lod, o.district!, o.variant!);
           continue;
         }
-        if (o.kind === "building") foundation.add(o, o.w, 1, o.d);
+        if (o.kind === "building")
+          foundation.add(
+            o,
+            o.w,
+            footingDepth(o, foundationDepth) / foundationDepth,
+            o.d,
+          );
         if (o.kind === "tree" && lod < 2) grate.addGround(o);
         if (o.kind === "building" && o.variant !== undefined) {
           building(o, lod);

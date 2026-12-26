@@ -10,6 +10,9 @@ import { paving } from "./art";
 import { azimuth, elevation, skyIntensity } from "./panorama";
 import { Sky } from "./sky";
 import { beamTarget } from "./beams";
+import { cutGround, replaced, spans, spansNear, trench } from "./structures";
+import type { Span } from "./structureTypes";
+import { structureMeshes } from "./structureMeshes";
 
 function skyDome() {
   const dome = new Shape();
@@ -51,29 +54,32 @@ function skyDome() {
   return sky;
 }
 
+function interpolateVertex(shape: Shape, a: number, b: number, t: number) {
+  const { pos, normal, uv, colors } = shape;
+  const n = pos.length / 3;
+  function interpolate(values: number[], size: number) {
+    for (let i = 0; i < size; i++)
+      values.push((1 - t) * values[a * size + i] + t * values[b * size + i]);
+  }
+  interpolate(pos, 3);
+  interpolate(normal, 3);
+  interpolate(uv, 2);
+  interpolate(colors, 4);
+  return n;
+}
+
 // A triangle spanning two DEM cells would cut across a crest or fill a dip.
 // Split its edges at each grid line before lifting the vertices. All input
 // triangles are smaller than a cell, so each axis needs at most one cut.
 function* drape(shape: Shape) {
-  const { pos, normal, indices, uv, colors } = shape;
+  const { pos, normal, indices } = shape;
   function* cut(axis: number, origin: number, spacing: number) {
     function edge(a: number, b: number, line: number) {
       const start = pos[3 * a + axis];
       const t = (line - start) / (pos[3 * b + axis] - start);
       if (t <= 1e-8) return a;
       if (t >= 1 - 1e-8) return b;
-      const n = pos.length / 3;
-      function interpolate(values: number[], size: number) {
-        for (let i = 0; i < size; i++)
-          values.push(
-            (1 - t) * values[a * size + i] + t * values[b * size + i],
-          );
-      }
-      interpolate(pos, 3);
-      interpolate(normal, 3);
-      interpolate(uv, 2);
-      interpolate(colors, 4);
-      return n;
+      return interpolateVertex(shape, a, b, t);
     }
     const end = indices.length;
     for (let k = 0; k < end; k += 3) {
@@ -242,20 +248,83 @@ function patch(
   }
 }
 
+// Cut all three ground layers at the trench lips. Interpolate the already
+// draped triangles, including UVs and normals, so no asphalt or curb bridges
+// a descending approach. Only tiles touching an open cut need this pass.
+function* excavate(shape: Shape) {
+  const { pos, indices } = shape;
+  const inside = new Uint8Array(pos.length / 3);
+  for (let i = 0; i < inside.length; i++) {
+    if (!(i % 512)) yield;
+    inside[i] = Number(cutGround(pos[3 * i], pos[3 * i + 2]));
+  }
+  if (!inside.includes(1)) return;
+  function edge(a: number, b: number) {
+    // a is in the opening, b is on solid ground.
+    let low = 0,
+      high = 1;
+    const x = pos[3 * a],
+      z = pos[3 * a + 2],
+      dx = pos[3 * b] - x,
+      dz = pos[3 * b + 2] - z;
+    for (let i = 0; i < 9; i++) {
+      const t = (low + high) * 0.5;
+      if (cutGround(x + dx * t, z + dz * t)) low = t;
+      else high = t;
+    }
+    return interpolateVertex(shape, a, b, low);
+  }
+  const end = indices.length;
+  let write = 0;
+  for (let k = 0; k < end; k += 3) {
+    if (!(k % 3072)) yield;
+    let a = indices[k],
+      b = indices[k + 1],
+      c = indices[k + 2];
+    const count = inside[a] + inside[b] + inside[c];
+    if (count === 3) continue;
+    if (!count) {
+      indices[write++] = a;
+      indices[write++] = b;
+      indices[write++] = c;
+      continue;
+    }
+    // Rotate the single vertex on its side of the boundary to the front.
+    if (inside[a] === inside[c]) [a, b, c] = [b, c, a];
+    else if (inside[a] === inside[b]) [a, b, c] = [c, a, b];
+    if (inside[a]) {
+      const p = edge(a, b),
+        q = edge(a, c);
+      indices[write++] = p;
+      indices[write++] = b;
+      indices[write++] = c;
+      indices.push(p, c, q);
+    } else {
+      indices[write++] = a;
+      indices[write++] = edge(b, a);
+      indices[write++] = edge(c, a);
+    }
+  }
+  indices.copyWithin(write, end);
+  indices.length -= end - write;
+}
+
 export function streets() {
   capture.push(skyDome());
   const pavement = surface("pavement", "#ffffff", paving());
   const roadMat = mapped("asphalt_02"),
     trim = surface("road markings");
   for (const mat of [pavement, roadMat, trim]) beamTarget(mat);
-  const tiles = new Map<string, { roads: Road[]; radius: number }>();
+  const reflect = new WeakSet<Mesh>();
+  const buildStructures = structureMeshes(roadMat, trim, reflect);
+  type Tile = { roads: Road[]; structures: Span[]; radius: number };
+  const tiles = new Map<string, Tile>();
   const key = (i: number, j: number) => i + "/" + j;
-  for (const r of roads) {
-    const [x, z, u, v] = r;
+  function owner(x: number, z: number, u: number, v: number): Tile {
     const i = Math.floor((x + u) / 400),
       j = Math.floor((z + v) / 400);
     const k = key(i, j);
-    const tile = tiles.get(k) ?? { roads: [], radius: 142 };
+    const tile = tiles.get(k) ?? { roads: [], structures: [], radius: 142 };
     const cx = i * 200 + 100,
       cz = j * 200 + 100;
     // Long segments can extend past the tile that owns their midpoint.
@@ -264,20 +333,26 @@ export function streets() {
       dist(cx, cz, x, z) + 8,
       dist(cx, cz, u, v) + 8,
     );
-    tile.roads.push(r);
     tiles.set(k, tile);
+    return tile;
   }
+  for (const r of roads)
+    if (!replaced(r)) owner(r[0], r[1], r[2], r[3]).roads.push(r);
+  for (const s of spans) owner(s.x, s.z, s.u, s.v).structures.push(s);
 
   // The generator stores unfinished CPU work between frames. Keep uploads
   // hidden until the entire tile, including its road markings, is ready.
   function* makeTile(i: number, j: number, meshes: Mesh[]) {
     const road = new Shape(),
       mark = new Shape();
-    const local = tiles.get(key(i, j))?.roads ?? [];
+    const tile = tiles.get(key(i, j));
+    const local = tile?.roads ?? [];
     const extra = (streaming.cell(i, j) ?? []).concat(
       streaming.alleys(i, j) ?? [],
     );
-    for (const segment of extra?.length ? local.concat(extra) : local) {
+    for (const segment of extra?.length
+      ? local.concat(extra.filter((r) => !replaced(r)))
+      : local) {
       const [x, z, u, v, w, name] = segment;
       yield;
       const l = dist(x, z, u, v),
@@ -310,7 +385,7 @@ export function streets() {
       }
       const pad = asphaltOverhang * w;
       const neighbours = roadsNear((x + u) / 2, (z + v) / 2, l / 2 + 20).filter(
-        (r) => r !== segment,
+        (r) => r !== segment && !replaced(r),
       );
       patch(
         road,
@@ -374,6 +449,8 @@ export function streets() {
       }
     }
     const ground = yield* pavementTile(i * 200, j * 200);
+    // Road patches can extend 150 m beyond their midpoint tile.
+    const cut = spansNear(i * 200 + 100, j * 200 + 100, 270).some(trench);
     for (const [shape, mat] of [
       [ground, pavement],
       [road, roadMat],
@@ -381,11 +458,17 @@ export function streets() {
     ] as const) {
       if (!shape.indices.length) continue;
       if (shape !== ground) yield* drape(shape);
+      if (cut) {
+        yield* excavate(shape);
+        if (!shape.indices.length) continue;
+      }
       yield;
       const mesh = shape.mesh(mat, false);
       mesh.isVisible = false;
       meshes.push(mesh);
     }
+    if (tile?.structures.length)
+      yield* buildStructures(tile.structures, meshes);
   }
 
   const visible = new Map<string, { x: number; z: number; meshes: Mesh[] }>();
@@ -458,14 +541,18 @@ export function streets() {
       pending.sort((a, b) => b.range - a.range);
 
       // The reflection probe shares its list with the sky and buildings.
-      // Only include ground within 360 m, allowing for the tile half-diagonal.
+      // Capture nearby decks and tunnel shells as well as the ground so
+      // a windshield inside a bore never reflects open sky.
       for (const [k, tile] of visible) {
         const d = dist(tile.x, tile.z, x, z);
-        const base = tile.meshes[0],
-          index = capture.indexOf(base);
-        if (d <= 360 + 142) {
-          if (index < 0) capture.push(base);
-        } else if (index >= 0) capture.splice(index, 1);
+        for (const mesh of tile.meshes) {
+          const ground = mesh === tile.meshes[0];
+          if (!ground && !reflect.has(mesh)) continue;
+          const index = capture.indexOf(mesh);
+          if (d <= (ground ? 360 : 130) + 142) {
+            if (index < 0) capture.push(mesh);
+          } else if (index >= 0) capture.splice(index, 1);
+        }
         if (d < 820) continue;
         for (const mesh of tile.meshes) mesh.dispose();
         visible.delete(k);

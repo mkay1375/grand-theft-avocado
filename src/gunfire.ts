@@ -3,23 +3,35 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { paint, random } from "./art";
 import { terrain } from "./city";
+import { cutGround } from "./structures";
 import { Shape, type Point } from "./geometry";
 import { blend, surface } from "./render";
 
-// Roads follow a continuous height field, separate from Rapier's colliders.
+// Rapier intersects the bounded deck and tunnel slabs. The continuous
+// terrain is only solid from above and has openings on the approaches.
 export function groundHit(from: Vector3, dir: Vector3, distance: number) {
-  const below = (d: number) =>
-    from.y + dir.y * d <=
-    terrain.height(from.x + dir.x * d, from.z + dir.z * d);
+  const below = (d: number) => {
+    const x = from.x + dir.x * d,
+      z = from.z + dir.z * d;
+    return from.y + dir.y * d <= terrain.height(x, z);
+  };
+  // A shot can start inside a bore and pass out through a portal.
+  let underground = below(0);
   for (let lo = 0; lo < distance; lo += 1) {
     let hi = Math.min(lo + 1, distance);
-    if (!below(hi)) continue;
+    if (!below(hi)) {
+      underground = false;
+      continue;
+    }
+    if (underground) continue;
     for (let i = 0; i < 9; i++) {
       const m = (lo + hi) / 2;
       if (below(m)) hi = m;
       else lo = m;
     }
-    return hi;
+    if (!cutGround(from.x + dir.x * hi, from.z + dir.z * hi)) return hi;
+    // Stay below the terrain while moving from a cut into the bore.
+    underground = true;
   }
 }
 

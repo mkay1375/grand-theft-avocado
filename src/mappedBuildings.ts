@@ -1,3 +1,4 @@
+import { footingDepth } from "./footprintClearance";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
 import { profiles } from "./architecture";
 import { elevations, storey } from "./art";
@@ -287,7 +288,7 @@ export function mappedBuildings(
         else if (lod < 2) fan.add(unit);
       }
     }
-    const footing = Math.max(1, (o.footing ?? 0) / foundationDepth);
+    const footing = footingDepth(o, foundationDepth) / foundationDepth;
     for (const span of p.spans) {
       foundation.add(span, span.width, footing);
       const width = span.module;

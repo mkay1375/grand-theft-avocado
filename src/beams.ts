@@ -19,8 +19,14 @@ let lastX = Infinity,
   revision = -1;
 let nearby: Thing[] = [];
 
-export function updateBeams(x: number, z: number, car: TransformNode | null) {
-  if (!solar.night) {
+export function updateBeams(
+  x: number,
+  z: number,
+  car: TransformNode | null,
+  tunnel = 0,
+) {
+  const darkness = Math.max(solar.night, tunnel);
+  if (!darkness) {
     head.w = 0;
     lastX = Infinity;
     return;
@@ -34,11 +40,11 @@ export function updateBeams(x: number, z: number, car: TransformNode | null) {
       x + 2.15 * dx,
       car.position.y + 0.68 + 2.15 * slope,
       z + 2.15 * dz,
-      solar.night,
+      darkness,
     );
     aim.set(dx, dz, slope - 0.035, 1);
   } else {
-    head.set(x, 0, z, solar.night);
+    head.set(x, 0, z, darkness);
     aim.w = 0;
   }
 

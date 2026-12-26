@@ -1,3 +1,4 @@
+import { footingDepth } from "./footprintClearance";
 import R from "@dimforge/rapier3d-compat";
 import earcut, { flatten } from "earcut";
 import type { Thing } from "./city";
@@ -26,7 +27,7 @@ const prismFaces = new Uint32Array([
 
 export function sceneryCollider(lot: Thing, foundationDepth: number) {
   const depth =
-    lot.kind === "building" ? Math.max(foundationDepth, lot.footing ?? 0) : 0;
+    lot.kind === "building" ? footingDepth(lot, foundationDepth) : 0;
   const h = (lot.h + depth) / 2,
     y = lot.y + (lot.h - depth) / 2;
   if (lot.footprint) {

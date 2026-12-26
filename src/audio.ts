@@ -141,6 +141,28 @@ export function createMix(ctx: BaseAudioContext) {
     osc.connect(level);
     return { hz, osc, level };
   });
+  // Feed only road sounds into the tunnel return. The radio and voices
+  // retain their own mix, and muting master also silences the decay.
+  const reflectionSend = ctx.createGain();
+  const reflected = ctx.createDelay(0.25);
+  reflected.delayTime.value = 0.115;
+  const damping = ctx.createBiquadFilter();
+  damping.type = "lowpass";
+  damping.frequency.value = 2150;
+  const feedback = ctx.createGain();
+  feedback.gain.value = 0.44;
+  reflectionSend.gain.value = 0;
+  for (const sound of [
+    motor,
+    tyres,
+    passing,
+    siren,
+    ...horns.map((h) => h.level),
+  ])
+    sound.connect(reflectionSend);
+  reflectionSend.connect(reflected).connect(damping).connect(master);
+  damping.connect(feedback).connect(reflected);
+  let enclosed = false;
   let sounding = false;
   function horn(on: boolean) {
     if (sounding === on) return;
@@ -199,6 +221,11 @@ export function createMix(ctx: BaseAudioContext) {
     master,
     speech,
     horn,
+    tunnel(inside: boolean) {
+      if (inside === enclosed) return;
+      enclosed = inside;
+      follow(reflectionSend.gain, inside ? 0.52 : 0, 0.16);
+    },
     nitro(active: boolean) {
       if (boosting === active) return;
       boosting = active;

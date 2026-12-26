@@ -16,6 +16,13 @@ import {
 import { mapNames } from "./mapNames";
 import { bounds, parks, roads, terrain } from "./city";
 import { stops } from "./routes";
+import { spans } from "./roadSurface";
+import {
+  drawStructures,
+  routeCasing,
+  structureKey,
+  structurePaths,
+} from "./structureMap";
 import { mapViewport, type Point } from "./mapViewport";
 
 function northRelief(dark: boolean) {
@@ -72,6 +79,10 @@ export function createOverview(
   let layers: Awaited<ReturnType<typeof loadMap>> | undefined;
   let northShade: ReturnType<typeof northRelief> | undefined;
   let streets: ReturnType<typeof lanes> | undefined;
+  let structures: ReturnType<typeof structurePaths> | undefined;
+  const namedSpans = spans.filter(
+    (s) => s.name && s.w >= 10 && (s.kind === "bridge" || s.kind === "tunnel"),
+  );
   let display: Display | undefined;
   let frame = 0;
 
@@ -195,6 +206,22 @@ export function createOverview(
         for (const page of pages) if (page) c.stroke(page.paths[i]);
       }
     }
+    // At city fit, a short bridge is a single pixel. Add the level key
+    // with the more detailed street network as the player zooms in.
+    const levels = !city || view.scale >= 0.12;
+    if (levels) {
+      structures ??= structurePaths(spans);
+      c.save();
+      if (!city) {
+        const [west, east, north, south] = bounds;
+        c.beginPath();
+        c.rect(west, north, east - west, south - north);
+        c.clip();
+      }
+      drawStructures(c, structures, dark, scale);
+      routeCasing(c, structures, dark, scale, player, route);
+      c.restore();
+    }
     const names =
       view.scale >= 0.6
         ? mapNames(c, dark, width, height, dx, dz, scale)
@@ -297,7 +324,8 @@ export function createOverview(
       if (pin)
         names.reserve(dx + pin.x * scale, dz + pin.z * scale - 27, 60, 70);
       if (view.cursor) names.reserve(width / 2, height / 2, 36, 36);
-      names.draw([streets, ...pages], places);
+      if (levels) names.reserve(387, height - 54, 710, 60);
+      names.draw([streets, ...pages], places, namedSpans);
     }
     c.font = "600 34px Inter";
     c.textAlign = "center";
@@ -356,6 +384,7 @@ export function createOverview(
       c.fillStyle = "#111d24";
       c.fill();
     }
+    if (levels) structureKey(c, height, dark, scale);
     if (view.cursor) {
       c.beginPath();
       c.arc(width / 2, height / 2, 10, 0, 2 * Math.PI);

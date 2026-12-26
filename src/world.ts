@@ -1,5 +1,8 @@
+import type { Span } from "./structureTypes";
+import { footingDepth } from "./footprintClearance";
 import {
   centralCount,
+  foundationDepth,
   near,
   parks,
   roads,
@@ -7,6 +10,7 @@ import {
   things,
   type Thing,
 } from "./city";
+import { spansNear, distanceToSpan, spanHeight } from "./roadSurface";
 import { design } from "./architecture";
 import { startupFootprints } from "./footprintData";
 import { maxLotRadius } from "./pages";
@@ -155,6 +159,33 @@ function dress(o: Thing, extension: boolean) {
   }
 }
 
+// Clip the crossing to the lot's rotated bounds. A circle alone would
+// remove long, narrow buildings such as Mellat Cinema beside a ramp.
+function crossingRange(o: Thing, s: Span, margin: number) {
+  const c = Math.cos(o.a),
+    sin = Math.sin(o.a);
+  const x = s.x - o.x,
+    z = s.z - o.z,
+    dx = s.u - s.x,
+    dz = s.v - s.z;
+  let start = 0,
+    end = 1;
+  function clip(p: number, v: number, extent: number) {
+    const limit = extent / 2 + margin;
+    if (Math.abs(v) < 1e-8) return Math.abs(p) <= limit;
+    const a = (-limit - p) / v,
+      b = (limit - p) / v;
+    start = Math.max(start, Math.min(a, b));
+    end = Math.min(end, Math.max(a, b));
+    return start <= end;
+  }
+  if (
+    clip(x * c - z * sin, dx * c - dz * sin, o.w) &&
+    clip(x * sin + z * c, dx * sin + dz * c, o.d)
+  )
+    return { start, end };
+}
+
 function block(i: number, j: number) {
   const k = key(i, j);
   const cached = blocks.get(k);
@@ -204,8 +235,38 @@ function block(i: number, j: number) {
     if (broken.has(o.mapId!)) o.hp = 0;
     items.push(o);
   }
-  blocks.set(k, items);
-  return items;
+  // Check the finished lots so hiding a tree on a new ramp never changes
+  // another object's save ID. Let the city continue above the tunnels,
+  // shortening only foundations that would break through the lining.
+  // The centre of a mapped site can be a full lot radius from the crossing.
+  const spans = spansNear(x, z, 100 + maxLotRadius + 10);
+  const clear = spans.length
+    ? items.filter((o) => {
+        const radius = Math.hypot(o.w, o.d) / 2;
+        for (const s of spans) {
+          const margin = s.w / 2 + (o.kind === "building" ? 1.4 : 0.6);
+          if (distanceToSpan(s, o.x, o.z) > radius + margin) continue;
+          const range = crossingRange(o, s, margin);
+          if (!range) continue;
+          const y0 = spanHeight(s, range.start),
+            y1 = spanHeight(s, range.end);
+          if (s.kind === "tunnel") {
+            if (o.kind === "building") {
+              const clearance = o.y - Math.max(y0, y1) - 6.1;
+              if (clearance < 0.2) return false;
+              o.foundation = Math.min(
+                footingDepth(o, foundationDepth),
+                clearance,
+              );
+            }
+          } else if (Math.min(y0, y1) < o.y + o.h + 2 || s.kind === "foot")
+            return false;
+        }
+        return true;
+      })
+    : items;
+  blocks.set(k, clear);
+  return clear;
 }
 
 // Callers apply their own precise radius or rectangle within these cells.

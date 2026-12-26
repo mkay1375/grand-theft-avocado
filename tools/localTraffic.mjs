@@ -64,4 +64,40 @@ assert.equal(traffic.closest(7800, 50).x, 7800);
 assert(traffic.update(-22, 523));
 assert.equal(traffic.closest(-22, 523), spawn);
 assert.deepEqual(traffic.route(start, end), []);
+// Rebuilding an overlapping window must preserve the exact deck at an
+// intersection, including a window containing only structures.
+const flyover = [
+  {
+    x: 7000,
+    z: -90,
+    u: 7000,
+    v: 0,
+    a: 0,
+    b: 9,
+    kind: "ramp",
+    w: 12,
+    oneWay: 1,
+  },
+  { x: 7000, z: 0, u: 7000, v: 90, a: 9, b: 0, kind: "ramp", w: 12, oneWay: 1 },
+];
+const surface = [[6900, 0, 7000, 0, 10, "", 0]];
+const layered = makeTraffic(
+  () => surface,
+  core,
+  bounds,
+  () => flyover,
+);
+assert(layered.update(7000, 0));
+const above = layered.closest(7000, 0, false, false, flyover[0]);
+const below = layered.closest(7000, 0);
+assert.equal(above.layer, 9);
+assert.equal(below.layer, undefined);
+assert(layered.update(7200, 0));
+assert.equal(layered.current(above).layer, 9);
+assert.notEqual(layered.current(above), layered.current(below));
+assert.deepEqual(layered.route(above, below), []);
+surface.length = 0;
+assert(layered.update(7000, 0));
+assert.equal(layered.current(above).span, flyover[0]);
+assert.equal(layered.current(below), undefined);
 console.log("Local traffic, seam crossing and recovery passed");

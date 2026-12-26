@@ -12,6 +12,7 @@ export default defineConfig(({ command }) => {
       "voices/*.mp3",
       "roads.json",
       "north.json",
+      "structures.json",
       "terrain.bin",
       "tehran/index.json",
       "licenses.txt",

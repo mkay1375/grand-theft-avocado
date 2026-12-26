@@ -50,6 +50,17 @@ import {
   servicePoints,
   type ServicePoint,
 } from "./servicePoints";
+import type { Span } from "./structureTypes";
+import {
+  followSpan,
+  sameBore,
+  spansNear,
+  replaced,
+  distanceToSpan,
+  cutGround,
+} from "./structures";
+import { structurePhysics } from "./structurePhysics";
+import { structurePaths, drawStructures } from "./structureMap";
 import { RideCamera } from "./rideCamera";
 import { viewControls } from "./view";
 import { wheelPixels } from "./wheel";
@@ -90,7 +101,13 @@ import {
 } from "./routes";
 import { cityRoute } from "./cityRouter";
 import { inside, inNorth } from "./streaming";
-import { parkingNear, pharmacySpawn, prepareTravel } from "./travel";
+import {
+  crossings,
+  type Destination,
+  parkingNear,
+  pharmacySpawn,
+  prepareTravel,
+} from "./travel";
 import { blocked as blockedByLot } from "./footprintClearance";
 import { inPhysicsRange, sceneryCollider } from "./sceneryPhysics";
 import {
@@ -127,6 +144,7 @@ const rand = random(72);
 const world = new R.World({ x: 0, y: 0, z: 0 }),
   events = new R.EventQueue(true);
 world.timestep = 1 / 60;
+const loadStructures = structurePhysics(world);
 const up = (a: number) => ({
   x: 0,
   y: Math.sin(a / 2),
@@ -196,7 +214,7 @@ function spawn(
   const goal = closest(x, z);
   const actor: Actor = {
     ...model,
-    motion: new Motion(model.suspension),
+    motion: new Motion(model.road, model.suspension),
     steer: 0,
     brake: false,
     rb,
@@ -263,7 +281,7 @@ function enable(o: Actor, on: boolean) {
   o.rb.setEnabled(on);
 }
 enable(player, false);
-function place(o: Actor, x: number, z: number, a: number) {
+function place(o: Actor, x: number, z: number, a: number, span?: Span) {
   if (o === driver) airtime.reset();
   // Recovery can reclaim the original car before its wreck has sunk.
   if (wrecks.has(o)) clearWreck(o);
@@ -278,11 +296,12 @@ function place(o: Actor, x: number, z: number, a: number) {
   o.panic = 0;
   o.age = 0;
   // Teleports, recovery and recycling must not blend across the map.
-  const y = terrain.height(x, z);
+  o.road.span = span;
+  const y = o.road.height(x, z);
   o.body.position.set(x, y, z);
   o.body.rotation.y = a;
   if (o.chassis) {
-    const slope = terrain.incline(x, z, a);
+    const slope = o.road.incline(x, z, a);
     o.body.rotation.x = slope.pitch;
     o.body.rotation.z = slope.roll;
   }
@@ -312,13 +331,13 @@ const cops = Array.from({ length: 5 }, () =>
 );
 const people = Array.from({ length: 18 }, (_, i) => makePerson(i));
 for (const o of actors.slice(2)) enable(o, false);
-function assign(o: Actor, x: number, z: number, a: number) {
-  if (!carFits(x, z)) return false;
+function assign(o: Actor, x: number, z: number, a: number, span?: Span) {
+  if (!span && !carFits(x, z)) return false;
   if (o === parked) parked = hero;
-  place(o, x, z, a);
+  place(o, x, z, a, span);
   o.hp = npcHP;
   o.ai = true;
-  let n = closest(x - 19 * sin(a), z - 19 * cos(a), true);
+  let n = closest(x - 19 * sin(a), z - 19 * cos(a), true, false, span);
   const dx = n.x - x,
     dz = n.z - z;
   if (-dx * sin(a) - dz * cos(a) < 2 && n.next.length) {
@@ -328,7 +347,7 @@ function assign(o: Actor, x: number, z: number, a: number) {
         ? p
         : best,
     );
-  } else o.prev = closest(x + 14 * sin(a), z + 14 * cos(a), true);
+  } else o.prev = closest(x + 14 * sin(a), z + 14 * cos(a), true, false, span);
   o.goal = n;
   return true;
 }
@@ -347,7 +366,7 @@ function localPaths(x: number, z: number) {
     // Spawn within 118 m. Keep a margin for movement between updates
     // and include obstacles beyond the ends of the walkable sections.
     paths = sidewalks(
-      roadsNear(x, z, 245),
+      roadsNear(x, z, 245).filter((r) => !replaced(r)),
       asphaltOverhang,
       thingsNear(x, z, 245),
       { x, z },
@@ -382,11 +401,16 @@ for (let i = 0; i < 8; i++) {
 const colliders = new Map<Thing, R.Collider>();
 let services: ServicePoint[] = [];
 function loadPhysics(x: number, z: number) {
+  loadStructures(x, z);
   if (traffic.update(x, z)) {
     for (const o of actors) {
       if (!o.active || !o.ai || !o.chassis) continue;
-      o.goal = closest(o.goal.x, o.goal.z);
-      o.prev = closest(o.prev.x, o.prev.z);
+      o.goal =
+        traffic.current(o.goal) ??
+        closest(o.goal.x, o.goal.z, false, false, o.road.span);
+      o.prev =
+        traffic.current(o.prev) ??
+        closest(o.prev.x, o.prev.z, false, false, o.road.span);
       if (!o.goal.next.length) enable(o, false);
     }
   }
@@ -410,12 +434,18 @@ function loadPhysics(x: number, z: number) {
 }
 // Test the segment at chest height so a wall between two nearby positions
 // still blocks interaction, even if neither endpoint touches the wall.
-function clearSight(from: Actor, to: Point) {
+function clearSight(from: Actor, to: Point | Actor) {
   const y = from.body.position.y + 1;
   return !world.castRay(
     new R.Ray(
       vec(from.x, from.z, y),
-      vec(to.x - from.x, to.z - from.z, terrain.height(to.x, to.z) + 1 - y),
+      vec(
+        to.x - from.x,
+        to.z - from.z,
+        ("body" in to ? to.body.position.y : from.road.height(to.x, to.z)) +
+          1 -
+          y,
+      ),
     ),
     1,
     true,
@@ -454,7 +484,7 @@ function fragments(dt: number) {
   for (const w of wrecks) {
     w.age += dt;
     w.updateBrokenWheels?.(dt);
-    const floor = terrain.height(w.x, w.z);
+    const floor = w.road.height(w.x, w.z);
     if (w.chassis) {
       w.body.rotation.z = Math.min(1.7, w.age * 3);
       w.body.position.y = floor + Math.min(1, w.age * 2);
@@ -568,6 +598,7 @@ function completeService(kind: ServiceKind) {
 function requestService() {
   if (paused || failed || repair || !shownOffer || shownOffer.disabled) return;
   // Never charge for a different shop or quote between HUD refreshes.
+  if ((driver ?? player).road.span) return;
   const point = nearbyService(services, driver ?? player, !!driver);
   if (!point || point.kind !== shownOffer.kind) return;
   const current = offer(point.kind, shopState());
@@ -590,6 +621,7 @@ function advanceRepair(dt: number) {
     failed ||
     wanted ||
     driver.hp !== hp ||
+    driver.road.span ||
     !nearbyService([bay], driver, true) ||
     shopState().speed > repairSpeed
   ) {
@@ -643,13 +675,32 @@ function stopHorn() {
   touch.release("horn");
   mix?.horn(false);
 }
+// Compare the separation from the local ground, so two vehicles on the
+// same hill can still see one another even when far apart vertically.
+function sameLevel(a: Actor, b: Actor) {
+  const u = a.road.span,
+    v = b.road.span;
+  // Inside the same bore the terrain overhead can change sharply.
+  if (
+    u === v ||
+    (u &&
+      v &&
+      (sameBore(u, v) ||
+        (u.a && (u.a === v.a || u.a === v.b)) ||
+        (u.b && (u.b === v.a || u.b === v.b))))
+  )
+    return true;
+  const offset = (o: Actor) => o.body.position.y - terrain.height(o.x, o.z);
+  return Math.abs(offset(a) - offset(b)) < 3;
+}
 function updateAudio(f: Actor) {
   updateRadio();
   if (!mix) return;
+  mix.tunnel(f.road.span?.kind === "tunnel");
   let passing = 0,
     nearestPatrol = Infinity;
   for (const o of actors) {
-    if (!o.active || !o.ai || !o.chassis) continue;
+    if (!o.active || !o.ai || !o.chassis || !sameLevel(o, f)) continue;
     const d = dist(o.x, o.z, f.x, f.z);
     if (o.police) nearestPatrol = Math.min(nearestPatrol, d);
     if (d < 32) passing += ((1 - d / 32) ** 2 * Math.abs(o.v)) / 10;
@@ -767,20 +818,26 @@ function recover() {
   if (label === "Pharmacy") dialogue?.respawn();
   message(fee ? label + " · −" + tomans(fee) : label);
 }
-async function travelTo(target: Point, signal: AbortSignal) {
+async function travelTo(target: Destination, signal: AbortSignal) {
   const f = driver ?? player;
   const checkpoint = stops[stage].node;
   // Keep the final approach to the paying checkpoint part of gameplay.
   const occupied = (x: number, z: number) =>
     dist(x, z, checkpoint.x, checkpoint.z) < 25 ||
     actors.some((o) => o !== f && o.active && dist(o.x, o.z, x, z) < 7);
-  const { x, z, a } = await prepareTravel(target, occupied, signal, !!driver);
+  const { x, z, a, span } = await prepareTravel(
+    target,
+    occupied,
+    signal,
+    !!driver,
+  );
   signal.throwIfAborted();
 
   resetEffects();
   repair = shownOffer = undefined;
   streaming.update(x, z);
-  place(f, x, z, a);
+  place(f, x, z, a, span);
+  enclosure = Number(span?.kind === "tunnel");
   look = a;
   pitch = driver ? 0.146 : 0.09;
   followYaw = followPitch = lead = 0;
@@ -790,7 +847,7 @@ async function travelTo(target: Point, signal: AbortSignal) {
   radarX = Infinity;
   sceneryChanged = true;
   setWaypoint();
-  message("Arrived near waypoint");
+  message(target.road ?? "Arrived near waypoint");
 }
 function enter() {
   followYaw = followPitch = 0;
@@ -808,16 +865,20 @@ function enter() {
       if (
         !inside(x, z) ||
         !streaming.ready(x, z, 800) ||
+        (o.road.span &&
+          distanceToSpan(o.road.span, x, z) > o.road.span.w / 2 - 0.3) ||
+        (!o.road.span && cutGround(x, z)) ||
         !clearSight(o, { x, z }) ||
         world.intersectionWithShape(
-          vec(x, z, terrain.height(x, z) + 0.9),
+          vec(x, z, o.road.height(x, z) + 0.9),
           up(0),
           new R.Capsule(0.56, 0.31),
+          R.QueryFilterFlags.EXCLUDE_SENSORS,
         )
       )
         continue;
       o.steer = 0;
-      place(player, x, z, o.a);
+      place(player, x, z, o.a, o.road.span);
       player.body.rotation.y = o.a;
       o.hp = transferHP(o.hp, false);
       parked = o;
@@ -841,6 +902,7 @@ function enter() {
           p.chassis &&
           !p.suspension?.airborne &&
           dist(p.x, p.z, player.x, player.z) < 4.4 &&
+          sameLevel(player, p) &&
           inside(p.x, p.z) &&
           streaming.ready(p.x, p.z, 800) &&
           clearSight(player, p),
@@ -1055,6 +1117,7 @@ let cityView = true;
 let trip: AbortController | undefined;
 
 function waypointStatus(f: Actor) {
+  if (trip) return "Loading destination…";
   if (!waypoint) {
     const action = document.documentElement.classList.contains("touch")
       ? "Tap"
@@ -1062,7 +1125,6 @@ function waypointStatus(f: Actor) {
     return action + " the map to set a waypoint";
   }
   if (failed) return "Recover before fast travel";
-  if (trip) return "Loading destination…";
   if (!path.length)
     return routePending
       ? "Finding a route…"
@@ -1081,7 +1143,8 @@ function showMap() {
   if (toggleMap.hidden) cityView = true;
   toggleMap.textContent = cityView ? "North map" : "All Tehran";
   travel.disabled = !waypoint || !path.length || !!failed || !!trip;
-  clearPin.disabled = !waypoint;
+  for (const button of crossingButtons) button.disabled = !!failed || !!trip;
+  clearPin.disabled = !waypoint && !trip;
   clearPin.textContent = trip ? "Cancel" : "Clear";
   pinStatus.textContent = waypointStatus(f);
   overview.show(f, path, stage, cityView, waypoint);
@@ -1108,13 +1171,21 @@ clearPin.onclick = () => {
   cancelTrip();
   showMap();
 };
-travel.onclick = async () => {
-  if (!waypoint || travel.disabled) return;
+const crossingButtons = Object.entries(crossings).map(([id, point]) => {
+  const button = el(id) as HTMLButtonElement;
+  button.onclick = () => startTrip(point);
+  return button;
+});
+travel.onclick = () => {
+  if (waypoint && !travel.disabled) void startTrip(waypoint);
+};
+async function startTrip(destination: Destination) {
+  if (trip || failed) return;
   trip = new AbortController();
   const { signal } = trip;
   showMap();
   try {
-    await travelTo(waypoint, signal);
+    await travelTo(destination, signal);
   } catch (error) {
     if (signal.aborted) return;
     trip = undefined;
@@ -1125,7 +1196,7 @@ travel.onclick = async () => {
   }
   trip = undefined;
   pause();
-};
+}
 el("zoom-in").onclick = () => overview.zoom(1.5);
 el("zoom-out").onclick = () => overview.zoom(1 / 1.5);
 el("fit-map").onclick = overview.fit;
@@ -1280,7 +1351,7 @@ const down = (key: string, button?: string) =>
   Number(keys.has(key) || (button !== undefined && touch.held(button)));
 const delta = (a: number) => Math.atan2(sin(a), cos(a));
 function hillResistance(o: Actor) {
-  const grade = terrain.grade(o.x, o.z, -sin(o.a), -cos(o.a));
+  const grade = o.road.grade(o.x, o.z, -sin(o.a), -cos(o.a));
   return (9.81 * grade) / Math.hypot(1, grade);
 }
 const boostHeld = () => !!(down("ShiftLeft", "nitro") || down("ShiftRight"));
@@ -1417,11 +1488,12 @@ function populate(f: Actor) {
     if (!n) continue;
     const exits = n.traffic.length ? n.traffic : n.next;
     const m = o.police
-        ? (route(n, closest(f.x, f.z))[1] ?? exits[0])
+        ? (route(n, closest(f.x, f.z, false, false, f.road.span))[1] ??
+          exits[0])
         : (exits.find((p) => p.main) ?? exits[0]),
       a = Math.atan2(n.x - m.x, n.z - m.z);
     if (actors.some((b) => b.active && dist(b.x, b.z, n.x, n.z) < 6)) continue;
-    if (!assign(o, n.x, n.z, a)) continue;
+    if (!assign(o, n.x, n.z, a, n.span)) continue;
     o.prev = n;
     o.goal = m;
   }
@@ -1472,10 +1544,10 @@ function approach(o: Actor) {
 }
 function clearWay(car: Actor) {
   for (const p of people)
-    if (p.active && dist(p.x, p.z, car.x, car.z) < 20)
+    if (p.active && sameLevel(p, car) && dist(p.x, p.z, car.x, car.z) < 20)
       p.panic = Math.max(p.panic, 2.4);
   for (const o of cars) {
-    if (!o.active || !o.ai) continue;
+    if (!o.active || !o.ai || !sameLevel(car, o)) continue;
     const dx = o.x - car.x,
       dz = o.z - car.z;
     const ahead = -dx * sin(car.a) - dz * cos(car.a);
@@ -1507,13 +1579,14 @@ function autopilot(o: Actor, f: Actor, dt: number) {
   if (o.walk) return pedestrian(o, f, dt);
   const d = dist(o.x, o.z, f.x, f.z);
   let g = o.goal;
-  const chase = o.police && d < 50 && clearSight(o, f);
+  const chase = o.police && d < 50 && sameLevel(o, f) && clearSight(o, f);
   if (dist(o.x, o.z, g.x, g.z) < 5) {
     const exits = g.traffic.length ? g.traffic : g.next;
     const next = exits.filter((n) => n !== o.prev);
     o.prev = g;
     if (o.police && !chase && t < policeTrackUntil)
-      o.goal = route(g, closest(f.x, f.z))[1] ?? g.next[0];
+      o.goal =
+        route(g, closest(f.x, f.z, false, false, f.road.span))[1] ?? g.next[0];
     else {
       const options = next.length ? next : exits;
       o.goal = options.reduce((best, n) => {
@@ -1552,6 +1625,7 @@ function autopilot(o: Actor, f: Actor, dt: number) {
       (b) =>
         b !== o &&
         b.active &&
+        sameLevel(o, b) &&
         dist(o.x - 4.8 * sin(o.a), o.z - 4.8 * cos(o.a), b.x, b.z) < 3,
     );
   let speed = o.police ? 14 + Math.ceil(wanted) * 2 : blocked ? 0 : 8.8;
@@ -1565,6 +1639,7 @@ function autopilot(o: Actor, f: Actor, dt: number) {
         (b) =>
           b !== o &&
           b.active &&
+          sameLevel(o, b) &&
           dist(o.x + 5 * sin(o.a), o.z + 5 * cos(o.a), b.x, b.z) < 3,
       );
       speed = occupied || d > 11 ? 0 : -2.5;
@@ -1679,11 +1754,19 @@ function step(dt: number) {
     if (impact >= 4.5) damage(driver, impact * 0.61);
     mix?.impact(impact);
   });
+  let hitStructure = false;
   events.drainCollisionEvents((a, b, begin) => {
     if (!begin) return;
     const p = hits.get(a),
       q = hits.get(b),
       other = p === f ? q : q === f ? p : null;
+    // Unregistered static colliders are the streamed walls and piers.
+    // Never count a deck sensor under the wheels as a crash.
+    if (!other && driving && (p === f || q === f)) {
+      const obstacle = world.getCollider(p === f ? b : a);
+      if (obstacle && !obstacle.isSensor() && !obstacle.parent())
+        hitStructure = true;
+    }
     // Separate pedestrians meeting head-on before they get stuck together.
     if (p && q && "walk" in p && "walk" in q && p.walk && q.walk) {
       p.walk.dir *= -1;
@@ -1711,6 +1794,17 @@ function step(dt: number) {
     if ("walk" in other && other.walk) crime(1);
     mix?.impact(impact);
   });
+  if (hitStructure && driving && !failed) {
+    // The nose can touch several panels at a seam. Use the change in
+    // velocity once, so sliding along a parapet is only a scrape.
+    nitro.collision();
+    const v = f.rb.linvel();
+    const impact = Math.hypot(driving.x - v.x, driving.z - v.z);
+    if (impact >= 4.5) {
+      damage(f, impact * 0.61);
+      mix?.impact(impact);
+    }
+  }
   for (const o of actors)
     if (o.active) {
       const { x, z } = o.rb.translation();
@@ -1728,7 +1822,7 @@ function step(dt: number) {
         }
       }
       if (o === f && !inside(x, z)) {
-        place(o, oldX, oldZ, o.a + Math.PI);
+        place(o, oldX, oldZ, o.a + Math.PI, o.road.span);
         look = o.a;
         followYaw = followPitch = 0;
         message("City boundary");
@@ -1746,9 +1840,11 @@ function step(dt: number) {
       }
       // Start from the road at the resolved X/Z. The four wheel samples
       // below can lift the vehicle and its collider above this surface.
-      o.body.position.set(o.x, terrain.height(o.x, o.z), o.z);
+      if (!o.walk)
+        o.road.span = followSpan(o.road.span, o.x, o.z, oldX, oldZ, !o.chassis);
+      o.body.position.set(o.x, o.road.height(o.x, o.z), o.z);
       if (o.chassis) {
-        const slope = terrain.incline(o.x, o.z, o.a);
+        const slope = o.road.incline(o.x, o.z, o.a);
         o.body.rotation.x = slope.pitch;
         o.body.rotation.z = slope.roll;
       }
@@ -1908,17 +2004,29 @@ function navigate(f: Actor) {
   let min = Infinity;
   street = "Unnamed road";
   for (const r of roadsNear(f.x, f.z, 210)) {
+    if (replaced(r)) continue;
     const d = near(f.x, f.z, r);
     if (d < min && r[5]) {
       street = r[5];
       min = d;
     }
   }
-  if (waypoint && dist(waypoint.x, waypoint.z, f.x, f.z) < 19) {
+  const span = f.road.span;
+  if (span)
+    street =
+      span.name ||
+      (span.kind === "foot"
+        ? "Footbridge"
+        : span.kind === "tunnel"
+          ? "Tunnel"
+          : span.kind === "ramp"
+            ? "Ramp"
+            : "Overpass");
+  if (!span && waypoint && dist(waypoint.x, waypoint.z, f.x, f.z) < 19) {
     setWaypoint();
     message("Waypoint reached");
   }
-  if (dist(g.x, g.z, f.x, f.z) < 19) {
+  if (!span && dist(g.x, g.z, f.x, f.z) < 19) {
     cash += reward;
     stage = (stage + 1) % stops.length;
     if (!waypoint) resetRoute();
@@ -1931,7 +2039,18 @@ function navigate(f: Actor) {
   el("street").innerHTML = "";
   el("street").append(street, " ");
   const district = document.createElement("small");
-  district.textContent = " / TEHRAN";
+  district.textContent =
+    " / " +
+    (span
+      ? (
+          {
+            bridge: "UPPER DECK",
+            ramp: "RAMP",
+            tunnel: "TUNNEL",
+            foot: "FOOTBRIDGE",
+          } as const
+        )[span.kind]
+      : "TEHRAN");
   el("street").append(district);
   nextRoute = t + 0.5;
 }
@@ -1940,11 +2059,14 @@ function planRoute(f: Actor) {
   if (inNorth(f.x, f.z) && "id" in target) {
     routeVersion++;
     routePending = false;
-    path = coreRoute(closestConnected(f.x, f.z), target as Node);
+    path = coreRoute(
+      closestConnected(f.x, f.z, false, f.road.span),
+      target as Node,
+    );
   } else if (!routePending && t >= routeRetry) {
     const version = ++routeVersion;
     routePending = true;
-    cityRoute(f.x, f.z, target.x, target.z)
+    cityRoute(f.x, f.z, target.x, target.z, f.road.span)
       .then((points) => {
         if (version !== routeVersion) return;
         path = points;
@@ -1974,12 +2096,14 @@ const map = el("map") as HTMLCanvasElement,
 let radarX = Infinity,
   radarZ = Infinity;
 const lanes = [7, 10, 12].map((width) => ({ width, lines: new Path2D() }));
+let radarSpans = structurePaths([]);
 function radar(f: Actor) {
   // The radar's furthest corner is 201 m from the centre of the car.
   if (dist(f.x, f.z, radarX, radarZ) > 80) {
     radarX = f.x;
     radarZ = f.z;
-    const local = roadsNear(f.x, f.z, 295);
+    const local = roadsNear(f.x, f.z, 295).filter((r) => !replaced(r));
+    radarSpans = structurePaths(spansNear(f.x, f.z, 295));
     for (const lane of lanes) {
       lane.lines = new Path2D();
       for (const [x, z, u, v, w] of local)
@@ -2003,6 +2127,7 @@ function radar(f: Actor) {
     c.lineWidth = width * 0.85;
     c.stroke(lines);
   }
+  drawStructures(c, radarSpans, true, 1.47);
   c.beginPath();
   c.moveTo(f.x, f.z);
   for (const n of path) {
@@ -2076,7 +2201,7 @@ function hud(f: Actor) {
   radar(f);
   // Keep the driving view clear while passing garages at speed.
   const point =
-    !failed && !repair && (!driver || Math.abs(f.v) < 8)
+    !failed && !repair && !f.road.span && (!driver || Math.abs(f.v) < 8)
       ? nearbyService(services, f, !!driver)
       : undefined;
   shownOffer = point && offer(point.kind, shopState());
@@ -2206,6 +2331,7 @@ function measureFrames(now: number) {
     sceneryChanged = true;
   }
 }
+let enclosure = 0;
 let prev = performance.now(),
   lead = 0,
   lastHud = 0;
@@ -2237,6 +2363,9 @@ function frame(now: number) {
     for (const o of actors) if (o.active) o.motion.present(o.body, back);
   const { x, y, z } = f.body.position;
   const yaw = look - followYaw * back;
+  const covered = Number(f.road.span?.kind === "tunnel");
+  enclosure += (covered - enclosure) * (1 - Math.exp(-dt * 5));
+  if (Math.abs(covered - enclosure) < 0.001) enclosure = covered;
   effects.update(dt);
   const shot = driver || failed ? undefined : queued;
   queued = undefined;
@@ -2263,7 +2392,7 @@ function frame(now: number) {
   const d = driver
       ? distance.drive
       : distance.walk + (shoulder - distance.walk) * focus,
-    h = driver ? distance.height : 1.65;
+    h = driver ? Math.min(distance.height, 3.3 - enclosure * 0.65) : 1.65;
   const side = driver ? 0 : clamp((0.7 * innerWidth) / innerHeight, 0.36, 0.54);
   const offset = cameraOffset.set(
     sin(yaw) * d + cos(yaw) * side,
@@ -2273,7 +2402,7 @@ function frame(now: number) {
   let aimOffset = 0,
     viewPitch = 0;
   if (driver) {
-    ride.sample(terrain.height, x, y, z, offset.x, offset.z);
+    ride.sample(f.road.height, x, y, z, offset.x, offset.z);
     // Follow a fraction of the interpolated spring stroke, including
     // the rebound. Keep the adjusted eye inside the obstruction test.
     const stroke = reducedMotion.matches
@@ -2283,7 +2412,7 @@ function frame(now: number) {
     aimOffset = ride.target - y + 0.35 * stroke;
   } else {
     // Move along the sightline while shouldering the pistol.
-    const grade = terrain.grade(x, z, sin(yaw), cos(yaw));
+    const grade = f.road.grade(x, z, sin(yaw), cos(yaw));
     const slope = Math.tan(pitch) + grade;
     offset.y = d * slope;
     viewPitch = Math.atan(slope) - kick * 0.095;
@@ -2345,9 +2474,9 @@ function frame(now: number) {
   }
   boostCamera(dt, nitro.active, !!driver && !failed);
   flames(nitro.active ? driver : null, time);
-  moveSun(x, y, z, time);
+  moveSun(x, y, z, time, enclosure);
   stream(x, z, t, sceneryChanged);
-  updateBeams(x, z, failed ? null : (driver?.body ?? null));
+  updateBeams(x, z, failed ? null : (driver?.body ?? null), enclosure);
   sceneryChanged = false;
   draw(x, y, z);
   if (back) for (const o of actors) if (o.active) o.motion.restore(o.body);

@@ -61,6 +61,7 @@ try {
       enter,
       detail,
       things,
+      thingsNear,
       stream,
       terrain,
       place,
@@ -125,7 +126,9 @@ try {
     // and a roof only inside their respective streaming distances.
     function checkBuildings(x, z) {
       const expected = { facade: 0, trim: 0, roofs: [0, 0, 0, 0] };
-      for (const o of window.sim.thingsNear(x, z, 390)) {
+      // Saved IDs include lots cleared for ramps and bridge supports.
+      // Only active lots should contribute instances to the scene.
+      for (const o of thingsNear(x, z, 390)) {
         if (
           o.kind !== "building" ||
           o.variant === undefined ||

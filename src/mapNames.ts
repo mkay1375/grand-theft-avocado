@@ -62,7 +62,11 @@ export function mapNames(
       );
   }
 
-  function draw(streets: ({ named: Road[] } | undefined)[], places: Place[]) {
+  function draw(
+    streets: ({ named: Road[] } | undefined)[],
+    places: Place[],
+    crossings: { x: number; z: number; name: string }[] = [],
+  ) {
     c.save();
     c.textAlign = "center";
     c.textBaseline = "middle";
@@ -78,29 +82,32 @@ export function mapNames(
     c.font = "600 " + 12.5 * px + "px Inter, Vazirmatn, sans-serif";
     c.fillStyle = dark ? "#f3f8fa" : "#152932";
     const roads: Point[] = [];
+    function roadName(a: number, b: number, name: string) {
+      const x = dx + a * scale,
+        y = dz + b * scale;
+      if (
+        x < 0 ||
+        x > width ||
+        y < 0 ||
+        y > height ||
+        names.has(name) ||
+        roads.some(
+          (p) => Math.abs(p.x - x) < 175 * px && Math.abs(p.z - y) < 74 * px,
+        )
+      )
+        return;
+      const w = c.measureText(name).width + 22 * px;
+      if (w > 184 * px || !free(x, y, w, 32 * px)) return;
+      text(name, x, y);
+      reserve(x, y, w, 32 * px);
+      names.add(name);
+      roads.push({ x, z: y });
+    }
+    // Name the crossing first and keep its label off the route centreline.
+    for (const { x, z, name } of crossings) roadName(x, z - 32 / scale, name);
     for (const page of streets) {
       if (!page) continue;
-      for (const [a, b, , , , name] of page.named) {
-        const x = dx + a * scale,
-          y = dz + b * scale;
-        if (
-          x < 0 ||
-          x > width ||
-          y < 0 ||
-          y > height ||
-          names.has(name) ||
-          roads.some(
-            (p) => Math.abs(p.x - x) < 175 * px && Math.abs(p.z - y) < 74 * px,
-          )
-        )
-          continue;
-        const w = c.measureText(name).width + 22 * px;
-        if (w > 184 * px || !free(x, y, w, 32 * px)) continue;
-        text(name, x, y);
-        reserve(x, y, w, 32 * px);
-        names.add(name);
-        roads.push({ x, z: y });
-      }
+      for (const [a, b, , , , name] of page.named) roadName(a, b, name);
     }
 
     c.font = "700 " + 13 * px + "px Vazirmatn, Inter, sans-serif";

@@ -97,6 +97,10 @@ def sources(osm, supplement):
         for k in spec[0]
     }
     for o in spec[1]:
+        # Keep the original Mehrabad site reservation, including the forecourt
+        # now occupied by the footbridge stairs outside the shorter terminal.
+        if o["mapId"] == 2_000_000_020:
+            o["d"] = 84
         ring = icon_bounds(o)
         for key in covered(bounds(ring)):
             if key in pages:

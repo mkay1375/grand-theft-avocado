@@ -738,6 +738,32 @@ dialog svg {
 #overview:active {
   cursor: grabbing;
 }
+.crossings {
+  display: grid;
+  grid-template-columns: auto repeat(4, 1fr);
+  align-items: center;
+  margin-top: 12px;
+  gap: 6px;
+  font-size: 12px;
+}
+.crossings span {
+  color: var(--muted);
+  margin-right: 6px;
+}
+.crossings button {
+  padding: 6px;
+  height: 100%;
+}
+@container (max-width: 570px) {
+  .crossings {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+  }
+  .crossings span {
+    grid-column: 1/-1;
+    margin-bottom: 3px;
+  }
+}
 .map-tools {
   margin-top: 10px;
   display: flex;
