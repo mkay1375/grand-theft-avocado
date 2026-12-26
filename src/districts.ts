@@ -140,6 +140,10 @@ export async function districts() {
         // their smaller accessories switch to a cheaper detail level.
         if (o.kind === "lamp" && distance >= 180) continue;
         const lod = detail(distance);
+        if (o.landmark === "minaret") {
+          landmark(o);
+          continue;
+        }
         if (o.footprint) {
           const front = lod < 2 ? mappedFront(o) : undefined;
           building.polygon(o, lod, x, z, graphics.lodScale, front);

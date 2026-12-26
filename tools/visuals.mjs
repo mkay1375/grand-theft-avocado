@@ -376,9 +376,16 @@ try {
     check(grove && grove.thinInstanceCount > 0, "Missing instanced trees");
     for (const o of window.sim
       .thingsNear(-373, -16, 120)
-      .filter((o) => o.landmark)) {
+      .filter((o) => o.landmark && o.landmark !== "minaret")) {
       stream(o.x, o.z, 2, true);
       checkBuildings(o.x, o.z);
+      const towers = scene.meshes.find(
+        (m) => m.name === "Saleh minaret" && m.isEnabled(),
+      );
+      check(
+        towers?.thinInstanceCount === 2,
+        "Missing or duplicate Saleh minarets",
+      );
       check(
         scene.meshes.some((m) => m.name === "inscription" && m.isEnabled()),
         "Missing landmark",
@@ -574,7 +581,7 @@ try {
         .length,
     };
   });
-  assert.equal(report.landmarks, 2);
+  assert.equal(report.landmarks, 4);
   assert.deepEqual(errors, []);
   console.log("Babylon scene checks passed", report);
 } finally {

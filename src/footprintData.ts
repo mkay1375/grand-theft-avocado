@@ -1,5 +1,5 @@
 import type { Thing, Road } from "./city";
-import { mappedIcons } from "./mappedIcons";
+import { mappedIcons, salehMinarets } from "./mappedIcons";
 import versions from "./footprintIndex.json" with { type: "json" };
 
 const hashes: Record<number, string> = versions;
@@ -64,7 +64,8 @@ function unpack(row: RecordRow): Thing {
     style: 0,
     y: 0,
     hp: 280,
-    use: uses[usage],
+    use: salehMinarets.has(mapId) ? "religious" : uses[usage],
+    landmark: salehMinarets.has(mapId) ? "minaret" : undefined,
     footprint,
     placeName,
   };

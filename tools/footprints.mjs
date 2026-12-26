@@ -114,6 +114,14 @@ globalThis.fetch = async (path) =>
 const {
   module: { thingsNear, destroy, broken, restoreDamage, unloadDistant },
 } = await runnerImport("./src/world.ts");
+const minarets = thingsNear(-390, -18, 40).filter(
+  (o) => o.landmark === "minaret",
+);
+assert.equal(minarets.length, 2);
+assert(
+  minarets.every((o) => o.h === 40 && o.footprint && o.variant === undefined),
+);
+assert.equal(minarets.filter((o) => o.z < 0).length, 1);
 // Arg shopping centre, OSM way 438495302. Keep the surveyed height and
 // footprint through eviction and a fresh load of the saved damage list.
 const id = 10_000_000_000 + 438495302 * 2048;

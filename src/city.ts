@@ -50,7 +50,7 @@ export type Thing = {
   style: number;
   district?: number;
   variant?: number;
-  landmark?: "shrine" | "market";
+  landmark?: "shrine" | "market" | "minaret";
   // Mapped buildings use a stable damage key. Near-rectangles keep the
   // existing oriented box. Other outlines use absolute X/Z metres, outer
   // ring first (positive signed area), then holes, without closing vertices.

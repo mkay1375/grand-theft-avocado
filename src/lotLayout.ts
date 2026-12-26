@@ -80,6 +80,10 @@ export function placeBuilding(
   const { x, z, w, d, a, use } = source;
   const mapped = { ...source, district, y: heightAt(x, z) };
   // The individually modelled sites use their own silhouettes and signs.
+  if (source.landmark === "minaret") {
+    mapped.h ||= 40;
+    return mapped;
+  }
   if (source.mapId! < 10_000_000_000) return mapped;
   mapped.style =
     use === "industrial" ? 0 : use === "commercial" && w * d > 600 ? 3 : style;

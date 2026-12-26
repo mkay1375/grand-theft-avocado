@@ -110,6 +110,12 @@ export const mappedIcons: Thing[] = iconLots.map(
   },
 );
 
+// The two minarets have separate OSM outlines, on opposite sides of the
+// page seam. Keep their original heights, collider outlines and damage IDs.
+export const salehMinarets = new Set(
+  [704355332, 704355335].map((way) => 10_000_000_000 + way * 2048),
+);
+
 // Tajrish has its own hand-modelled facades. Centre the dome on w467797859
 // with the minarets to its west. The market hall is w595218185 at n5673503144.
 mappedIcons.push(
