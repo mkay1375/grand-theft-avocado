@@ -17,7 +17,7 @@ const server = await createServer({
       import {Ray} from "@babylonjs/core/Culling/ray";
       import {shadow, probe} from "./render";
       import {detail} from "./districts";
-      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,moveSun,draw,step,player,keys,enter,detail,things,stream,damage,terrain,place,recover,enable,stop(){paused=true;}};
+      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,moveSun,draw,step,player,keys,enter,detail,things,thingsNear,stream,damage,terrain,place,recover,enable,stop(){paused=true;}};
     `
           );
       },
@@ -60,6 +60,7 @@ try {
       enter,
       detail,
       things,
+      thingsNear,
       stream,
       terrain,
       place,
@@ -124,7 +125,9 @@ try {
     // and a roof only inside their respective streaming distances.
     function checkBuildings(x, z) {
       const expected = { facade: 0, trim: 0, roofs: [0, 0, 0, 0] };
-      for (const o of things) {
+      // Saved IDs include lots cleared for ramps and bridge supports.
+      // Only active lots should contribute instances to the scene.
+      for (const o of thingsNear(x, z, 390)) {
         if (o.kind !== "building" || o.landmark || o.hp <= 0) continue;
         const distance = Math.hypot(x - o.x, z - o.z);
         if (distance <= 390) expected.facade++;

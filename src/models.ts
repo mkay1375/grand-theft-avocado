@@ -21,7 +21,8 @@ import { plate, contact } from "./art";
 import { suspension } from "./suspension";
 import { detail } from "./districts";
 import { solar } from "./solar";
-import { clamp, terrain } from "./city";
+import { clamp } from "./city";
+import { RoadSurface } from "./roadSurface";
 import { preparePortraits, facialDetail, spectacles } from "./portraits";
 import { playerPortrait } from "./playerPortrait";
 import { tailor, jacket } from "./tailoring";
@@ -39,6 +40,7 @@ export type Pose = {
   occupant: "player" | "traffic" | null;
 };
 export type Visual = {
+  road: RoadSurface;
   body: TransformNode;
   chassis?: TransformNode;
   exhaust?: Point;
@@ -314,7 +316,8 @@ export function car(hex: string, index = 8, police = false): Visual {
     shade.scaling.set(1 + 0.32 * spread, 1, 1 + 0.22 * spread);
     shade.visibility = coverage * (1 - 0.83 * spread);
   }
-  const ride = suspension(body, chassis, wheels, terrain.height, projectShadow);
+  const road = new RoadSurface();
+  const ride = suspension(body, chassis, wheels, road.height, projectShadow);
   let previous = 0,
     lastLevel = -2;
   const loose: {
@@ -334,6 +337,7 @@ export function car(hex: string, index = 8, police = false): Visual {
     lastLevel = level;
   }
   return {
+    road,
     body,
     chassis,
     exhaust: [tx * sx, ty * sy, tz * sz],
@@ -376,9 +380,7 @@ export function car(hex: string, index = 8, police = false): Visual {
         wheel.rotate(fallAxis, tilt, Space.WORLD);
         // As the tyre tips onto its side the hub settles at half its width.
         const floor =
-          terrain.height(p.x, p.z) +
-          0.11 +
-          (radius - 0.11) * Math.cos(part.lean);
+          road.height(p.x, p.z) + 0.11 + (radius - 0.11) * Math.cos(part.lean);
         if (p.y > floor) continue;
         p.y = floor;
         velocity.scaleInPlace(0.52);
@@ -680,7 +682,8 @@ export function person(hex = playerShirt, id = -1): Visual {
   const shins = root
     .getChildTransformNodes()
     .filter((n) => /^(Foot|LowerLeg)_/.test(n.name));
-  const ground = footContact(body, root, id < 0 ? 0 : -0.04);
+  const road = new RoadSurface();
+  const ground = footContact(body, root, id < 0 ? 0 : -0.04, road);
   const rest = Quaternion.Identity();
   const hips = Vector3.Zero();
   let phase = 0.37 * (id + 1),
@@ -690,6 +693,7 @@ export function person(hex = playerShirt, id = -1): Visual {
     heading = 0,
     turn = 0;
   return {
+    road,
     body,
     model: file,
     animate({ v, a, distance, time, dt }) {
@@ -800,7 +804,12 @@ export function person(hex = playerShirt, id = -1): Visual {
 
 // Sample heel and toe through each leg in local space. Only lift a
 // running pose out of the ground, preserving the airborne part of a stride.
-function footContact(body: TransformNode, root: TransformNode, floor: number) {
+function footContact(
+  body: TransformNode,
+  root: TransformNode,
+  floor: number,
+  road: RoadSurface,
+) {
   const feet = root
     .getChildTransformNodes()
     .filter((n) => n.name.startsWith("Foot_"));
@@ -820,7 +829,7 @@ function footContact(body: TransformNode, root: TransformNode, floor: number) {
   });
   return (running: boolean) => {
     const { x, z } = body.position;
-    const slope = terrain.incline(x, z, body.rotation.y);
+    const slope = road.incline(x, z, body.rotation.y);
     let lowest = running ? 0 : Infinity;
     for (const sole of soles) {
       const { ankle, chain, shade } = sole;

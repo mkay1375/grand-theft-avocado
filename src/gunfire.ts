@@ -7,10 +7,14 @@ import { Shape, type Point } from "./geometry";
 import { blend, surface } from "./render";
 
 // Roads follow a continuous height field, separate from Rapier's colliders.
-export function groundHit(from: Vector3, dir: Vector3, distance: number) {
+export function groundHit(
+  from: Vector3,
+  dir: Vector3,
+  distance: number,
+  height: (x: number, z: number) => number = terrain.height,
+) {
   const below = (d: number) =>
-    from.y + dir.y * d <=
-    terrain.height(from.x + dir.x * d, from.z + dir.z * d);
+    from.y + dir.y * d <= height(from.x + dir.x * d, from.z + dir.z * d);
   for (let lo = 0; lo < distance; lo += 1) {
     let hi = Math.min(lo + 1, distance);
     if (!below(hi)) continue;

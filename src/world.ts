@@ -1,5 +1,6 @@
 import {
   centralCount,
+  foundationDepth,
   near,
   parks,
   roads,
@@ -7,6 +8,7 @@ import {
   things,
   type Thing,
 } from "./city";
+import { spansNear, distanceToSpan, spanHeight } from "./roadSurface";
 import { design } from "./architecture";
 import { iconHeight } from "./iconLots";
 import { generateBlock } from "./blocks";
@@ -188,8 +190,42 @@ function block(i: number, j: number) {
     if (broken.has(base + index)) o.hp = 0;
     items.push(o);
   }
-  blocks.set(k, items);
-  return items;
+  // Check the finished lots so hiding a tree on a new ramp never changes
+  // another object's save ID. Let the city continue above the tunnels,
+  // shortening only foundations that would break through the lining.
+  const spans = spansNear(x, z, 150);
+  const clear = spans.length
+    ? items.filter((o) => {
+        const radius =
+          Math.hypot(o.w, o.d) / 2 + (o.kind === "building" ? 1.4 : 0.6);
+        for (const s of spans) {
+          if (distanceToSpan(s, o.x, o.z) > radius + s.w / 2) continue;
+          const dx = s.u - s.x,
+            dz = s.v - s.z;
+          const t = Math.min(
+            1,
+            Math.max(
+              0,
+              ((o.x - s.x) * dx + (o.z - s.z) * dz) / (dx * dx + dz * dz),
+            ),
+          );
+          const y = spanHeight(s, t);
+          if (s.kind === "tunnel") {
+            if (o.kind === "building") {
+              const clearance = o.y - y - 6.1;
+              if (clearance < 0.2) return false;
+              o.foundation = Math.min(
+                o.foundation ?? foundationDepth,
+                clearance,
+              );
+            }
+          } else if (y < o.y + o.h + 2 || s.kind === "foot") return false;
+        }
+        return true;
+      })
+    : items;
+  blocks.set(k, clear);
+  return clear;
 }
 
 // Callers apply their own precise radius or rectangle within these cells.

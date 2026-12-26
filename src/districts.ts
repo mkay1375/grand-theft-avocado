@@ -137,7 +137,13 @@ export async function districts() {
         // their smaller accessories switch to a cheaper detail level.
         if (o.kind === "lamp" && distance >= 180) continue;
         const lod = detail(distance);
-        if (o.kind === "building") foundation.add(o, o.w, 1, o.d);
+        if (o.kind === "building")
+          foundation.add(
+            o,
+            o.w,
+            (o.foundation ?? foundationDepth) / foundationDepth,
+            o.d,
+          );
         if (o.kind === "tree" && lod < 2) grate.addGround(o);
         if (o.kind === "building" && o.variant !== undefined) {
           building(o, lod);

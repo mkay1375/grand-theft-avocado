@@ -1,3 +1,4 @@
+import type { Span } from "./structureTypes";
 import { assetUrl } from "./assets";
 import { phase } from "./loading";
 import { random } from "./art";
@@ -6,7 +7,7 @@ import type { Road, North } from "./region";
 export { bounds } from "./region";
 export type { Road } from "./region";
 export const asphaltOverhang = 0.335;
-const mapReady = phase("Loading the map", 10, 25, 3);
+const mapReady = phase("Loading the map", 10, 25, 4);
 async function download<T>(url: string, decode: (r: Response) => Promise<T>) {
   const response = await fetch(assetUrl(url));
   if (!response.ok) throw Error("Failed to load " + url);
@@ -14,11 +15,13 @@ async function download<T>(url: string, decode: (r: Response) => Promise<T>) {
   mapReady();
   return result;
 }
-const [central, field, north] = await Promise.all([
+const [central, field, structures, north] = await Promise.all([
   download<Road[]>("roads.json", (r) => r.json()),
   download("terrain.bin", (r) => r.arrayBuffer().then(heightField)),
+  download<Span[]>("structures.json", (r) => r.json()),
   download<North>("north.json", (r) => r.json()),
 ]);
+export const spans = structures;
 export const terrain = field,
   roads = central.concat(north.roads),
   parks = north.parks;
@@ -48,6 +51,7 @@ export type Thing = {
   hp: number;
   kind: string;
   style: number;
+  foundation?: number;
   district?: number;
   variant?: number;
   landmark?: "shrine" | "market";
