@@ -1,4 +1,4 @@
-// Sweep a full-size car through the shipped corridors. Use actual Rapier
+// Sweep a full-size car through every drivable span. Use actual Rapier
 // queries against the same streamed railings and piers as the game.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -41,12 +41,7 @@ let samples = 0,
   cz = Infinity;
 const starts = Map.groupBy(spans, (s) => s.a);
 for (const s of spans) {
-  if (
-    !/Sadr Layered|Niayesh Tunnel|Sadr ramp|Tohid Tunnel|Resalat Tunnel/.test(
-      s.name,
-    )
-  )
-    continue;
+  if (s.kind === "foot") continue;
   const dx = s.u - s.x,
     dz = s.v - s.z,
     length = Math.hypot(dx, dz);
@@ -88,8 +83,8 @@ for (const s of spans) {
 refresh(-50000, -50000);
 assert.equal(world.colliders.len(), 0, "Left stale crossing colliders behind");
 world.free();
-assert(samples > 16000 && joins > 1000);
-console.log("Clear passage through Sadr, Niayesh, Tohid and Resalat", {
+assert(samples > 190000 && joins > 9000);
+console.log("Clear passage on the Tehran structure network", {
   samples,
   joins,
 });

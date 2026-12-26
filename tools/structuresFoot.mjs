@@ -93,7 +93,7 @@ export function footbridges(ways, roads, spans, height, id, emit) {
   for (const [x, z, u, v, w] of roads) index(x, z, u, v, w);
   for (const s of spans)
     if (s.y0 > 0 || s.y1 > 0) index(s.x, s.z, s.u, s.v, s.w, s);
-  function nearby(x, z, deck) {
+  function nearby(x, z, deck, landing = false) {
     let value = deck ? height(x, z) + 5.9 : 0;
     for (const r of cells.get(cell(x) * 10000 + cell(z)) ?? []) {
       const { x: a, z: b, u, v, w, s } = r;
@@ -105,8 +105,12 @@ export function footbridges(ways, roads, spans, height, id, emit) {
         Math.min(1, ((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz)),
       );
       const separation = Math.hypot(x - a - dx * t, z - b - dz * t) - w / 2;
-      if (!deck) value = Math.max(value, 1.8 - separation);
-      else if (separation < 1.5) {
+      if (!deck) {
+        // Do not let a stair landing in the middle of a travel lane
+        // win over a flight that only grazes a pavement edge.
+        const lane = landing && w / 2 + separation < 3.8;
+        value = Math.max(value, 1.8 - separation + (lane ? 30 : 0));
+      } else if (separation < 1.5) {
         const road =
           (height(a, b) + s.y0) * (1 - t) + (height(u, v) + s.y1) * t;
         // High stacked viaducts leave room for a pedestrian deck below.
@@ -158,6 +162,7 @@ export function footbridges(ways, roads, spans, height, id, emit) {
         z = Math.round(p.z + d * Math.sin(angle));
       if (!inside(x, z) || occupied.has(key(p.x, p.z, x, z))) continue;
       const ground = height(x, z);
+      if ((p.y - ground) / Math.hypot(x - p.x, z - p.z) >= 0.68) continue;
       let score =
         Math.abs(ground - p.ground) * 0.35 +
         Math.max(0, Math.abs(ground - p.ground) - d * 0.115) * 20;
@@ -166,6 +171,7 @@ export function footbridges(ways, roads, spans, height, id, emit) {
           p.x + ((x - p.x) * i) / 6,
           p.z + ((z - p.z) * i) / 6,
           false,
+          i >= 5,
         );
       if (angle === azimuth) score -= 2;
       if (score < best) {

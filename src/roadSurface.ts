@@ -90,10 +90,24 @@ export function cutGround(x: number, z: number) {
   }
   return false;
 }
+// A retaining wall continues up to the trench lip. At a low embankment
+// the parapet extends down to the terrain. Share the vertical extent with
+// the physics boxes so the openings match across sharply sloping ground.
+export function wallLimits(s: Span, y: number, floor: number) {
+  const cut = trench(s),
+    tunnel = s.kind === "tunnel";
+  const low =
+    !cut && !tunnel && y - floor < 3.2
+      ? Math.min(-0.3, floor - y - 0.2)
+      : -0.25;
+  const high = cut ? Math.max(1, floor - y + 0.8) : tunnel ? 5.4 : 1.08;
+  return { low, high };
+}
 export function openSide(s: Span, t: number, side: number) {
   const dx = s.u - s.x,
     dz = s.v - s.z;
-  const offset = (side * (s.w / 2 - 0.1)) / Math.hypot(dx, dz);
+  const length = Math.hypot(dx, dz);
+  const offset = (side * (s.w / 2 - 0.1)) / length;
   const x = s.x + dx * t + dz * offset,
     z = s.z + dz * t - dx * offset;
   const y = spanHeight(s, t, (side * s.w) / 2);
@@ -112,19 +126,35 @@ export function openSide(s: Span, t: number, side: number) {
       continue;
     }
     if (p.kind === "foot") continue;
+    // A four-metre panel can catch a bumper even when its midpoint is
+    // just beyond a ramp mouth. Project the half panel onto the other
+    // road, and allow for the car width and the overhang at either end.
+    const ax = p.u - p.x,
+      az = p.v - p.z,
+      run = Math.hypot(ax, az);
+    const u = fraction(p, x, z);
+    const across = Math.abs(lateral(p, x, z));
+    const skew = Math.abs(dx * az - dz * ax) / (length * run);
+    if (across < 1.5 + 2.1 * skew && Math.min(u, 1 - u) * run > -4.6) {
+      const level = spanHeight(p, clamp(u, 0, 1));
+      const center = spanHeight(s, t);
+      const { low, high } = wallLimits(
+        s,
+        center,
+        terrain.height(s.x + dx * t, s.z + dz * t),
+      );
+      if (level > center + low - 2 && level < center + high + 0.8) return true;
+    }
     // Opposing carriageways sometimes overlap after OSM coordinates
     // round to metres. Keep the median separating the two directions.
     if (s.oneWay && p.oneWay) {
-      const ax = p.u - p.x,
-        az = p.v - p.z;
       if (
-        dx * ax + dz * az < -0.8 * Math.hypot(dx, dz) * Math.hypot(ax, az) &&
-        Math.abs(lateral(p, x, z)) > Math.min(3, p.w / 2 - 0.75)
+        dx * ax + dz * az < -0.8 * length * run &&
+        across > Math.min(3, p.w / 2 - 0.75)
       )
         continue;
     }
-    const u = fraction(p, x, z);
-    if (u < 0 || u > 1 || Math.abs(lateral(p, x, z)) > p.w / 2 + 0.45) continue;
+    if (u < 0 || u > 1 || across > p.w / 2 + 0.45) continue;
     if (Math.abs(heightAt(p, x, z) - y) < 2.45) return true;
   }
   return false;
@@ -136,10 +166,14 @@ function adjacent(s: Span, x: number, z: number) {
   const t = fraction(s, x, z);
   const id = t < 0 ? s.a : s.b;
   if (t >= 0 && t <= 1) {
-    if (s.kind !== "foot") return s;
-    // A flight of stairs can turn 90 degrees onto a pedestrian deck.
-    // On its landing the centreline of the new link is the better fit
-    // even before the walker crosses the old end plane.
+    // Stairs and sharp turns onto a roundabout can double back at
+    // the join without ever crossing the previous link's end plane.
+    // Stay on long parallel approaches until reaching the junction.
+    if (
+      s.kind !== "foot" &&
+      Math.min(t, 1 - t) * Math.hypot(s.u - s.x, s.v - s.z) > 1
+    )
+      return s;
     const d = distanceToSpan(s, x, z);
     for (const p of junctions.get(t < 0.5 ? s.a : s.b) ?? empty)
       if (p !== s && distanceToSpan(p, x, z) + 0.01 < d) return p;

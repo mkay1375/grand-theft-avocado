@@ -18,7 +18,7 @@ const server = await createServer({
       import { spans } from "./structures";
       window.levels={
         ready:()=>scene.whenReadyAsync(),
-        hero,player,enter,terrain,spans,camera,world,streaming,
+        hero,player,enter,terrain,spans,camera,world,streaming,groundHit,Vector3,
         get driver(){return driver},
         async start(x,z,a,span) {
           await streaming.preload(x,z,1200,new AbortController().signal);
@@ -163,6 +163,35 @@ try {
     assert(result.ground && Math.abs(result.offset) > 5, name);
     await shot(name.startsWith("Sadr") ? "sadr-below" : "above-niayesh");
   }
+  // Aim past the outer parapet. The shot crosses deck height at 40 m,
+  // well clear of the road. Only the lower terrain can intercept it.
+  const contact = await page.evaluate(async () => {
+    const m = window.levels;
+    const s = m.spans.find(
+      (s) => s.x === 425 && s.z === 2269 && s.kind === "bridge",
+    );
+    const x = (s.x + s.u) / 2,
+      z = (s.z + s.v) / 2;
+    const a = Math.atan2(s.x - s.u, s.z - s.v);
+    await m.start(x, z, a, s);
+    const from = new m.Vector3(x, m.hero.body.position.y + 1.6, z);
+    const dir = new m.Vector3(Math.cos(a), -0.04, -Math.sin(a));
+    const ground = m.groundHit(from, dir, 48);
+    const hp = m.hero.hp;
+    // Drive normally first, then strike the rail head-on. Deck sensors
+    // must be harmless and a single impact must not be counted per panel.
+    m.advance(a, 16);
+    const undamaged = m.hero.hp === hp;
+    for (let i = 0; i < 30 && m.hero.hp === hp; i++)
+      m.advance(a + Math.PI / 2, 16);
+    return { ground, undamaged, loss: hp - m.hero.hp };
+  });
+  assert.equal(contact.ground, undefined);
+  assert(
+    contact.undamaged && contact.loss > 0 && contact.loss < 15,
+    JSON.stringify(contact),
+  );
+
   // Walk up a mapped staircase, round its right-angle landing, cross
   // the road and descend on the far side. No car may use these steps.
   const walk = await page.evaluate(async () => {

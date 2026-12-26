@@ -6,7 +6,7 @@ import {
   piers,
   spanHeight,
   spansNear,
-  trench,
+  wallLimits,
 } from "./structures";
 import type { Span } from "./structureTypes";
 
@@ -37,8 +37,7 @@ export function structurePhysics(world: R.World) {
       sy = Math.sin(yaw),
       cy = Math.cos(yaw);
     const sections = Math.ceil(length / (s.kind === "foot" ? 1.5 : 4));
-    const tunnel = s.kind === "tunnel",
-      cut = trench(s);
+    const tunnel = s.kind === "tunnel";
     for (let i = 0; i < sections; i++) {
       const t = (i + 0.5) / sections;
       const y0 = spanHeight(s, i / sections),
@@ -74,11 +73,7 @@ export function structurePhysics(world: R.World) {
       if (tunnel) box(0, s.w / 2, 5.1, 5.65, true);
       for (const side of [-1, 1]) {
         if (openSide(s, t, side)) continue;
-        const low =
-          !cut && !tunnel && y - floor < 3.2
-            ? Math.min(-0.3, floor - y - 0.2)
-            : -0.25;
-        const high = cut ? Math.max(1, floor - y + 0.8) : tunnel ? 5.4 : 1.08;
+        const { low, high } = wallLimits(s, y, floor);
         box((side * s.w) / 2, 0.18, low, high);
       }
     }

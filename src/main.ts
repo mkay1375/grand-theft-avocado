@@ -943,12 +943,7 @@ function trace(from: Vector3, dir: Vector3, range: number) {
     undefined,
     player.c,
   );
-  const ground = groundHit(
-    from,
-    dir,
-    hit?.timeOfImpact ?? range,
-    player.road.height,
-  );
+  const ground = groundHit(from, dir, hit?.timeOfImpact ?? range);
   const end = from.add(dir.scale(ground ?? hit?.timeOfImpact ?? range));
   if (ground !== undefined) return { end, normal: Vector3.Up() };
   if (!hit) return { end };
@@ -1663,11 +1658,19 @@ function step(dt: number) {
     if (impact >= 4.5) damage(driver, impact * 0.61);
     mix?.impact(impact);
   });
+  let hitStructure = false;
   events.drainCollisionEvents((a, b, begin) => {
     if (!begin) return;
     const p = hits.get(a),
       q = hits.get(b),
       other = p === f ? q : q === f ? p : null;
+    // Unregistered static colliders are the streamed walls and piers.
+    // Never count a deck sensor under the wheels as a crash.
+    if (!other && driving && (p === f || q === f)) {
+      const obstacle = world.getCollider(p === f ? b : a);
+      if (obstacle && !obstacle.isSensor() && !obstacle.parent())
+        hitStructure = true;
+    }
     // Separate pedestrians meeting head-on before they get stuck together.
     if (p && q && "walk" in p && "walk" in q && p.walk && q.walk) {
       p.walk.dir *= -1;
@@ -1695,6 +1698,17 @@ function step(dt: number) {
     if ("walk" in other && other.walk) crime(1);
     mix?.impact(impact);
   });
+  if (hitStructure && driving && !failed) {
+    // The nose can touch several panels at a seam. Use the change in
+    // velocity once, so sliding along a parapet is only a scrape.
+    nitro.collision();
+    const v = f.rb.linvel();
+    const impact = Math.hypot(driving.x - v.x, driving.z - v.z);
+    if (impact >= 4.5) {
+      damage(f, impact * 0.61);
+      mix?.impact(impact);
+    }
+  }
   for (const o of actors)
     if (o.active) {
       const { x, z } = o.rb.translation();
