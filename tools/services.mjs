@@ -20,7 +20,9 @@ const server = await createServer({
             window.sim = {
               injure(amount) { damage(driver ?? player, amount); },
               setWanted(value) { wanted = value; },
-              moveTo(x, z) {
+              async moveTo(x, z) {
+                await streaming.preload(x, z, 1060, new AbortController().signal);
+                streaming.update(x, z);
                 place(driver ?? player, x, z, 0);
                 loadPhysics(x, z);
               },
@@ -183,8 +185,8 @@ try {
     assert(Math.hypot(state.x - x, state.z - z) < 350);
   }
   // Wreck the car far from home, then die on foot with less than the fee.
-  await page.evaluate(() => {
-    window.sim.moveTo(2031, 1511);
+  await page.evaluate(async () => {
+    await window.sim.moveTo(2031, 1511);
     window.sim.setWanted(3);
   });
   await injure(200);

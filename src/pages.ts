@@ -1,5 +1,10 @@
+import type { FootprintGrid } from "./footprintData";
 import type { North, Park, Road } from "./region";
 export const span = 2000;
+// The packer limits each mapped outline to a 359 m diagonal.
+export const maxLotRadius = 180;
+export const cellIndex = (i: number, j: number) =>
+  (i - Math.floor(i / 10) * 10) * 10 + j - Math.floor(j / 10) * 10;
 export const page = (v: number) => Math.floor(v / span);
 export const address = (i: number, j: number) => i * 1000 + j;
 export type Payload = North & { elevation: string };
@@ -9,6 +14,7 @@ export type Page = {
   cells: Road[][];
   green: Park[][];
   heights: ArrayBuffer;
+  footprints?: FootprintGrid;
 };
 
 // Segment ownership is by midpoint, with one copy even across a page seam.

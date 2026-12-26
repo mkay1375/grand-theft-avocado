@@ -1,5 +1,19 @@
 import { extent } from "./atlas";
-import { loadMap, tehranMap, labels, streetTiles, lanes } from "./tehranMap";
+import {
+  loadMap,
+  tehranMap,
+  labels,
+  streetTiles,
+  mapTiles,
+  lanes,
+} from "./tehranMap";
+import {
+  buildingMargin,
+  buildingTile,
+  drawBuildings,
+  type Place,
+} from "./mapBuildings";
+import { mapNames } from "./mapNames";
 import { bounds, parks, roads, terrain } from "./city";
 import { stops } from "./routes";
 import { mapViewport, type Point } from "./mapViewport";
@@ -54,6 +68,7 @@ export function createOverview(
   const theme = matchMedia("(prefers-color-scheme: dark)");
   const viewport = mapViewport(canvas, mark, redraw);
   const tiles = streetTiles(redraw);
+  const buildings = mapTiles(redraw, buildingMargin, buildingTile);
   let layers: Awaited<ReturnType<typeof loadMap>> | undefined;
   let northShade: ReturnType<typeof northRelief> | undefined;
   let streets: ReturnType<typeof lanes> | undefined;
@@ -92,6 +107,7 @@ export function createOverview(
     display = undefined;
     viewport.close();
     tiles();
+    buildings();
     cancelAnimationFrame(frame);
     frame = 0;
   }
@@ -134,10 +150,43 @@ export function createOverview(
         c.fill();
       }
     }
+    // The locate button opens at 0.8 drawing pixels per metre. At broader
+    // scales leave both the footprint data and its labels out of the map.
+    const neighborhood = view.scale >= 0.8;
+    let places: Place[] = [];
+    if (neighborhood) {
+      c.save();
+      if (!city) {
+        const [west, east, north, south] = bounds;
+        c.beginPath();
+        c.rect(west, north, east - west, south - north);
+        c.clip();
+      }
+      const w = width / scale,
+        h = height / scale;
+      places = drawBuildings(
+        c,
+        buildings(view.x, view.z, w, h),
+        view,
+        w,
+        h,
+        scale,
+        dark,
+      );
+      c.restore();
+      if (!city)
+        places = places.filter(
+          ({ x, z }) =>
+            x >= bounds[0] &&
+            x <= bounds[1] &&
+            z >= bounds[2] &&
+            z <= bounds[3],
+        );
+    } else buildings();
     if (!city || detailed) {
       streets ??= lanes(roads);
       const colors = dark
-        ? ["#495c65", "#738690", "#a9bbbe"]
+        ? [neighborhood ? "#627781" : "#495c65", "#738690", "#a9bbbe"]
         : ["#fff", "#a4b3bb", "#7c939c"];
       for (const [i, color] of colors.entries()) {
         c.lineWidth = Math.max([7, 10, 12][i], [1.5, 2.6, 4][i] / scale);
@@ -146,52 +195,30 @@ export function createOverview(
         for (const page of pages) if (page) c.stroke(page.paths[i]);
       }
     }
+    const names =
+      view.scale >= 0.6
+        ? mapNames(c, dark, width, height, dx, dz, scale)
+        : undefined;
     c.beginPath();
     c.moveTo(player.x, player.z);
-    for (const n of route) c.lineTo(n.x, n.z);
+    let previous: Point = player;
+    for (const n of route) {
+      c.lineTo(n.x, n.z);
+      names?.routeSegment(previous, n);
+      previous = n;
+    }
     c.lineWidth = 14 / scale;
     c.strokeStyle = "#152128";
     c.stroke();
     c.lineWidth = 8 / scale;
     c.strokeStyle = pin ? "#42d9ff" : "#ffcb32";
     c.stroke();
-    // Keep close-up views identifiable even far from a district number.
-    if (streets && view.scale >= 0.6) {
-      c.font = "600 " + 26 / scale + "px Inter, Vazirmatn";
-      c.textAlign = "center";
-      c.textBaseline = "middle";
-      c.strokeStyle = outline;
-      c.fillStyle = ink;
-      c.lineWidth = 7 / scale;
-      const names = new Set<string>();
-      const occupied = [player, ...stops.map((s) => s.node)];
-      if (pin) occupied.push(pin);
-      if (city && layers) for (const d of layers[0]) occupied.push(d.center);
-      for (const page of [streets, ...pages]) {
-        if (!page) continue;
-        for (const [x, z, , , , name] of page.named) {
-          if (
-            Math.abs(x - view.x) * scale > width / 2 - 170 ||
-            Math.abs(z - view.z) * scale > height / 2 - 115 ||
-            names.has(name) ||
-            occupied.some(
-              (p) =>
-                Math.abs(p.x - x) * scale < 360 &&
-                Math.abs(p.z - z) * scale < 150,
-            )
-          )
-            continue;
-          names.add(name);
-          occupied.push({ x, z });
-          c.strokeText(name, x, z, 300 / scale);
-          c.fillText(name, x, z, 300 / scale);
-        }
-      }
-    }
     if (city) {
       const markers = [player, stops[stage].node];
       if (pin) markers.push(pin, { x: pin.x, z: pin.z - 31 / scale });
-      labels(c, scale, markers, layers);
+      const positions = labels(c, scale, markers, layers);
+      for (const p of positions)
+        names?.reserve(dx + p.x * scale, dz + p.z * scale, 64, 64);
     }
     c.restore();
     c.textBaseline = "middle";
@@ -213,6 +240,12 @@ export function createOverview(
       function park(name: string, x: number, z: number) {
         c.strokeText(name, dx + x * scale, dz + z * scale);
         c.fillText(name, dx + x * scale, dz + z * scale);
+        names?.reserve(
+          dx + x * scale,
+          dz + z * scale,
+          c.measureText(name).width + 12,
+          44,
+        );
       }
       if (scale > 0.12) {
         park("Sa’dabad", -992, -1110);
@@ -234,6 +267,7 @@ export function createOverview(
         c.stroke();
         c.fillStyle = active ? "#ffcb32" : "#f6fcff";
         c.fill();
+        names?.reserve(x, z, 48, 48);
         if (!active && (i === 2 || i === 3)) continue;
         c.textAlign = i === 1 ? "right" : i === 2 ? "left" : "center";
         const u = x + (i === 1 ? -26 : i === 2 ? 28 : 0);
@@ -245,7 +279,25 @@ export function createOverview(
         c.lineWidth = 11;
         c.strokeText(label, u, v);
         c.fillText(label, u, v);
+        if (names) {
+          const w = c.measureText(label).width;
+          names.reserve(
+            u + (i === 1 ? -w / 2 : i === 2 ? w / 2 : 0),
+            v,
+            w + 16,
+            50,
+          );
+        }
       }
+    }
+    if (names && streets) {
+      names.reserve(152, 60, 270, 100);
+      names.reserve(width - 72, 74, 70, 114);
+      names.reserve(dx + player.x * scale, dz + player.z * scale, 72, 72);
+      if (pin)
+        names.reserve(dx + pin.x * scale, dz + pin.z * scale - 27, 60, 70);
+      if (view.cursor) names.reserve(width / 2, height / 2, 36, 36);
+      names.draw([streets, ...pages], places);
     }
     c.font = "600 34px Inter";
     c.textAlign = "center";

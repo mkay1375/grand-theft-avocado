@@ -1,20 +1,9 @@
-import { dist, type Thing } from "./city";
+import { dist } from "./city";
+import { blocked } from "./footprintClearance";
 import type { Point } from "./mapViewport";
 import { onStreet, servicePoints } from "./servicePoints";
 import { inside } from "./streaming";
 import { roadsNear, streaming, thingsNear } from "./world";
-
-function blocked(x: number, z: number, o: Thing, clearance: number) {
-  const dx = x - o.x,
-    dz = z - o.z;
-  const c = Math.cos(o.a),
-    s = Math.sin(o.a);
-  return (
-    o.hp > 0 &&
-    Math.abs(dx * c - dz * s) <= o.w / 2 + clearance &&
-    Math.abs(dx * s + dz * c) <= o.d / 2 + clearance
-  );
-}
 
 export function pharmacySpawn(origin: Point, checkpoint: Point) {
   const distance = (p: Point) => dist(origin.x, origin.z, p.x, p.z);
@@ -47,6 +36,7 @@ export async function prepareTravel(
   target: Point,
   occupied: (x: number, z: number) => boolean,
   signal: AbortSignal,
+  driving = true,
 ) {
   const { x: tx, z: tz } = target;
   if (!inside(tx, tz)) throw Error("Choose a point inside Tehran.");
@@ -55,7 +45,7 @@ export async function prepareTravel(
   const radius = 60;
   await streaming.preload(tx, tz, 1000 + radius, signal);
   signal.throwIfAborted();
-  const spot = roadSpot(target, radius, occupied);
+  const spot = roadSpot(target, radius, occupied, driving ? 3 : 0.8);
   if (!spot) throw Error("No clear road here. Choose another point.");
   return spot;
 }
@@ -73,6 +63,7 @@ function roadSpot(
   { x: tx, z: tz }: Point,
   radius: number,
   occupied: (x: number, z: number) => boolean,
+  clearance = 3,
 ) {
   const scenery = thingsNear(tx, tz, radius + 25);
   let best = Infinity;
@@ -88,13 +79,13 @@ function roadSpot(
       if (
         distance > radius ||
         distance >= best ||
-        !inside(x - 3, z - 3) ||
-        !inside(x + 3, z - 3) ||
-        !inside(x - 3, z + 3) ||
-        !inside(x + 3, z + 3) ||
+        !inside(x - clearance, z - clearance) ||
+        !inside(x + clearance, z - clearance) ||
+        !inside(x - clearance, z + clearance) ||
+        !inside(x + clearance, z + clearance) ||
         occupied(x, z) ||
         // A 3 m radius covers the corners of the 2 × 4.5 m vehicle collider.
-        scenery.some((o) => blocked(x, z, o, 3))
+        scenery.some((o) => blocked(x, z, o, clearance))
       )
         continue;
       // Face traffic on one-way roads and the pin on two-way roads.

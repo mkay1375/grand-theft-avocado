@@ -4,14 +4,94 @@ import { paint } from "./art";
 import { Batch, instance } from "./batches";
 import type { Thing } from "./city";
 
-// Distinct silhouettes on two existing lots facing the square. These are
-// impressions of the shrine and covered market, scaled to the game blocks.
+// Original hand-modelled facades, oriented along the mapped hall walls.
+// Compensate for the non-square footprint when turning the dome and minarets.
 export function landmarks(batches: Batch[]) {
-  function make(shrine: boolean) {
+  function faience() {
+    const mosaic = paint(128, 128, (c) => {
+      c.fillStyle = "#1caaa7";
+      c.fillRect(0, 0, 128, 128);
+      c.translate(64, 64);
+      for (let j = 0; j < 8; j++) {
+        c.rotate(Math.PI / 4);
+        c.lineWidth = 5;
+        c.strokeStyle = "#125696";
+        c.strokeRect(-42, -42, 84, 84);
+        c.lineWidth = 2;
+        c.strokeStyle = "#f2d882";
+        c.strokeRect(-28, -28, 56, 56);
+      }
+    });
+
+    return surface("faience", "#ffffff", mosaic, 0.26);
+  }
+  function lathe(walls: Shape, tile: Shape, radialScale = 1) {
+    function ring(
+      x: number,
+      z: number,
+      y: number,
+      r: number,
+      h: number,
+      r2: number,
+      hex: string,
+      ceramic = false,
+    ) {
+      const count = r > 2 ? 48 : 20;
+      for (let k = 0; k < count; k++) {
+        const p = (j: number, t: number): Point => [
+          x + Math.sin((j * Math.PI * 2) / count) * (t ? r2 : r) * radialScale,
+          y + t * h,
+          z + Math.cos((j * Math.PI * 2) / count) * (t ? r2 : r),
+        ];
+        (ceramic ? tile : walls).quad(
+          p(k, 0),
+          p(k + 1, 0),
+          p(k + 1, 1),
+          p(k, 1),
+          hex,
+          0.5,
+          0.5,
+          k * 0.5,
+          y * 0.25,
+        );
+      }
+    }
+
+    return ring;
+  }
+  function minaret() {
+    const walls = new Shape(),
+      tile = new Shape(),
+      ring = lathe(walls, tile);
+    const gold = "#c69030",
+      blue = "#0e597a";
+    // One column per mapped tower, including its own below-grade plinth.
+    ring(0, 0, -3, 2.8, 6, 2.8, "#b79d72");
+    ring(0, 0, 3, 2.8, 1, 2.3, gold);
+    ring(0, 0, 4, 2.3, 26, 1.9, "#ffffff", true);
+    for (const y of [5, 12, 20, 28]) {
+      const r = 2.42 - ((y - 4) * 0.4) / 26;
+      ring(0, 0, y, r, 0.5, r, blue);
+      ring(0, 0, y + 0.5, r, 0.14, r, gold);
+    }
+    ring(0, 0, 30, 1.9, 1.6, 2.8, gold);
+    ring(0, 0, 31.6, 2.8, 3.2, 2.8, blue);
+    ring(0, 0, 34.8, 2.8, 0.35, 2.8, gold);
+    ring(0, 0, 35.15, 2.8, 4.15, 0.15, "#ffffff", true);
+    ring(0, 0, 39.3, 0.15, 0.7, 0.01, gold);
+    return register([
+      walls.mesh(surface("minaret"), true, true, "Saleh minaret"),
+      tile.mesh(faience()),
+    ]);
+  }
+  function make(site: Thing) {
+    const shrine = site.landmark === "shrine";
+    const radialScale = site.d / 13 / (site.w / 14);
     const stonework = new Shape(),
       walls = new Shape(),
       tile = new Shape(),
       ink = new Shape();
+    const ring = lathe(walls, tile, radialScale);
     const stone = shrine ? "#e6d5aa" : "#c88a5b",
       blue = "#0e597a",
       brass = "#c69030";
@@ -200,36 +280,6 @@ export function landmarks(batches: Batch[]) {
       );
     }
     walls.box(blue, 0, top + 0.26, 0, 14.25, 0.74, 13.2);
-    function ring(
-      x: number,
-      z: number,
-      y: number,
-      r: number,
-      h: number,
-      r2: number,
-      hex: string,
-      ceramic = false,
-    ) {
-      const count = r > 2 ? 48 : 20;
-      for (let k = 0; k < count; k++) {
-        const p = (j: number, t: number): Point => [
-          x + Math.sin((j * Math.PI * 2) / count) * (t ? r2 : r),
-          y + t * h,
-          z + Math.cos((j * Math.PI * 2) / count) * (t ? r2 : r),
-        ];
-        (ceramic ? tile : walls).quad(
-          p(k, 0),
-          p(k + 1, 0),
-          p(k + 1, 1),
-          p(k, 1),
-          hex,
-          0.5,
-          0.5,
-          k * 0.5,
-          y * 0.25,
-        );
-      }
-    }
     if (shrine) {
       ring(0, 0, 9, 5.25, 2.7, 5.25, "#ffffff", true);
       ring(0, 0, 11.4, 5.36, 0.35, 5.36, brass);
@@ -241,23 +291,6 @@ export function landmarks(batches: Batch[]) {
         r = next;
       }
       ring(0, 0, 20.2, 0.32, 2.5, 0.018, brass);
-      for (const x of [-5.98, 5.98]) {
-        for (let i = 0; i < 18; i++)
-          ring(
-            x,
-            4,
-            9 + (i * 2) / 3,
-            0.96 - i * 0.016,
-            2 / 3,
-            0.96 - (i + 1) * 0.016,
-            "#ffffff",
-            true,
-          );
-        for (const y of [10, 16, 20]) ring(x, 4, y, 1, 0.26, 1, blue);
-        ring(x, 4, 21, 0.76, 1, 1.22, brass);
-        ring(x, 4, 22, 1.22, 1.6, 1.22, blue);
-        ring(x, 4, 23.6, 1.26, 2.44, 0.02, "#ffffff", true);
-      }
     } else {
       for (const x of [-4.6, 0, 4.6])
         ring(x, 0, 7.55, 2.3, 1.92, 0.24, "#a76c47");
@@ -272,41 +305,36 @@ export function landmarks(batches: Batch[]) {
       c.strokeRect(10, 10, 1004, 172);
       c.textAlign = "center";
       c.font = "700 98px Vazirmatn";
-      c.fillText(shrine ? "امامزاده صالح" : "بازار تجریش", 512, 122);
+      c.fillText(site.placeName!, 512, 122);
     });
     const meshes = [
       stonework.mesh(mapped(shrine ? "stone_tile_wall" : "brick_wall_02")),
       walls.mesh(surface("arcade")),
       ink.mesh(surface("inscription", "#ffffff", label), false),
     ];
-    {
-      const mosaic = paint(128, 128, (c) => {
-        c.fillStyle = "#1caaa7";
-        c.fillRect(0, 0, 128, 128);
-        c.translate(64, 64);
-        for (let j = 0; j < 8; j++) {
-          c.rotate(Math.PI / 4);
-          c.lineWidth = 5;
-          c.strokeStyle = "#125696";
-          c.strokeRect(-42, -42, 84, 84);
-          c.lineWidth = 2;
-          c.strokeStyle = "#f2d882";
-          c.strokeRect(-28, -28, 56, 56);
-        }
-      });
-      meshes.push(tile.mesh(surface("faience", "#ffffff", mosaic, 0.26)));
-    }
+    meshes.push(tile.mesh(faience()));
+    return register(meshes);
+  }
+  function register(meshes: ReturnType<Shape["mesh"]>[]) {
     return meshes.map((m) => {
       const b = new Batch(m, true);
       batches.push(b);
       return b;
     });
   }
-  const temple = make(true),
-    market = make(false);
+  let towers: Batch[] | undefined,
+    temple: Batch[] | undefined,
+    market: Batch[] | undefined;
   return (o: Thing, add = instance) => {
+    if (o.landmark === "minaret") {
+      for (const b of (towers ??= minaret()))
+        add(b, o, o.w / 5.6, o.h / 40, o.d / 5.6);
+      return;
+    }
     const shrine = o.landmark === "shrine";
-    for (const b of shrine ? temple : market)
-      add(b, o, o.d / 14, 1, o.w / 13, o.a + Math.PI / 2);
+    const parts = shrine ? (temple ??= make(o)) : (market ??= make(o));
+    // Match the dome finial and vault ridges to the collision height.
+    for (const b of parts)
+      add(b, o, o.w / 14, o.h / (shrine ? 22.7 : 9.47), o.d / 13);
   };
 }
