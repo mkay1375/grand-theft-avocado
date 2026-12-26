@@ -1,4 +1,5 @@
-import type { Road } from "./city";
+import type { Road } from "./region";
+import type { Span } from "./structureTypes";
 
 export type Node = {
   id: number;
@@ -8,20 +9,25 @@ export type Node = {
   traffic: Node[];
   main: boolean;
   component: number;
+  // Only nodes off the ground have a layer key and a span for placement.
+  layer?: number;
+  span?: Span;
 };
 
 const distance = (a: Node, b: Node) => Math.hypot(b.x - a.x, b.z - a.z);
 
 // The route follows a bidirectional graph. Traffic separately observes
-// one-way streets. Keep both graphs inside the drivable district.
-export function roadGraph(roads: Road[], bounds: number[]) {
+// one-way streets. Callers pass only ground roads plus the separate spans.
+export function roadGraph(roads: Road[], bounds: number[], spans: Span[] = []) {
   const [left, right, top, bottom] = bounds;
   const inside = (x: number, z: number) =>
     x >= left && x <= right && z >= top && z <= bottom;
   const network: Node[] = [];
-  const nodes = new Map<string, Node>();
-  function node(x: number, z: number, width: number) {
-    const key = x + "/" + z;
+  const nodes = new Map<string | number, Node>();
+  function node(x: number, z: number, width: number, layer = 0, span?: Span) {
+    // A deck endpoint above a ground intersection can have identical x/z.
+    // Only its own ramps and continuation segments share the numeric key.
+    const key = layer || x + "/" + z;
     let n = nodes.get(key);
     if (!n) {
       n = {
@@ -33,16 +39,28 @@ export function roadGraph(roads: Road[], bounds: number[]) {
         main: false,
         component: -1,
       };
+      if (layer) {
+        n.layer = layer;
+        n.span = span;
+      }
       network.push(n);
       nodes.set(key, n);
     }
     n.main ||= width >= 10;
     return n;
   }
-  for (const [x, z, u, v, w, , oneWay] of roads) {
-    if (!inside(x, z) || !inside(u, v) || (x === u && z === v)) continue;
-    const a = node(x, z, w),
-      b = node(u, v, w);
+  function link(
+    x: number,
+    z: number,
+    u: number,
+    v: number,
+    w: number,
+    oneWay: number,
+    span?: Span,
+  ) {
+    if (!inside(x, z) || !inside(u, v) || (x === u && z === v)) return;
+    const a = node(x, z, w, span?.a, span),
+      b = node(u, v, w, span?.b, span);
     if (!a.next.includes(b)) {
       a.next.push(b);
       b.next.push(a);
@@ -50,6 +68,9 @@ export function roadGraph(roads: Road[], bounds: number[]) {
     if (oneWay !== -1 && !a.traffic.includes(b)) a.traffic.push(b);
     if (oneWay !== 1 && !b.traffic.includes(a)) b.traffic.push(a);
   }
+  for (const [x, z, u, v, w, , oneWay] of roads) link(x, z, u, v, w, oneWay);
+  for (const s of spans)
+    if (s.kind !== "foot") link(s.x, s.z, s.u, s.v, s.w, s.oneWay, s);
   nodes.clear();
   if (!network.length) throw Error("No roads in the playable district");
 
@@ -98,7 +119,31 @@ export function roadGraph(roads: Road[], bounds: number[]) {
     return matches;
   }
 
-  function closest(x: number, z: number, main = false, connected = false) {
+  function closest(
+    x: number,
+    z: number,
+    main = false,
+    connected = false,
+    span?: Span,
+  ) {
+    // A car in a tunnel must stay on that link even when the surface
+    // street has a closer vertex. Include at-grade joins at either end.
+    if (span && span.kind !== "foot") {
+      const endpoint = (x: number, z: number, layer: number) =>
+        nearbyNodes(x, z, 0).find(
+          (n) =>
+            (n.layer ?? 0) === layer &&
+            (!connected || n.component === largest.component),
+        );
+      const a = endpoint(span.x, span.z, span.a);
+      const b = endpoint(span.u, span.v, span.b);
+      if (a && b)
+        return Math.hypot(a.x - x, a.z - z) <= Math.hypot(b.x - x, b.z - z)
+          ? a
+          : b;
+      if (a) return a;
+      if (b) return b;
+    }
     const limit = Math.hypot(
       Math.max(Math.abs(x - left), Math.abs(x - right)),
       Math.max(Math.abs(z - top), Math.abs(z - bottom)),
@@ -109,7 +154,8 @@ export function roadGraph(roads: Road[], bounds: number[]) {
       let at: Node | undefined,
         best = Infinity;
       for (const n of nearbyNodes(x, z, r)) {
-        if (connected && n.component !== largest.component) continue;
+        if (n.layer || (connected && n.component !== largest.component))
+          continue;
         if (main && !n.main) continue;
         const d = (n.x - x) ** 2 + (n.z - z) ** 2;
         if (d < best || (d === best && at && n.id < at.id)) {
@@ -122,8 +168,8 @@ export function roadGraph(roads: Road[], bounds: number[]) {
     }
   }
 
-  const closestConnected = (x: number, z: number, main = false) =>
-    closest(x, z, main, true);
+  const closestConnected = (x: number, z: number, main = false, span?: Span) =>
+    closest(x, z, main, true, span);
   const cost = new Float64Array(network.length);
   const prev = new Int32Array(network.length);
   const recent = new Map<Node, Node[]>();

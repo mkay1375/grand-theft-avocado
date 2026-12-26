@@ -62,8 +62,10 @@ for (const road of extension.roads) {
     if (!inside(x + t * (u - x), z + t * (v - z))) continue;
   }
   cells.get(key).data.roads.push(road);
-  roads.push(road);
 }
+// Pack in manifest order so rebuilding solely from the shipped pages
+// produces the same node IDs, compression and map edition.
+for (const { data } of cells.values()) roads.push(...data.roads);
 
 // Keep the full park ring wherever its interior or an edge meets a page,
 // so point-in-polygon tests also work for trees right on a seam.
@@ -131,10 +133,10 @@ function destination({ district, center, rings }, nodes) {
   return { district, name, x, z, height: terrain.height(x, z) };
 }
 
-const parkway = { x: -1749, z: 1535 };
+const parkway = { x: -1634, z: 1556 };
 const destinations = [];
-const routes = packRoutes(roads, (nodes) => {
-  const main = nodes.filter((n) => n.main);
+const routes = packRoutes(roads, read("public/structures.json"), (nodes) => {
+  const main = nodes.filter((n) => n.main && !n.layer);
   const remaining = regions.map((r) => destination(r, main));
   while (remaining.length) {
     const from = destinations.at(-1) ?? parkway;
@@ -154,11 +156,11 @@ for (const to of [...destinations, tajrish]) {
   if (
     line[0] !== from.x ||
     line[1] !== from.z ||
-    line.at(-2) !== to.x ||
-    line.at(-1) !== to.z
+    line.at(-3) !== to.x ||
+    line.at(-2) !== to.z
   )
     throw Error("Disconnected checkpoint " + [to.x, to.z]);
-  for (let i = 0; i < line.length; i += 2)
+  for (let i = 0; i < line.length; i += 3)
     if (!inside(line[i], line[i + 1])) throw Error("Route outside Tehran");
   from = to;
 }

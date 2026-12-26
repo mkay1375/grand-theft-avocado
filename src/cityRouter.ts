@@ -1,5 +1,6 @@
 import { edition } from "./atlas";
-type Point = { x: number; z: number };
+import type { Span } from "./structureTypes";
+type Point = { x: number; z: number; layer: number };
 let worker: Worker | undefined;
 let active: Promise<Point[]> | undefined;
 let latest = 0;
@@ -11,6 +12,7 @@ export async function cityRoute(
   z: number,
   u: number,
   v: number,
+  span?: Span,
 ): Promise<Point[]> {
   if (![x, z, u, v].every(Number.isFinite))
     throw Error("Invalid route position");
@@ -30,8 +32,8 @@ export async function cityRoute(
         return;
       }
       const path = [];
-      for (let i = 0; i < data.length; i += 2)
-        path.push({ x: data[i], z: data[i + 1] });
+      for (let i = 0; i < data.length; i += 3)
+        path.push({ x: data[i], z: data[i + 1], layer: data[i + 2] });
       resolve(path);
     };
     router.onerror = (event) => {
@@ -42,7 +44,7 @@ export async function cityRoute(
       reject(Error("Invalid Tehran router response"));
     const url = new URL("./tehran/routes.bin?v=" + edition, document.baseURI)
       .href;
-    router.postMessage({ url, x, z, u, v });
+    router.postMessage({ url, x, z, u, v, span });
   });
   try {
     return await active;

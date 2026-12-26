@@ -1,13 +1,16 @@
+import type { Span } from "./structureTypes";
+
 // Layout shared with tools/cityRouter.mjs. Coordinates are metre offsets
 // within the city, links are signed deltas from the current node ID.
+// Layers are junction keys shared with structures.json, zero at grade.
 // A street usually continues at the next ID, so gzip compresses these well.
 export function routeArrays(bytes: ArrayBuffer) {
   const [version, n, edges, left, top] = new Int32Array(bytes, 0, 5);
   if (
-    version !== 1 ||
+    version !== 2 ||
     n < 1 ||
     edges < 0 ||
-    bytes.byteLength !== 20 + 5 * n + 4 * edges
+    bytes.byteLength !== 20 + 7 * n + 4 * edges
   )
     throw Error("Invalid Tehran routing graph");
   return {
@@ -16,23 +19,49 @@ export function routeArrays(bytes: ArrayBuffer) {
     top,
     xy: new Uint16Array(bytes, 20, 2 * n),
     links: new Int32Array(bytes, 20 + 4 * n, edges),
-    flags: new Uint8Array(bytes, 20 + 4 * (n + edges), n),
+    layers: new Uint16Array(bytes, 20 + 4 * (n + edges), n),
+    flags: new Uint8Array(bytes, 20 + 6 * n + 4 * edges, n),
   };
 }
 
 export function cityGraph(bytes: ArrayBuffer) {
-  const { n, left, top, xy, links, flags } = routeArrays(bytes);
+  const { n, left, top, xy, links, layers, flags } = routeArrays(bytes);
   const offsets = new Uint32Array(n + 1);
-  for (let i = 0; i < n; i++) offsets[i + 1] = offsets[i] + (flags[i] & 127);
+  const layerNodes = new Map<number, number>();
+  for (let i = 0; i < n; i++) {
+    offsets[i + 1] = offsets[i] + (flags[i] & 127);
+    if (layers[i]) layerNodes.set(layers[i], i);
+  }
   if (offsets[n] !== links.length) throw Error("Invalid Tehran route links");
 
   // Scan packed pairs in the worker, without a second citywide spatial index.
-  function closest(x: number, z: number) {
+  function closest(x: number, z: number, span?: Span): number {
+    if (span && span.kind !== "foot") {
+      const endpoint = (x: number, z: number, layer: number) => {
+        const id = layer ? layerNodes.get(layer) : closest(x, z);
+        if (
+          id !== undefined &&
+          left + xy[2 * id] === x &&
+          top + xy[2 * id + 1] === z
+        )
+          return id;
+      };
+      const a = endpoint(span.x, span.z, span.a);
+      const b = endpoint(span.u, span.v, span.b);
+      if (a !== undefined && b !== undefined)
+        return Math.hypot(span.x - x, span.z - z) <=
+          Math.hypot(span.u - x, span.v - z)
+          ? a
+          : b;
+      if (a !== undefined) return a;
+      if (b !== undefined) return b;
+    }
     x -= left;
     z -= top;
     let best = Infinity,
       node = 0;
     for (let i = 0; i < n; i++) {
+      if (layers[i]) continue;
       const d = (xy[2 * i] - x) ** 2 + (xy[2 * i + 1] - z) ** 2;
       if (d < best) {
         best = d;
@@ -83,8 +112,14 @@ export function cityGraph(bytes: ArrayBuffer) {
     }
     return id;
   }
-  return function path(x: number, z: number, u: number, v: number) {
-    const start = closest(x, z),
+  return function path(
+    x: number,
+    z: number,
+    u: number,
+    v: number,
+    span?: Span,
+  ) {
+    const start = closest(x, z, span),
       end = closest(u, v);
     if (goal !== end) {
       goal = end;
@@ -111,7 +146,7 @@ export function cityGraph(bytes: ArrayBuffer) {
     }
     const points = [];
     for (let id = start; ; id = next[id]) {
-      points.push(left + xy[2 * id], top + xy[2 * id + 1]);
+      points.push(left + xy[2 * id], top + xy[2 * id + 1], layers[id]);
       if (id === end) break;
     }
     return new Int32Array(points);

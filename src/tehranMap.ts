@@ -3,6 +3,7 @@ import { address, page } from "./pages";
 import type { Park, Road } from "./region";
 import type { Point } from "./mapViewport";
 import { inNorth } from "./streaming";
+import { replaced } from "./roadSurface";
 import regions from "../public/tehran/districts.json" with { type: "json" };
 
 type District = { district: number; center: Point; rings: Park[] };
@@ -30,12 +31,15 @@ export function loadMap() {
 // Cache geometry in metres so panning never has to re-index a street.
 export function lanes(roads: Road[]) {
   const paths = [new Path2D(), new Path2D(), new Path2D()];
-  for (const [x, z, u, v, width] of roads) {
+  const named: Road[] = [];
+  for (const road of roads) {
+    if (replaced(road)) continue;
+    const [x, z, u, v, width] = road;
+    if (width >= 10 && road[5]) named.push(road);
     const path = paths[width === 7 ? 0 : width === 10 ? 1 : 2];
     path.moveTo(x, z);
     path.lineTo(u, v);
   }
-  const named = roads.filter((r) => r[4] >= 10 && r[5]);
   return { paths, named };
 }
 

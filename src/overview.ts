@@ -2,6 +2,13 @@ import { extent } from "./atlas";
 import { loadMap, tehranMap, labels, streetTiles, lanes } from "./tehranMap";
 import { bounds, parks, roads, terrain } from "./city";
 import { stops } from "./routes";
+import { spans } from "./roadSurface";
+import {
+  drawStructures,
+  routeCasing,
+  structureKey,
+  structurePaths,
+} from "./structureMap";
 import { mapViewport, type Point } from "./mapViewport";
 
 function northRelief(dark: boolean) {
@@ -57,6 +64,10 @@ export function createOverview(
   let layers: Awaited<ReturnType<typeof loadMap>> | undefined;
   let northShade: ReturnType<typeof northRelief> | undefined;
   let streets: ReturnType<typeof lanes> | undefined;
+  let structures: ReturnType<typeof structurePaths> | undefined;
+  const namedSpans = spans.filter(
+    (s) => s.name && s.w >= 10 && (s.kind === "bridge" || s.kind === "tunnel"),
+  );
   let display: Display | undefined;
   let frame = 0;
 
@@ -146,6 +157,22 @@ export function createOverview(
         for (const page of pages) if (page) c.stroke(page.paths[i]);
       }
     }
+    // At city fit, a short bridge is a single pixel. Add the level key
+    // with the more detailed street network as the player zooms in.
+    const levels = !city || view.scale >= 0.12;
+    if (levels) {
+      structures ??= structurePaths(spans);
+      c.save();
+      if (!city) {
+        const [west, east, north, south] = bounds;
+        c.beginPath();
+        c.rect(west, north, east - west, south - north);
+        c.clip();
+      }
+      drawStructures(c, structures, dark, scale);
+      routeCasing(c, structures, dark, scale, player, route);
+      c.restore();
+    }
     c.beginPath();
     c.moveTo(player.x, player.z);
     for (const n of route) c.lineTo(n.x, n.z);
@@ -167,25 +194,29 @@ export function createOverview(
       const occupied = [player, ...stops.map((s) => s.node)];
       if (pin) occupied.push(pin);
       if (city && layers) for (const d of layers[0]) occupied.push(d.center);
+      function label(x: number, z: number, name: string) {
+        if (
+          Math.abs(x - view.x) * scale > width / 2 - 170 ||
+          Math.abs(z - view.z) * scale > height / 2 - 115 ||
+          names.has(name) ||
+          occupied.some(
+            (p) =>
+              Math.abs(p.x - x) * scale < 360 &&
+              Math.abs(p.z - z) * scale < 150,
+          )
+        )
+          return;
+        names.add(name);
+        occupied.push({ x, z });
+        c.strokeText(name, x, z, 300 / scale);
+        c.fillText(name, x, z, 300 / scale);
+      }
+      // Name the elevated or underground road before the street below or
+      // above it. Leave room for the route line directly on the centreline.
+      for (const { x, z, name } of namedSpans) label(x, z - 32 / scale, name);
       for (const page of [streets, ...pages]) {
         if (!page) continue;
-        for (const [x, z, , , , name] of page.named) {
-          if (
-            Math.abs(x - view.x) * scale > width / 2 - 170 ||
-            Math.abs(z - view.z) * scale > height / 2 - 115 ||
-            names.has(name) ||
-            occupied.some(
-              (p) =>
-                Math.abs(p.x - x) * scale < 360 &&
-                Math.abs(p.z - z) * scale < 150,
-            )
-          )
-            continue;
-          names.add(name);
-          occupied.push({ x, z });
-          c.strokeText(name, x, z, 300 / scale);
-          c.fillText(name, x, z, 300 / scale);
-        }
+        for (const [x, z, , , , name] of page.named) label(x, z, name);
       }
     }
     if (city) {
@@ -304,6 +335,7 @@ export function createOverview(
       c.fillStyle = "#111d24";
       c.fill();
     }
+    if (levels) structureKey(c, height, dark, scale);
     if (view.cursor) {
       c.beginPath();
       c.arc(width / 2, height / 2, 10, 0, 2 * Math.PI);
