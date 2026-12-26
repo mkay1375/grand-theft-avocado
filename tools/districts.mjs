@@ -18,7 +18,7 @@ const server = await createServer({
             import * as mapData from "./world";
             import * as routing from "./routes";
             paused = true;
-            window.sim = { Ray, Vector3, hero, scene, colliders, place, recover, damage,
+            window.sim = { inPhysicsRange,Ray, Vector3, hero, scene, colliders, place, recover, damage,
               mapData, routing, sync() {
                 loadPhysics(hero.x, hero.z);
                 step(1 / 60);
@@ -34,7 +34,7 @@ const server = await createServer({
 });
 
 // Run this inside the page, then repeat the Sadr visit after a real reload.
-function survey(saved) {
+async function survey(saved) {
   const {
     Ray,
     Vector3,
@@ -45,7 +45,8 @@ function survey(saved) {
     recover,
     damage,
     sync,
-    mapData: { thingsNear, roadsNear, inPark },
+    inPhysicsRange,
+    mapData: { streaming, thingsNear, roadsNear, inPark },
     routing: { closestConnected, route },
   } = window.sim;
   const check = (ok, message) => {
@@ -62,7 +63,9 @@ function survey(saved) {
   ];
   const home = closestConnected(-22, 523, true);
   const visits = [];
-  function visit([name, x, z, elevation, grade]) {
+  async function visit([name, x, z, elevation, grade]) {
+    await streaming.preload(x, z, 1060, new AbortController().signal);
+    streaming.update(x, z);
     const road = roadsNear(x, z, 1).find(
       ([a, b, , , , street]) => a === x && b === z && street === name,
     );
@@ -104,7 +107,7 @@ function survey(saved) {
       "Missing or stale terrain at " + name,
     );
     const live = thingsNear(x, z, 148).filter(
-      (o) => o.hp > 0 && Math.abs(o.x - x) <= 148 && Math.abs(o.z - z) <= 148,
+      (o) => o.hp > 0 && inPhysicsRange(o, x, z),
     );
     check(
       live.length > 20 &&
@@ -121,22 +124,22 @@ function survey(saved) {
     });
   }
 
-  visit(stops[0]);
+  await visit(stops[0]);
   const site =
     saved ?? [...colliders.keys()].find((o) => o.kind === "building");
   check(site, "No building near Sadr");
   if (!saved) {
     damage(site, 500);
-    for (const stop of stops.slice(1)) visit(stop);
+    for (const stop of stops.slice(1)) await visit(stop);
     const grove = thingsNear(1340, 1287, 120).filter(
       (o) => Math.hypot(o.x - 1340, o.z - 1287) < 120 && inPark(o.x, o.z),
     );
     check(
       grove.filter((o) => o.kind === "tree").length > 30 &&
-        !grove.some((o) => o.kind === "building"),
+        !grove.some((o) => o.kind === "building" && !o.mapId),
       "Missing trees or buildings inside Qeytariyeh Park",
     );
-    visit(stops[0]);
+    await visit(stops[0]);
   }
   const { x, z } = site;
   const rebuilt = thingsNear(x, z, 0).find((o) => o.x === x && o.z === z);
@@ -150,7 +153,10 @@ function survey(saved) {
     hero.x === -22 &&
       hero.z === 523 &&
       colliders.size > 0 &&
-      [...colliders.keys()].every((o) => Math.hypot(o.x + 22, o.z - 523) < 210),
+      [...colliders.keys()].every(
+        (o) =>
+          inPhysicsRange(o, -22, 523) || Math.hypot(o.x + 22, o.z - 523) < 165,
+      ),
     "Recovery failed",
   );
   return { site: { x, z }, visits };

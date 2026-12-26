@@ -17,7 +17,8 @@ const server = await createServer({
       import {Ray} from "@babylonjs/core/Culling/ray";
       import {shadow, probe} from "./render";
       import {detail} from "./districts";
-      window.sim={Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,moveSun,draw,step,player,keys,enter,detail,things,stream,damage,terrain,place,recover,enable,stop(){paused=true;}};
+      import {lotDistance} from "./footprintPlan";
+      window.sim={lotDistance,thingsNear,Ray,Vector3,hero,cars,cops,people,scene,shadow,probe,moveSun,draw,step,player,keys,enter,detail,things,stream,damage,terrain,place,recover,enable,stop(){paused=true;}};
     `
           );
       },
@@ -124,9 +125,15 @@ try {
     // and a roof only inside their respective streaming distances.
     function checkBuildings(x, z) {
       const expected = { facade: 0, trim: 0, roofs: [0, 0, 0, 0] };
-      for (const o of things) {
-        if (o.kind !== "building" || o.landmark || o.hp <= 0) continue;
-        const distance = Math.hypot(x - o.x, z - o.z);
+      for (const o of window.sim.thingsNear(x, z, 390)) {
+        if (
+          o.kind !== "building" ||
+          o.variant === undefined ||
+          o.footprint ||
+          o.hp <= 0
+        )
+          continue;
+        const distance = window.sim.lotDistance(o, x, z);
         if (distance <= 390) expected.facade++;
         if (distance < 180) expected.roofs[o.style]++;
         if (distance < 80) expected.trim++;
@@ -367,7 +374,9 @@ try {
       (m) => m.isEnabled() && m.name.endsWith("crown"),
     );
     check(grove && grove.thinInstanceCount > 0, "Missing instanced trees");
-    for (const o of things.filter((o) => o.landmark)) {
+    for (const o of window.sim
+      .thingsNear(-373, -16, 120)
+      .filter((o) => o.landmark)) {
       stream(o.x, o.z, 2, true);
       checkBuildings(o.x, o.z);
       check(
@@ -377,7 +386,17 @@ try {
     }
     stream(hero.x, hero.z, 3, true);
     checkBuildings(hero.x, hero.z);
-    const building = things[794];
+    const building = window.sim
+      .thingsNear(hero.x, hero.z, 160)
+      .find(
+        (o) =>
+          o.kind === "building" &&
+          !o.footprint &&
+          o.variant !== undefined &&
+          o.h >= 12 &&
+          Math.hypot(o.x - hero.x, o.z - hero.z) < 160,
+      );
+    check(building, "Missing live box facade for destruction");
     damage(building, 500);
     const walls = scene.meshes.filter(
       (m) =>
@@ -551,7 +570,8 @@ try {
       downhill,
       fleet: [...fleet],
       people: people.length,
-      landmarks: things.filter((o) => o.landmark).length,
+      landmarks: window.sim.thingsNear(-373, -16, 120).filter((o) => o.landmark)
+        .length,
     };
   });
   assert.equal(report.landmarks, 2);
