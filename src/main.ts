@@ -235,6 +235,10 @@ function spawn(
     if (hit && hit.normal1.y * Math.sign(dy) < -0.5)
       return from + dy * hit.time_of_impact;
   });
+  model.suspension?.setTyreImpact((x, y, z, strength) => {
+    if (actor === driver && !failed && strength > 0.35)
+      effects.tyreDust(x, y, z, strength);
+  });
   actors.push(actor);
   hits.set(c.handle, actor);
   return actor;
@@ -1252,6 +1256,7 @@ function drive(o: Actor, dt: number) {
   let f = -v.x * sin(o.a) - v.z * cos(o.a),
     side = v.x * cos(o.a) - v.z * sin(o.a);
   const { grip, mass, power, wheelbase } = o.handling!;
+  const traction = o.suspension!.traction;
   const speed = Math.abs(f);
   const braking = throttle * f < -0.001;
   // Limit launch by traction, then by available power. Opposite input
@@ -1276,7 +1281,9 @@ function drive(o: Actor, dt: number) {
     hand && f > 10 && Math.abs(side) > 1.5,
   );
   const acceleration =
-    engine * (boost ? 1.6 : 1) - resistance - decel - direction * hill;
+    (engine * (boost ? 1.6 : 1) - decel) * traction -
+    resistance -
+    direction * hill;
   f = direction * Math.max(0, speed + acceleration * dt);
   // Ease back to the normal limiter without discarding momentum on release.
   const limit = boost
@@ -1287,11 +1294,12 @@ function drive(o: Actor, dt: number) {
   // Smooth the rack and reduce lock with speed to bound cornering force.
   const lock = Math.atan(wheelbase / Math.hypot(4.5, (f * f) / grip));
   o.steer += (steer * lock - o.steer) * dt * 11;
-  const turn = (dt * f * Math.tan(o.steer) * (hand ? 1.65 : 1)) / wheelbase;
+  const turn =
+    (dt * f * Math.tan(o.steer) * (hand ? 1.65 : 1) * traction) / wheelbase;
   // Rotate momentum into the new body frame before applying lateral grip.
   const across = side * cos(turn) + f * sin(turn);
   f = f * cos(turn) - side * sin(turn);
-  side = across * Math.exp(-dt * (hand ? 2.3 : grip + 2));
+  side = across * Math.exp(-dt * traction * (hand ? 2.3 : grip + 2));
   underPower = engine > 0;
   // Locked rear wheels scrub even in a straight line.
   tyreSlip = clamp(
@@ -1488,13 +1496,14 @@ function autopilot(o: Actor, f: Actor, dt: number) {
   }
   const error = delta(goalAngle - o.a);
   const { wheelbase } = o.handling!;
+  const traction = o.suspension!.traction;
   const turn = clamp(error, -dt * 2.45, dt * 2.45);
   o.steer = clamp(
     Math.atan2(turn * wheelbase * (o.v < 0 ? -1 : 1), Math.abs(o.v) * dt),
     -0.55,
     0.55,
   );
-  o.a += (dt * o.v * Math.tan(o.steer)) / wheelbase;
+  o.a += (dt * o.v * Math.tan(o.steer) * traction) / wheelbase;
   const blocked =
     !o.police &&
     actors.find(
@@ -1523,7 +1532,11 @@ function autopilot(o: Actor, f: Actor, dt: number) {
   }
   o.brake = speed < o.v - 0.1;
   const hill = hillResistance(o);
-  o.v += clamp(speed - o.v, -dt * (13 + hill), dt * (6 - hill));
+  o.v += clamp(
+    speed - o.v,
+    -dt * (13 * traction + hill),
+    dt * (6 * traction - hill),
+  );
   o.rb.setLinvel(vec(-sin(o.a) * o.v, -cos(o.a) * o.v), true);
   if (o.police && d < 5.5 && !failed) {
     damage(f, dt * 12);
@@ -1734,7 +1747,7 @@ function step(dt: number) {
     }
   if (driver && !failed) {
     nitro.passes(driver, cars);
-    const bonus = airtime.step(dt, !!driver.suspension?.airborne);
+    const bonus = airtime.step(dt, !!driver.suspension?.jumping);
     if (bonus) {
       cash += bonus;
       save();
@@ -2108,6 +2121,7 @@ function hud(f: Actor) {
   }
 }
 const ride = new RideCamera();
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const cameraOffset = Vector3.Zero(),
   cameraTarget = Vector3.Zero();
 // Use actual display intervals, independent of fixed physics ticks and the
@@ -2200,8 +2214,13 @@ function frame(now: number) {
     viewPitch = 0;
   if (driver) {
     ride.sample(terrain.height, x, y, z, offset.x, offset.z);
-    offset.y = ride.eye - y;
-    aimOffset = ride.target - y;
+    // Follow a fraction of the interpolated spring stroke, including
+    // the rebound. Keep the adjusted eye inside the obstruction test.
+    const stroke = reducedMotion.matches
+      ? 0
+      : driver.suspension!.cameraOffset(back);
+    offset.y = ride.eye - y + 0.8 * stroke;
+    aimOffset = ride.target - y + 0.35 * stroke;
   } else {
     // Move along the sightline while shouldering the pistol.
     const grade = terrain.grade(x, z, sin(yaw), cos(yaw));

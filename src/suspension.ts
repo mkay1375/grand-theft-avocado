@@ -35,6 +35,11 @@ class Spring {
   }
 }
 
+const gravity = 9.81;
+const droop = 0.055;
+const allTyres = 0b1111;
+
+type TyreImpact = (x: number, y: number, z: number, strength: number) => void;
 type VerticalSweep = (from: number, to: number) => number | undefined;
 
 // Project the actual displacement onto both four-wheel support planes.
@@ -55,6 +60,12 @@ class Flight {
   private gradeZ = 0;
   private slopeRate = 0;
 
+  rebound(speed: number) {
+    this.aboveRoad = true;
+    this.speed += speed;
+    this.slopeRate = 0;
+  }
+
   step(dt: number, body: TransformNode, tilt: number, bank: number) {
     const { x, y, z } = body.position;
     const a = body.rotation.y;
@@ -62,7 +73,6 @@ class Flight {
       cos = Math.cos(a);
     const dx = x - this.x,
       dz = z - this.z;
-    const gravity = 9.81;
     if (!dt) this.aboveRoad = false;
     this.onObstacle = false;
     this.x = x;
@@ -140,7 +150,8 @@ export function suspension(
   const frontTrack = corners[1].x - corners[0].x;
   const rearTrack = corners[3].x - corners[2].x;
   const flight = new Flight();
-  const floors = new Float64Array(4);
+  const floors = new Float64Array(4),
+    rises = new Float64Array(4);
   const current = new Float64Array(4),
     previous = new Float64Array(4);
   const heave = new Spring(),
@@ -152,13 +163,19 @@ export function suspension(
     roadRoll = 0,
     previousPitch = 0,
     previousRoll = 0,
-    peak = 0,
+    traction = 1,
+    reboundSpeed = 0,
+    rebounding = false,
     landing = 0,
     settling = 0,
     airborne = false,
     lastSpeed = 0,
     ready = false;
+  // Undefined outside a jump. A cleared bit means the tyre has already
+  // transferred its load, even if the centre is still above the road.
+  let pending: number | undefined;
   let level = wheels[0].level;
+  let tyreImpact: TyreImpact | undefined;
 
   function present(back: number) {
     for (const w of wheels) {
@@ -179,6 +196,51 @@ export function suspension(
         roadRoll + (previousRoll - roadRoll) * back,
       );
     }
+  }
+
+  function touchDown(mask: number, dt: number, up: number) {
+    const first = mask === allTyres;
+    const { x, z } = body.position;
+    const ca = Math.cos(body.rotation.y),
+      sa = Math.sin(body.rotation.y);
+    const pitchRate = pitch.speed,
+      rollRate = roll.speed;
+    for (let i = 0; i < 4; i++) {
+      if (!(mask & (1 << i)) || (flight.aboveRoad && current[i] === -droop))
+        continue;
+      mask &= ~(1 << i);
+      const wheel = corners[i];
+      // Sample the approaching wheel before Flight clamps its speed
+      // to the surface. Rising asphalt and a descending corner both
+      // increase the normal speed. A roof is level and stationary.
+      const closing = Math.max(
+        0,
+        ((flight.onObstacle ? 0 : rises[i] / dt) -
+          lastSpeed +
+          (gravity * dt) / 2 +
+          wheel.z * pitchRate -
+          wheel.x * rollRate) *
+          up,
+      );
+      // One quarter of the vertical reaction per tyre. Opposite
+      // corners cancel their moments on a square, level touchdown.
+      const impulse = closing / (1 + closing / 3) / 4;
+      heave.speed -= impulse;
+      pitch.speed += ((i < 2 ? 1 : -1) * 2 * impulse) / base;
+      roll.speed +=
+        ((i % 2 ? 1 : -1) * 2 * impulse) / (i < 2 ? frontTrack : rearTrack);
+      const strength = Math.min(1, closing / 5.5);
+      if (first && !rebounding) landing = Math.max(landing, strength, 0.02);
+      if (!rebounding && !flight.onObstacle) {
+        tyreImpact?.(
+          x + wheel.x * ca + wheel.z * sa,
+          floors[i],
+          z + wheel.z * ca - wheel.x * sa,
+          strength,
+        );
+      }
+    }
+    return mask;
   }
 
   function update(dt: number, acceleration: number, lean: number, lod: number) {
@@ -203,6 +265,7 @@ export function suspension(
         x + side * ca + along * sa,
         z + along * ca - side * sa,
       );
+      rises[i] = floor - floors[i];
       floors[i] = floor;
       const gap = floor - y - (wheel.x * sr * cp - wheel.z * sp);
       previous[i] = current[i];
@@ -229,9 +292,33 @@ export function suspension(
     roadRoll = r;
     previousClearance = ready ? clearance : 0;
     clearance = flight.y - y;
-    const wasAirborne = airborne;
+    // If the road falls away under a bounce, resume normal airtime
+    // beyond the height the rebound could reach on its own.
+    if (clearance > 0.1) rebounding = false;
     const supported = !flight.aboveRoad || flight.onObstacle;
-    airborne = !supported;
+    let contacts = 4;
+    if (flight.aboveRoad) {
+      body.position.y = flight.y;
+      // Ease the axles onto the road plane over the last 18 cm. Use
+      // the incoming pose so this tick's impulses cannot move a contact.
+      const weight = Math.min(1, clearance / 0.18);
+      const px = flight.onObstacle ? 0 : p + (pitch.value - p) * weight;
+      const rz = flight.onObstacle ? 0 : r + (roll.value - r) * weight;
+      body.rotation.x = px;
+      body.rotation.z = rz;
+      const side = Math.sin(rz) * Math.cos(px),
+        along = Math.sin(px);
+      const up = Math.cos(px) * Math.cos(rz);
+      for (let i = 0; i < 4; i++) {
+        const gap =
+          floors[i] - flight.y - (corners[i].x * side - corners[i].z * along);
+        current[i] = flight.onObstacle ? 0 : Math.max(-droop, gap * up);
+        if (current[i] === -droop) contacts--;
+      }
+    }
+
+    landing = 0;
+    airborne = contacts === 0;
     if (!ready) {
       previous.set(current);
       heave.reset(lift);
@@ -240,21 +327,34 @@ export function suspension(
       lastSpeed = 0;
       ready = true;
     } else {
-      // The first tyre can touch before the body reaches the support
-      // plane. Load heave only when the plane arrests the vertical motion.
-      if (settling > 0) settling = Math.max(0, settling - dt);
+      settling = Math.max(0, settling - dt);
+      // Only arm the four corners after a real jump. A crest can unload
+      // an axle without ever releasing the car.
+      if (airborne) {
+        pending ??= allTyres;
+        traction = 0;
+      } else if (pending) {
+        pending = touchDown(pending, dt, flight.onObstacle ? 1 : cp * cr);
+        settling = 0.4;
+      }
       if (supported) {
         const impact =
           (flight.speed - lastSpeed) * (flight.onObstacle ? 1 : cp * cr);
-        if (peak && impact > 0) {
-          // A progressive bump stop absorbs the excess energy instead of
-          // exhausting all suspension travel in a single tick.
-          heave.speed -= impact / (1 + impact / 3);
-          settling = 0.4;
-        } else heave.speed -= impact;
+        // A landing has already loaded the springs at the individual
+        // tyres. Only ordinary grade changes need the central impulse.
+        if (pending === undefined) heave.speed -= impact;
+        else if (!rebounding && !flight.onObstacle) {
+          // Above 7 m/s normal speed, let the suspension kick the car
+          // back up by at most 8.6 cm on a steady grade.
+          reboundSpeed = Math.min(1.3, Math.max(0, impact - 7));
+        }
+        pending = undefined;
+        rebounding = false;
       }
-      // Allow one small rebound after a jump, keeping the usual damping
-      // on ordinary grade changes. The wheels still track their own floors.
+      // Restore grip over 100 ms, capped by the supported share of
+      // the car. Leave ordinary cresting and steering unchanged.
+      if (traction < 1) traction = Math.min(contacts / 4, traction + dt * 10);
+
       heave.step(
         dt,
         flight.aboveRoad ? 0 : lift,
@@ -267,54 +367,33 @@ export function suspension(
       if (flight.aboveRoad) {
         pitch.step(dt, flight.pitch, 0, 17, 0.05, damping);
         roll.step(dt, flight.roll, 0, 18, 0.065, damping);
-        body.position.y = flight.y;
-        // Ease the axles back into the road plane near touchdown. Reuse
-        // the four samples and limit extension so tyres leave the ground.
-        const weight = Math.min(1, clearance / 0.18);
-        const px = flight.onObstacle ? 0 : p + (pitch.value - p) * weight;
-        const rz = flight.onObstacle ? 0 : r + (roll.value - r) * weight;
-        body.rotation.x = px;
-        body.rotation.z = rz;
-        const side = Math.sin(rz) * Math.cos(px),
-          along = Math.sin(px);
-        const up = Math.cos(px) * Math.cos(rz);
-        const droop = 0.055;
-        for (let i = 0; i < 4; i++) {
-          const gap =
-            floors[i] - flight.y - (corners[i].x * side - corners[i].z * along);
-          current[i] = flight.onObstacle ? 0 : Math.max(-droop, gap * up);
-          // A shallow crest can unload the springs without losing grip.
-          if (current[i] > -droop) airborne = false;
-        }
       } else {
         pitch.step(dt, tilt, acceleration * 0.00155, 17, 0.05, damping);
         roll.step(dt, bank, lean, 18, 0.065, damping);
       }
+      // Release a small fraction of a hard impact as the springs extend.
+      // Reuse the swept trajectory, without starting another paid jump.
+      if (!settling || flight.aboveRoad) reboundSpeed = 0;
+      if (
+        reboundSpeed &&
+        supported &&
+        heave.previous < lift &&
+        heave.value >= lift
+      ) {
+        flight.rebound(reboundSpeed);
+        rebounding = true;
+        reboundSpeed = 0;
+      }
       lastSpeed = flight.speed;
     }
-    // Only the first returning tyre triggers a landing. Measure the fall
-    // relative to the road so even an uphill jump can land hard.
-    landing = 0;
-    if (airborne) peak = Math.max(peak, clearance);
-    else if (wasAirborne && peak > 0) {
-      const drop = Math.max(0, peak - clearance);
-      const closing = Math.max(0, previousClearance - clearance) / dt;
-      landing = Math.min(
-        1,
-        0.65 * Math.sqrt(drop / 1.5) + (0.35 * closing) / 5.5,
-      );
-      // A low axle or corner takes the load first. Its upward reaction
-      // rotates the cabin toward the four-wheel support plane.
-      pitch.speed +=
-        ((flight.onObstacle ? 0 : tilt) - pitch.value) * 8 * landing;
-      roll.speed += ((flight.onObstacle ? 0 : bank) - roll.value) * 8 * landing;
-    }
-    if (supported) peak = 0;
     present(0);
   }
 
   function reset() {
-    peak = settling = 0;
+    pending = undefined;
+    reboundSpeed = settling = 0;
+    rebounding = false;
+    traction = 1;
     ready = false;
     update(0, 0, 0, level);
   }
@@ -324,6 +403,18 @@ export function suspension(
     present,
     setSweep(sweep: VerticalSweep) {
       flight.sweep = sweep;
+    },
+    setTyreImpact(callback: TyreImpact) {
+      tyreImpact = callback;
+    },
+    cameraOffset(back: number) {
+      return settling ? heave.sample(back) * Math.min(1, settling * 10) : 0;
+    },
+    get traction() {
+      return traction;
+    },
+    get jumping() {
+      return airborne && !rebounding;
     },
     get clearance() {
       return clearance;

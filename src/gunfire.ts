@@ -211,6 +211,16 @@ export function gunfire() {
     );
     dust.position.y += 0.04;
   }
+  // Reuse the pooled impact clouds at the footprint of each returning tyre.
+  function tyreDust(x: number, y: number, z: number, strength: number) {
+    clouds.emit(
+      new Vector3(x, y + 0.08, z),
+      new Vector3(0, 0.45 * strength, 0),
+      0.32,
+      0.65 + strength,
+      0.55 * strength,
+    );
+  }
   function update(dt: number) {
     for (const p of particles) {
       if (!p.life) continue;
@@ -248,5 +258,5 @@ export function gunfire() {
       p.mesh.setEnabled(false);
     }
   }
-  return { shoot, impact, update, clear };
+  return { shoot, impact, tyreDust, update, clear };
 }
