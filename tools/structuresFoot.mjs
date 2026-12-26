@@ -108,7 +108,10 @@ export function footbridges(ways, roads, spans, height, id, emit) {
       if (!deck) {
         // Do not let a stair landing in the middle of a travel lane
         // win over a flight that only grazes a pavement edge.
-        const lane = landing && w / 2 + separation < 3.8;
+        const lane =
+          s?.kind === "foot"
+            ? separation < 1.3
+            : landing && w / 2 + separation < 3.8;
         value = Math.max(value, 1.8 - separation + (lane ? 30 : 0));
       } else if (separation < 1.5) {
         const road =
@@ -132,6 +135,26 @@ export function footbridges(ways, roads, spans, height, id, emit) {
       }
     }
   }
+  // At an unconnected crossing, leave room for the lower bridge's
+  // canopy. Lift the whole crossing link before smoothing its approaches.
+  for (const [i, { p, q }] of decks.entries()) {
+    const dx = q.x - p.x,
+      dz = q.z - p.z;
+    for (let j = 0; j < i; j++) {
+      const { p: a, q: b } = decks[j];
+      const ex = b.x - a.x,
+        ez = b.z - a.z,
+        det = dx * ez - dz * ex;
+      if (!det) continue;
+      const t = ((a.x - p.x) * ez - (a.z - p.z) * ex) / det;
+      const u = ((a.x - p.x) * dz - (a.z - p.z) * dx) / det;
+      if (t <= 0 || t >= 1 || u <= 0 || u >= 1) continue;
+      const delta = p.y + t * (q.y - p.y) - (a.y + u * (b.y - a.y));
+      const rise = 4.2 - Math.abs(delta);
+      if (rise <= 0) continue;
+      for (const v of delta > 0 ? [p, q] : [a, b]) v.y += rise;
+    }
+  }
   // Smooth short links beside raised crossings and across the ravines.
   for (let step = 0; step < 20; step++)
     for (const { p, q, d } of decks) {
@@ -153,7 +176,9 @@ export function footbridges(ways, roads, spans, height, id, emit) {
       out + Math.PI / 4,
       out - Math.PI / 4,
     ];
-    if (azimuth !== undefined) angles.unshift(azimuth);
+    // A flight that doubles back directly under a deck has no headroom.
+    if (azimuth !== undefined && Math.cos(out - azimuth) > -0.8)
+      angles.unshift(azimuth);
     let best = Infinity,
       landing;
     for (const angle of angles) {
@@ -182,5 +207,7 @@ export function footbridges(ways, roads, spans, height, id, emit) {
     if (!landing) throw Error("No pedestrian landing at " + [p.x, p.z]);
     occupied.add(key(p.x, p.z, landing.x, landing.z));
     emit(p, landing, 2.4, "Steps", 0, "foot");
+    // Reserve this flight so a neighbouring staircase won't cross it.
+    index(p.x, p.z, landing.x, landing.z, 2.4, spans.at(-1));
   }
 }

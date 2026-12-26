@@ -1,9 +1,73 @@
-import { near, terrain } from "./city";
+import { near, terrain, type Road } from "./city";
 import type { Span } from "./structureTypes";
-import { distanceToSpan, replaced, spanHeight, spansNear } from "./roadSurface";
-import { roadsNear } from "./world";
+import {
+  distanceToSpan,
+  replaced,
+  spanHeight,
+  spansNear,
+  joinsSpan,
+  wallLimits,
+} from "./roadSurface";
+import { roadsNear, streaming } from "./world";
 
 export * from "./roadSurface";
+
+// Street rendering and Rapier visit the panels of one span together.
+// Keep only this span's neighbours and refresh when a new page arrives.
+let last: Span | undefined,
+  revision = -1,
+  roads: Road[] = [];
+function nearRoads(s: Span) {
+  if (last !== s || revision !== streaming.revision) {
+    last = s;
+    revision = streaming.revision;
+    roads = roadsNear(
+      (s.x + s.u) / 2,
+      (s.z + s.v) / 2,
+      Math.max(Math.abs(s.u - s.x), Math.abs(s.v - s.z)) / 2 + 14,
+    ).filter((r) => !replaced(r));
+  }
+  return roads;
+}
+// A low approach may straddle a retained street. End the solid abutment
+// above that street, keeping the guardrail on the upper carriageway.
+export function wallBase(s: Span, t: number, side: number) {
+  const dx = s.u - s.x,
+    dz = s.v - s.z,
+    length = Math.hypot(dx, dz);
+  const x = s.x + t * dx,
+    z = s.z + t * dz;
+  const y = spanHeight(s, t),
+    floor = terrain.height(x, z);
+  const { low, high } = wallLimits(s, y, floor);
+  if (y + low > floor + 6 || y + high < floor - 5) return low;
+  const u = x + (side * dz * s.w) / (2 * length),
+    v = z - (side * dx * s.w) / (2 * length);
+  // Include the extra horizontal reach of pitched stair rails. Allow
+  // for the slope beneath the car's nose and tail at the crossing.
+  const half = s.kind === "foot" ? 1.4 : 2.15;
+  let base = low;
+  for (const road of nearRoads(s)) {
+    if (near(u, v, road) > half + 2.8) continue;
+    const [a, b, c, d] = road;
+    const ex = c - a,
+      ez = d - b,
+      run = Math.hypot(ex, ez);
+    const skew = Math.abs(dx * ez - dz * ex) / (length * run);
+    if (Math.abs((u - a) * ez - (v - b) * ex) / run > 1.55 + half * skew)
+      continue;
+    const q = Math.min(
+      1,
+      Math.max(0, ((u - a) * ex + (v - b) * ez) / (run * run)),
+    );
+    const level = terrain.height(a + q * ex, b + q * ez) - y;
+    if (level < high + 1) base = Math.max(base, level + 2.85);
+  }
+  return base;
+}
+export function openSide(s: Span, t: number, side: number) {
+  return joinsSpan(s, t, side) || wallBase(s, t, side) > 0;
+}
 
 type Pier = { x: number; z: number; top: number; bottom: number; r: number };
 export function piers(s: Span) {
@@ -35,8 +99,12 @@ export function piers(s: Span) {
       (p) =>
         p !== s &&
         p.kind !== "tunnel" &&
-        !(foot && s.a && (p.a === s.a || p.b === s.a)) &&
-        !(foot && s.b && (p.a === s.b || p.b === s.b)),
+        (p.name === "Steps" ||
+          !(
+            foot &&
+            ((s.a && (p.a === s.a || p.b === s.a)) ||
+              (s.b && (p.a === s.b || p.b === s.b)))
+          )),
     );
     // Look for clear space in the median or on a shoulder. Never drop a
     // pillar onto an active lane, including on an intermediate flyover.

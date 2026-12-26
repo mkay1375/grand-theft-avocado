@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import R from "@dimforge/rapier3d-compat";
 import { runnerImport } from "vite";
+import { prepare, address } from "../src/pages.ts";
 
 const base = new URL("../public/", import.meta.url);
 const read = (path) => JSON.parse(readFileSync(new URL(path, base)));
@@ -11,7 +12,17 @@ globalThis.document = { baseURI: base.href, getElementById: () => null };
 globalThis.fetch = async (url) =>
   new Response(readFileSync(new URL(url, base)));
 const {
-  module: { structurePhysics, spans, spanHeight, followSpan, terrain },
+  module: {
+    structurePhysics,
+    spans,
+    spansNear,
+    spanHeight,
+    followSpan,
+    terrain,
+    roadsNear,
+    streaming,
+    replaced,
+  },
 } = await runnerImport("./src/structurePhysics.ts", {
   plugins: [
     {
@@ -20,7 +31,7 @@ const {
         if (id.endsWith("/src/structurePhysics.ts"))
           return (
             src +
-            '\n export * from "./structures"; export {terrain} from "./city";'
+            '\n export * from "./structures"; export {streaming,roadsNear} from "./world"; export {terrain} from "./city";'
           );
       },
     },
@@ -28,26 +39,40 @@ const {
 });
 for (const file of read("tehran/index.json").pages) {
   const [i, j] = file.slice(0, -5).split("_").map(Number);
-  const bytes = Buffer.from(read("tehran/" + file).elevation, "base64");
-  terrain.install(i, j, Uint8Array.from(bytes).buffer);
+  const tile = prepare(i, j, read("tehran/" + file));
+  streaming.pages.set(address(i, j), tile);
+  terrain.install(i, j, tile.heights);
 }
 await R.init();
 const world = new R.World({ x: 0, y: 0, z: 0 });
 const refresh = structurePhysics(world);
-const shape = new R.Cuboid(1, 0.68, 2.25);
-let samples = 0,
-  joins = 0,
-  cx = Infinity,
-  cz = Infinity;
+const car = new R.Cuboid(1, 0.68, 2.25),
+  person = new R.Capsule(0.57, 0.3);
+const counts = { driving: 0, walking: 0, surface: 0, joins: 0 };
+const cells = new Set();
 const starts = Map.groupBy(spans, (s) => s.a);
 for (const s of spans) {
-  if (s.kind === "foot") continue;
   const dx = s.u - s.x,
-    dz = s.v - s.z,
-    length = Math.hypot(dx, dz);
-  const halfYaw = Math.atan2(-dx, -dz) / 2;
-  const rotation = { x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) };
-  if (s.b)
+    dz = s.v - s.z;
+  // Cover each span plus the adjacent ground streets. The farthest
+  // corner of a 200 m square is within the physics streaming radius.
+  const steps = Math.ceil(Math.hypot(dx, dz) / 25);
+  for (let i = 0; i <= steps; i++) {
+    const x = s.x + (dx * i) / steps,
+      z = s.z + (dz * i) / steps;
+    for (
+      let a = Math.floor((x - 25) / 200);
+      a <= Math.floor((x + 25) / 200);
+      a++
+    )
+      for (
+        let b = Math.floor((z - 25) / 200);
+        b <= Math.floor((z + 25) / 200);
+        b++
+      )
+        cells.add(a * 10000 + b);
+  }
+  if (s.kind !== "foot" && s.b)
     for (const p of starts.get(s.b) ?? []) {
       const next = followSpan(
         s,
@@ -57,34 +82,54 @@ for (const s of spans) {
         s.v - dz * 0.01,
       );
       assert.equal(next, p, "Lost connection at " + [s.u, s.v]);
-      joins++;
+      counts.joins++;
     }
-  for (let i = 0; i < length; i += 1.8) {
-    const t = i / length,
-      x = s.x + t * dx,
-      z = s.z + t * dz,
-      y = spanHeight(s, t);
-    if (Math.hypot(x - cx, z - cz) > 105) {
-      refresh(x, z);
-      cx = x;
-      cz = z;
-      world.step();
+}
+for (const k of [...cells].sort((a, b) => a - b)) {
+  const i = Math.round(k / 10000),
+    j = k - i * 10000,
+    cx = i * 200 + 100,
+    cz = j * 200 + 100;
+  refresh(cx, cz);
+  world.step();
+  function sweep(a, b, u, v, name, span) {
+    const dx = u - a,
+      dz = v - b,
+      length = Math.hypot(dx, dz);
+    const halfYaw = Math.atan2(-dx, -dz) / 2;
+    const rotation = { x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) };
+    const walk = span?.kind === "foot";
+    for (let d = 0; d < length; d += walk ? 0.25 : 1.8) {
+      const t = d / length,
+        x = a + dx * t,
+        z = b + dz * t;
+      if (x < cx - 100 || x >= cx + 100 || z < cz - 100 || z >= cz + 100)
+        continue;
+      const y = span ? spanHeight(span, t) : terrain.height(x, z);
+      const hit = world.intersectionWithShape(
+        { x, y: y + (walk ? 0.87 : 0.71), z },
+        rotation,
+        walk ? person : car,
+        R.QueryFilterFlags.EXCLUDE_SENSORS,
+      );
+      assert(
+        !hit,
+        "Blocked " + (span?.kind ?? "street") + " " + name + " near " + [x, z],
+      );
+      counts[walk ? "walking" : span ? "driving" : "surface"]++;
     }
-    const hit = world.intersectionWithShape(
-      { x, y: y + 0.71, z },
-      rotation,
-      shape,
-      R.QueryFilterFlags.EXCLUDE_SENSORS,
-    );
-    assert(!hit, "Blocked " + s.name + " near " + [x, z]);
-    samples++;
   }
+  for (const s of spansNear(cx, cz, 100)) sweep(s.x, s.z, s.u, s.v, s.name, s);
+  for (const r of roadsNear(cx, cz, 100))
+    if (!replaced(r)) sweep(r[0], r[1], r[2], r[3], r[5]);
 }
 refresh(-50000, -50000);
 assert.equal(world.colliders.len(), 0, "Left stale crossing colliders behind");
 world.free();
-assert(samples > 190000 && joins > 9000);
-console.log("Clear passage on the Tehran structure network", {
-  samples,
-  joins,
-});
+assert(
+  counts.driving > 190000 &&
+    counts.joins > 9000 &&
+    counts.walking > 300000 &&
+    counts.surface > 1500000,
+);
+console.log("Clear passage on Tehran structures and nearby streets", counts);

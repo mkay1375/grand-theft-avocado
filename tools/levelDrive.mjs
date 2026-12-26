@@ -18,7 +18,7 @@ const server = await createServer({
       import { spans } from "./structures";
       window.levels={
         ready:()=>scene.whenReadyAsync(),
-        hero,player,enter,terrain,spans,camera,world,streaming,groundHit,Vector3,
+        hero,player,enter,terrain,spans,camera,world,streaming,groundHit,Vector3,sameLevel,
         get driver(){return driver},
         async start(x,z,a,span) {
           await streaming.preload(x,z,1200,new AbortController().signal);
@@ -163,6 +163,29 @@ try {
     assert(result.ground && Math.abs(result.offset) > 5, name);
     await shot(name.startsWith("Sadr") ? "sadr-below" : "above-niayesh");
   }
+  // The terrain varies by several metres above the same Resalat bore.
+  // A patrol ahead is on our level. A car on the street above is not.
+  const layers = await page.evaluate(async () => {
+    const m = window.levels;
+    const s = m.spans.find(
+      (s) => s.x === -1987 && s.z === 6883 && s.kind === "tunnel",
+    );
+    await m.start(s.x, s.z, Math.atan2(s.x - s.u, s.z - s.v), s);
+    const x = s.x + 0.7 * (s.u - s.x),
+      z = s.z + 0.7 * (s.v - s.z);
+    const actor = (span, y) => ({
+      x,
+      z,
+      road: { span },
+      body: { position: { y } },
+    });
+    return [
+      m.sameLevel(m.hero, actor(s, m.hero.road.height(x, z))),
+      m.sameLevel(m.hero, actor(undefined, m.terrain.height(x, z))),
+    ];
+  });
+  assert.deepEqual(layers, [true, false]);
+
   // Aim past the outer parapet. The shot crosses deck height at 40 m,
   // well clear of the road. Only the lower terrain can intercept it.
   const contact = await page.evaluate(async () => {

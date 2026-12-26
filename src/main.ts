@@ -637,7 +637,17 @@ function stopHorn() {
 // Compare the separation from the local ground, so two vehicles on the
 // same hill can still see one another even when far apart vertically.
 function sameLevel(a: Actor, b: Actor) {
-  if (!a.road.span && !b.road.span) return true;
+  const u = a.road.span,
+    v = b.road.span;
+  // Inside the same bore the terrain overhead can change sharply.
+  if (
+    u === v ||
+    (u &&
+      v &&
+      ((u.a && (u.a === v.a || u.a === v.b)) ||
+        (u.b && (u.b === v.a || u.b === v.b))))
+  )
+    return true;
   const offset = (o: Actor) => o.body.position.y - terrain.height(o.x, o.z);
   return Math.abs(offset(a) - offset(b)) < 3;
 }

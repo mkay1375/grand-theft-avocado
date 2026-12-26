@@ -103,7 +103,7 @@ export function wallLimits(s: Span, y: number, floor: number) {
   const high = cut ? Math.max(1, floor - y + 0.8) : tunnel ? 5.4 : 1.08;
   return { low, high };
 }
-export function openSide(s: Span, t: number, side: number) {
+export function joinsSpan(s: Span, t: number, side: number) {
   const dx = s.u - s.x,
     dz = s.v - s.z;
   const length = Math.hypot(dx, dz);
@@ -114,6 +114,13 @@ export function openSide(s: Span, t: number, side: number) {
   for (const p of local(x, z)) {
     if (p === s) continue;
     if (s.kind === "foot") {
+      // The next landing can be shorter than one railing panel.
+      if (
+        p.kind === "foot" &&
+        distanceToSpan(p, x, z) < 1.35 &&
+        Math.abs(heightAt(p, x, z) - y) < 2.2
+      )
+        return true;
       if (
         p.kind === "foot" &&
         ((s.a && (p.a === s.a || p.b === s.a)) ||
@@ -125,7 +132,19 @@ export function openSide(s: Span, t: number, side: number) {
         return true;
       continue;
     }
-    if (p.kind === "foot") continue;
+    if (p.kind === "foot") {
+      if (p.name === "Steps" && distanceToSpan(p, x, z) < 2.6) {
+        const center = spanHeight(s, t);
+        const { low, high } = wallLimits(
+          s,
+          center,
+          terrain.height(s.x + dx * t, s.z + dz * t),
+        );
+        const walk = heightAt(p, x, z) - center;
+        if (walk > low - 2 && walk < high + 0.6) return true;
+      }
+      continue;
+    }
     // A four-metre panel can catch a bumper even when its midpoint is
     // just beyond a ramp mouth. Project the half panel onto the other
     // road, and allow for the car width and the overhang at either end.
