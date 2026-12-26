@@ -67,46 +67,71 @@ function milad(g: Shape, h: number, tint: string) {
     ],
     16,
   );
-  for (const s of sides) {
-    for (const a of [-1, 0, 1]) {
-      g.box(steel, s * 1.98, y(0.28), a * 0.68, 0.37, y(0.54) - y(0.02), 0.3);
-      g.box(steel, a * 0.68, y(0.28), s * 1.98, 0.3, y(0.54) - y(0.02), 0.37);
-    }
+  // Follow the taper all the way up the shaft. Vertical boxes disappear
+  // into its wider foot and leave floating strips over the narrow neck.
+  for (let i = 0; i < 16; i++) {
+    const p = (side: number, t: number, r: number): Point => {
+      const a = (i * tau) / 16 + side * 0.042;
+      return [Math.sin(a) * r, y(t), Math.cos(a) * r];
+    };
+    g.quad(
+      p(-1, 0.055, 3.72),
+      p(1, 0.055, 3.72),
+      p(1, 0.54, 1.87),
+      p(-1, 0.54, 1.87),
+      steel,
+    );
+    g.quad(
+      p(-1, 0.56, 3.02),
+      p(1, 0.56, 3.02),
+      p(1, 0.61, 6.42),
+      p(-1, 0.61, 6.42),
+      ivory,
+    );
+    g.quad(
+      p(-1, 0.65, 7.62),
+      p(1, 0.65, 7.62),
+      p(1, 0.67, 7.62),
+      p(-1, 0.67, 7.62),
+      steel,
+    );
   }
 }
 
 function azadi(g: Shape, h: number, tint: string) {
   // Four split piers curl into the arch, with an inset turquoise stripe.
-  const inner = (t: number) => 5.1 * Math.pow(1 - t, 0.56);
+  const base = 3 + (h - 3) * 0.5;
+  const inner = (t: number) => 3.65 * (1 - t) ** 0.54;
+  const outer = (t: number) => 3.1 + 4.8 * (1 - t) ** 2;
   for (const face of sides)
     for (const leg of sides) {
       function p(i: number, side: number, front: boolean): Point {
         const t = i / 16;
         return [
           leg * (inner(t) + side),
-          3 + (h - 3) * 0.65 * t,
-          face * ((front ? 6 : 2) - 1.4 * t),
+          3 + (base - 3) * t,
+          face * (front ? 3.1 + 4.5 * (1 - t) ** 2 : 3.7 * (1 - t) ** 0.6),
         ];
       }
       for (let i = 0; i < 16; i++) {
         const a = face === leg ? i : i + 1,
           b = 2 * i + 1 - a;
-        const w = (j: number) => 2.82 + 2.7 * (j / 16) ** 3;
+        const w = (j: number) => outer(j / 16) - inner(j / 16);
         for (const front of [true, false]) {
           const u = front ? a : b,
             v = front ? b : a;
           g.quad(
             p(u, 0, front),
-            p(u, 0.31, front),
-            p(v, 0.31, front),
+            p(u, 0.13, front),
+            p(v, 0.13, front),
             p(v, 0, front),
             blue,
           );
           g.quad(
-            p(u, 0.31, front),
+            p(u, 0.13, front),
             p(u, w(u), front),
             p(v, w(v), front),
-            p(v, 0.31, front),
+            p(v, 0.13, front),
             i % 4 ? tint : stone,
           );
         }
@@ -126,14 +151,50 @@ function azadi(g: Shape, h: number, tint: string) {
         );
       }
     }
-  const base = 3 + (h - 3) * 0.65;
-  g.box(tint, 0, (h + base - 0.9) / 2, 0, 11.1, h - base - 0.9, 9.2);
-  g.box(blue, 0, h - 0.68, 0, 10.6, 0.44, 8.7);
-  g.box(tint, 0, h - 0.23, 0, 11.4, 0.46, 9.5);
+  g.box(tint, 0, (h + base - 0.9) / 2, 0, 6.2, h - base - 0.9, 6.2);
+  g.box(blue, 0, h - 0.68, 0, 6.1, 0.44, 6.1);
+  g.box(tint, 0, h - 0.23, 0, 6.35, 0.46, 6.35);
   for (const s of sides) {
     for (let i = -5; i <= 5; i++)
-      g.box(i % 2 ? tint : glass, i * 0.83, h - 2.1, s * 4.63, 0.43, 1.8, 0.14);
-    g.box(blue, 0, base + 0.24, s * 4.61, 8.6, 0.44, 0.12);
+      g.box(glass, i * 0.49, h - 3.2, s * 3.11, 0.17, 3.45, 0.08);
+    // A shallow diamond lattice between the main and pointed arches.
+    for (let row = 0; row < 6; row++) {
+      for (let col = -4; col <= 4; col++) {
+        const x = col * 0.47,
+          y = base + 1.1 + row * 2.05;
+        if (y > h - 9 - 2.75 * Math.abs(x) - 1.08 * x * x) continue;
+        const p = (dx: number, dy: number): Point => [
+          s * (x + dx),
+          y + dy,
+          s * 3.12,
+        ];
+        g.quad(p(0, -1), p(0.23, 0), p(0, 1), p(-0.23, 0), stone);
+        g.quad(
+          [s * x, y - 0.8, s * 3.14],
+          [s * (x + 0.18), y, s * 3.14],
+          [s * x, y + 0.8, s * 3.14],
+          [s * (x - 0.18), y, s * 3.14],
+          tint,
+        );
+      }
+    }
+    // The upper, pointed arch springs above the lower vault.
+    for (const side of sides) {
+      const p = (i: number, dy: number): Point => {
+        const t = i / 12;
+        return [
+          s * side * 2.55 * t,
+          h - 7 - 14 * (0.5 * t + 0.5 * t * t) + dy,
+          s * 3.13,
+        ];
+      };
+      for (let i = 0; i < 12; i++) {
+        const a = side > 0 ? i : i + 1,
+          b = 2 * i + 1 - a;
+        g.quad(p(a, 0), p(b, 0), p(b, 0.55), p(a, 0.55), blue);
+        g.quad(p(a, -1), p(b, -1), p(b, -0.5), p(a, -0.5), stone);
+      }
+    }
   }
 }
 
@@ -212,24 +273,43 @@ function rotunda(
       0,
       0,
       [
-        [3, 6, tint],
-        [5, 7, steel],
-        [8, 7.7, tint],
-        [8, 6.5, ivory],
-        [7, 6, clay],
-        [6, 5, blue],
-        [5, 4, clay],
-        [4, 3.8, blue],
-        [4, 0, "#66804c"],
+        // The elevation grid includes the berms around the sunken pitch.
+        [3, 7.4, tint],
+        [27, 7.55, steel],
+        [31, 7.7, tint],
+        [34, 7.75, glass],
+        [35, 7.8, ivory],
+        [35, 7.45, ivory],
+        [27, 6.45, blue],
+        [27, 6.25, stone],
+        [26, 6.25, glass],
+        [19, 5.3, blue],
+        [19, 5.1, ivory],
+        [14, 4.6, blue],
+        [14, 4.1, clay],
+        [14, 0, "#66804c"],
       ],
       28,
     );
+    // White touchlines and halfway line on the inset grass.
+    for (const side of sides) {
+      g.box(ivory, side * 2.4, 14.03, 0, 0.035, 0.06, 6.4);
+      g.box(ivory, 0, 14.03, side * 3.2, 4.8, 0.06, 0.035);
+      g.box(ivory, 0, 14.03, side * 2.2, 2.9, 0.06, 0.035);
+      for (const x of [-1.45, 1.45])
+        g.box(ivory, x, 14.03, side * 2.7, 0.035, 0.06, 1);
+    }
+    g.box(ivory, 0, 14.03, 0, 4.8, 0.06, 0.035);
+    lathe(g, 0, 0, [
+      [14.07, 0.63, ivory],
+      [14.07, 0.59, ivory],
+    ]);
     for (const x of [-5, 5])
       for (const z of [-5, 5]) {
-        g.box(steel, x, (h + 3) / 2, z, 0.22, h - 3, 0.22);
-        g.box(shade, x, h - 0.75, z, 2.95, 1.5, 0.35);
+        g.box(steel, x, (h + 3) / 2, z, 0.12, h - 3, 0.12);
+        g.box(shade, x, h - 2, z, 1.18, 4, 0.12);
         for (const j of [-1, 0, 1])
-          g.box(ivory, x + j * 0.9, h - 0.75, z, 0.73, 1.09, 0.4);
+          g.box(ivory, x + j * 0.37, h - 2, z, 0.31, 3.42, 0.14);
       }
     return;
   }
@@ -438,8 +518,9 @@ export function iconShape(g: Shape, lot: IconLot) {
       for (let i = -4; i <= 4; i++)
         g.box(tint, i * 1.74, 1.36, s * 8, 0.15, 2.72, 0.26);
     }
-    g.box(shade, 0, 2.49, s * 8, 6.2, 1.17, 0.32);
-    g.box(brass, 0, 1.91, s * 8, 6.2, 0.06, 0.43);
+    const signWidth = 6.2 * Math.min(1, (16 * 1.2) / lot[8]);
+    g.box(shade, 0, 2.49, s * 8, signWidth, 1.17, 0.32);
+    g.box(brass, 0, 1.91, s * 8, signWidth, 0.06, 0.43);
   }
   switch (kind) {
     case "milad":

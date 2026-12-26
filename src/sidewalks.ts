@@ -1,4 +1,5 @@
 import type { Road, Thing } from "./city";
+import { touchesFootprint } from "./footprintClearance";
 
 type Point = { x: number; z: number };
 export type Sidewalk = Point & { dx: number; dz: number; length: number };
@@ -21,20 +22,34 @@ export function sidewalks(
   center: Point,
   radius: number,
 ) {
-  type Obstacle = Point & { w: number; d: number; s: number; c: number };
+  type Obstacle = Point & {
+    w: number;
+    d: number;
+    s: number;
+    c: number;
+    footprint?: Thing["footprint"];
+  };
   const cells = new Map<number, Obstacle[]>();
   const cell = (x: number) => Math.floor(x / 20);
   const key = (i: number, j: number) => i * 10000 + j;
   // With samples at most 0.6 m apart, 0.8 m of clearance leaves at least
   // 0.5 m along the entire run for the 0.3 m capsule and collision drift.
-  function block(x: number, z: number, w: number, d: number, a: number) {
+  const clearance = 0.8;
+  function block(
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    a: number,
+    footprint?: Thing["footprint"],
+  ) {
     const s = Math.sin(a),
       c = Math.cos(a);
-    w = w / 2 + 0.8;
-    d = d / 2 + 0.8;
+    w = w / 2 + clearance;
+    d = d / 2 + clearance;
     const rx = Math.abs(c) * w + Math.abs(s) * d,
       rz = Math.abs(s) * w + Math.abs(c) * d,
-      box = { x, z, w, d, s, c };
+      box = { x, z, w, d, s, c, footprint };
     for (let i = cell(x - rx); i <= cell(x + rx); i++)
       for (let j = cell(z - rz); j <= cell(z + rz); j++) {
         const k = key(i, j);
@@ -50,7 +65,8 @@ export function sidewalks(
       Math.hypot(u - x, v - z) + 2 * w * overhang,
       Math.atan2(u - x, v - z),
     );
-  for (const o of scenery) block(o.x, o.z, o.w, o.d, o.a);
+  for (const o of scenery)
+    if (o.hp > 0) block(o.x, o.z, o.w, o.d, o.a, o.footprint);
 
   function clear(x: number, z: number) {
     // Long segments can extend beyond the local obstacle index.
@@ -63,7 +79,8 @@ export function sidewalks(
           dz = z - b.z;
         if (
           Math.abs(dx * b.c - dz * b.s) < b.w &&
-          Math.abs(dx * b.s + dz * b.c) < b.d
+          Math.abs(dx * b.s + dz * b.c) < b.d &&
+          (!b.footprint || touchesFootprint(b.footprint, x, z, clearance))
         )
           return false;
       }

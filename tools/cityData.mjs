@@ -2,14 +2,14 @@
 // to compare every shipped height (including interpolation margins).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { destinations, edition, extent, playable } from "../src/atlas.ts";
 import { cityGraph, routeArrays } from "../src/cityGraph.ts";
 import { address, page, span } from "../src/pages.ts";
 import { grid, heightCrop, heightField } from "../src/terrain.ts";
 import { footprint } from "./boundaries.mjs";
-import { connectedNodes } from "./cityRouter.mjs";
+import { connectedNodes, packNodes } from "./cityRouter.mjs";
 
 const root = new URL("../public/", import.meta.url);
 const read = (file) => readFileSync(new URL(file, root));
@@ -53,7 +53,11 @@ assert.deepEqual(
   expected,
 );
 
-const source = process.argv[2] && gunzipSync(readFileSync(process.argv[2]));
+// node tools/cityData.mjs --rebuild-routes regenerates just the graph and
+// cache edition from shipped assets. Validate the new graph before writing.
+const rebuild = process.argv[2] === "--rebuild-routes";
+const source =
+  !rebuild && process.argv[2] && gunzipSync(readFileSync(process.argv[2]));
 if (source) assert.equal(source.length, 3601 ** 2 * 2);
 const overlap = source ? null : new Int16Array(3601 ** 2).fill(-32768);
 let samples = 0;
@@ -111,18 +115,11 @@ for (const file of manifest.pages) {
     roads.push(r);
   }
 }
-for (const file of [manifest.districts, manifest.routes])
-  hash.update(file).update(read("tehran/" + file));
-hash.update(
-  JSON.stringify([[...playable].sort((a, b) => a - b), destinations]),
-);
-assert.equal(hash.digest("hex").slice(0, 16), edition);
-
 // Include resident roads in the duplicate check at the original boundary.
-function edge(x, z, u, v) {
+function edge(x, z, u, v, a = 0, b = 0) {
   return x < u || (x === u && z < v)
-    ? [x, z, u, v].join()
-    : [u, v, x, z].join();
+    ? [x, z, a, u, v, b].join()
+    : [u, v, b, x, z, a].join();
 }
 const edges = new Set();
 for (const [x, z, u, v, width, , oneWay] of roads) {
@@ -135,19 +132,33 @@ for (const [x, z, u, v, width, , oneWay] of roads) {
 
 // Rebuild from shipped streets independently of node ordering in routes.bin.
 // Compare every main-road flag, every neighbour and both edge directions.
-const network = connectedNodes(roads);
+const spans = JSON.parse(read("structures.json"));
+for (const { x, z, u, v, a, b, kind } of spans) {
+  if (kind === "foot") continue;
+  edges.delete(edge(x, z, u, v));
+  edges.add(edge(x, z, u, v, a, b));
+}
+const network = connectedNodes(roads, spans);
+const routes = rebuild ? packNodes(network) : read("tehran/" + manifest.routes);
+hash.update(manifest.districts).update(read("tehran/" + manifest.districts));
+hash.update(manifest.routes).update(routes);
+hash.update(
+  JSON.stringify([[...playable].sort((a, b) => a - b), destinations]),
+);
+const revision = hash.digest("hex").slice(0, 16);
+if (!rebuild) assert.equal(revision, edition);
+const keyFor = (node) => [node.x, node.z, node.layer ?? 0].join();
 const index = new Map();
-for (const node of network) index.set([node.x, node.z].join(), node);
+for (const node of network) index.set(keyFor(node), node);
 for (const { x, z, district } of destinations)
   assert(
-    index.get([x, z].join())?.main,
+    index.get([x, z, 0].join())?.main,
     "Missing connected street for district " + district,
   );
-const bytes = Uint8Array.from(
-  gunzipSync(read("tehran/" + manifest.routes)),
-).buffer;
-const { n, left, top, xy, links, flags } = routeArrays(bytes);
-const position = (i) => [left + xy[2 * i], top + xy[2 * i + 1]].join();
+const bytes = Uint8Array.from(gunzipSync(routes)).buffer;
+const { n, left, top, xy, links, layers, flags } = routeArrays(bytes);
+const position = (i) =>
+  [left + xy[2 * i], top + xy[2 * i + 1], layers[i]].join();
 assert.equal(n, network.length);
 let k = 0;
 for (let i = 0; i < n; i++) {
@@ -156,7 +167,7 @@ for (let i = 0; i < n; i++) {
   assert(node, "Unknown or repeated route node " + key);
   index.delete(key);
   assert.equal(flags[i], node.next.length + (node.main ? 128 : 0));
-  const neighbors = new Set(node.next.map((p) => [p.x, p.z].join()));
+  const neighbors = new Set(node.next.map(keyFor));
   for (let j = 0; j < node.next.length; j++)
     assert(
       neighbors.delete(position(i + links[k++])),
@@ -167,7 +178,7 @@ assert.equal(k, links.length);
 assert.equal(index.size, 0);
 
 const path = cityGraph(bytes);
-let start = { x: -1749, z: 1535 }; // Parkway, immediately before the new checkpoints.
+let start = { x: -1634, z: 1556 }; // Parkway, immediately before the new checkpoints.
 for (const goal of [...destinations, { x: -443, z: -196 }]) {
   const { district, x, z } = goal;
   if (district) {
@@ -189,13 +200,45 @@ for (const goal of [...destinations, { x: -443, z: -196 }]) {
     assert.equal(goal.height, terrain.height(x, z));
   }
   const points = path(start.x, start.z, x, z);
-  assert.deepEqual([...points.slice(0, 2)], [start.x, start.z]);
-  assert.deepEqual([...points.slice(-2)], [x, z]);
-  for (let i = 2; i < points.length; i += 2)
+  assert.deepEqual([...points.slice(0, 3)], [start.x, start.z, 0]);
+  assert.deepEqual([...points.slice(-3)], [x, z, 0]);
+  for (let i = 3; i < points.length; i += 3) {
+    const [x, z, a, u, v, b] = points.subarray(i - 3, i + 3);
     assert(
-      edges.has(edge(points[i - 2], points[i - 1], points[i], points[i + 1])),
+      edges.has(edge(x, z, u, v, a, b)),
+      "Route changes levels without a ramp",
     );
+  }
   start = goal;
+}
+// Drive both carriageways from the entry ramp to the exit. The lower
+// Sadr road runs just metres away. No intermediate hop may switch to it.
+for (const [x, z, u, v] of [
+  [-507, 3025, 5261, 1962],
+  [5154, 1958, -240, 2764],
+]) {
+  const points = path(x, z, u, v);
+  assert.deepEqual([...points.slice(0, 3)], [x, z, 0]);
+  assert.deepEqual([...points.slice(-3)], [u, v, 0]);
+  assert(points.length > 6);
+  for (let i = 5; i < points.length - 3; i += 3)
+    assert(points[i], "Dropped off upper Sadr");
+}
+for (const name of ["Niayesh Tunnel", "Tohid Tunnel", "Resalat Tunnel"]) {
+  const s = spans.find((s) => s.kind === "tunnel" && s.name === name);
+  const points = path(s.x, s.z, -443, -196, s);
+  assert.deepEqual([...points.slice(0, 3)], [s.x, s.z, s.a], name);
+  assert.deepEqual([...points.slice(-3)], [-443, -196, 0]);
+}
+if (rebuild) {
+  const atlas = new URL("../src/atlas.ts", import.meta.url);
+  manifest.edition = revision;
+  writeFileSync(new URL("tehran/" + manifest.routes, root), routes);
+  writeFileSync(
+    new URL("tehran/index.json", root),
+    JSON.stringify(manifest, null, 2) + "\n",
+  );
+  writeFileSync(atlas, readFileSync(atlas, "utf8").replace(edition, revision));
 }
 console.log("Verified 22 districts", {
   playable: playable.size,

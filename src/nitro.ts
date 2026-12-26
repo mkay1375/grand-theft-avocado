@@ -7,6 +7,7 @@ type Vehicle = {
   z: number;
   a: number;
   v: number;
+  body?: { position: { y: number } };
   active: boolean;
   ai: boolean;
   suspension?: { airborne: boolean };
@@ -67,6 +68,9 @@ export class Nitro {
       const gap = Math.abs(dx * cos - dz * sin) - 2;
       if (
         car === driver ||
+        (driver.body &&
+          car.body &&
+          Math.abs(driver.body.position.y - car.body.position.y) > 2.5) ||
         !car.active ||
         !car.ai ||
         car.suspension?.airborne ||

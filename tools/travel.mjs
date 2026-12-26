@@ -1,3 +1,4 @@
+import { footprintFixture } from "./footprintFixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runnerImport } from "vite";
@@ -19,7 +20,10 @@ function reply(fail = false) {
   const { worker, i, j, url } = pending.shift();
   const data = fail
     ? { i, j, error: true }
-    : prepare(i, j, JSON.parse(readFileSync(new URL(url))));
+    : {
+        ...prepare(i, j, JSON.parse(readFileSync(new URL(url)))),
+        footprints: footprintFixture(i, j),
+      };
   worker.onmessage({ data });
 }
 function drain() {

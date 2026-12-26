@@ -1,3 +1,4 @@
+import { footprintFixture } from "./footprintFixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runnerImport } from "vite";
@@ -13,7 +14,10 @@ globalThis.Worker = class {
   postMessage({ i, j, url }) {
     queueMicrotask(() =>
       this.onmessage({
-        data: prepare(i, j, JSON.parse(readFileSync(new URL(url)))),
+        data: {
+          ...prepare(i, j, JSON.parse(readFileSync(new URL(url)))),
+          footprints: footprintFixture(i, j),
+        },
       }),
     );
   }

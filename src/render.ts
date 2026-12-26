@@ -154,7 +154,13 @@ if (shadow) {
 const right = new Vector3(),
   vertical = new Vector3(),
   center = new Vector3();
-export function moveSun(x: number, y: number, z: number, time = 0) {
+export function moveSun(
+  x: number,
+  y: number,
+  z: number,
+  time = 0,
+  enclosure = 0,
+) {
   updateSolar(time);
   const { sun: direction, day, twilight } = solar;
   const height = direction.y;
@@ -176,6 +182,12 @@ export function moveSun(x: number, y: number, z: number, time = 0) {
     scene.fogColor,
   );
 
+  if (enclosure) {
+    sun.intensity *= 1 - enclosure;
+    scene.environmentIntensity +=
+      (0.46 - scene.environmentIntensity) * enclosure;
+    Color3.LerpToRef(scene.fogColor, nightFog, enclosure, scene.fogColor);
+  }
   if (!shadow) return;
   sun.direction.scaleToRef(-118, sunlight);
   Vector3.CrossToRef(Vector3.UpReadOnly, sunlight, right);

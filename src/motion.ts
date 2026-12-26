@@ -1,6 +1,6 @@
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { terrain } from "./city";
+import type { RoadSurface } from "./roadSurface";
 import type { suspension } from "./suspension";
 
 // Visual transforms are temporary. Rapier, AI and input always see the
@@ -16,7 +16,10 @@ export class Motion {
   private position = Vector3.Zero();
   private rotation = Vector3.Zero();
 
-  constructor(private ride?: ReturnType<typeof suspension>) {}
+  constructor(
+    private road: RoadSurface,
+    private ride?: ReturnType<typeof suspension>,
+  ) {}
 
   remember(body: TransformNode) {
     this.x = body.position.x;
@@ -47,10 +50,10 @@ export class Motion {
         r.z + (this.roll - r.z) * back,
       );
     } else {
-      body.position.set(x, terrain.height(x, z), z);
+      body.position.set(x, this.road.height(x, z), z);
       body.rotation.y = yaw;
       if (this.ride) {
-        const slope = terrain.incline(x, z, yaw);
+        const slope = this.road.incline(x, z, yaw);
         body.rotation.x = slope.pitch;
         body.rotation.z = slope.roll;
       }

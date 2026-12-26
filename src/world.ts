@@ -1,5 +1,8 @@
+import type { Span } from "./structureTypes";
+import { footingDepth } from "./footprintClearance";
 import {
   centralCount,
+  foundationDepth,
   near,
   parks,
   roads,
@@ -7,12 +10,15 @@ import {
   things,
   type Thing,
 } from "./city";
+import { spansNear, distanceToSpan, spanHeight } from "./roadSurface";
 import { design } from "./architecture";
-import { iconHeight } from "./iconLots";
+import { startupFootprints } from "./footprintData";
+import { maxLotRadius } from "./pages";
+import { mappedBlock, placeBuilding } from "./lotLayout";
 import { generateBlock } from "./blocks";
 import { Streaming, inNorth } from "./streaming";
 import type { Road } from "./region";
-export const streaming = new Streaming(terrain);
+export const streaming = new Streaming(terrain, await startupFootprints());
 
 const cell = (x: number) => Math.floor(x / 200);
 const key = (i: number, j: number) => i * 1000 + j;
@@ -49,26 +55,36 @@ function linksNear(x: number, z: number, r: number) {
 }
 export function roadsNear(x: number, z: number, r: number) {
   const result = Array.from(linksNear(x, z, r), (n) => roads[n]);
-  addStreamed(result, x, z, r);
+  addStreamed(result, x, z, r, true);
   return result;
 }
 // Each new section belongs to a single midpoint cell. Include adjacent
 // cells for long streets that intersect the query only at one end.
-function addStreamed(result: Road[], x: number, z: number, r: number) {
-  if (inNorth(x, z, r + 150)) return;
+function addStreamed(
+  result: Road[],
+  x: number,
+  z: number,
+  r: number,
+  includeAlleys = false,
+) {
+  const core = inNorth(x, z, r + 150);
+  if (core && !includeAlleys) return;
   for (let i = cell(x - r - 150); i <= cell(x + r + 150); i++)
     for (let j = cell(z - r - 150); j <= cell(z + r + 150); j++) {
-      const local = streaming.cell(i, j);
-      if (!local) continue;
-      for (const road of local) {
-        const [a, b, u, v] = road;
-        if (
-          Math.max(a, u) >= x - r &&
-          Math.min(a, u) <= x + r &&
-          Math.max(b, v) >= z - r &&
-          Math.min(b, v) <= z + r
-        )
-          result.push(road);
+      const extra = core ? undefined : streaming.cell(i, j);
+      const alleys = includeAlleys ? streaming.alleys(i, j) : undefined;
+      for (const local of [extra, alleys]) {
+        if (!local) continue;
+        for (const road of local) {
+          const [a, b, u, v] = road;
+          if (
+            Math.max(a, u) >= x - r &&
+            Math.min(a, u) <= x + r &&
+            Math.max(b, v) >= z - r &&
+            Math.min(b, v) <= z + r
+          )
+            result.push(road);
+        }
       }
     }
 }
@@ -132,11 +148,6 @@ function dress(o: Thing, extension: boolean) {
   if (o.kind !== "building" || o.landmark || o.district !== undefined) return;
   const { district, style, height, variant } = design(o);
   o.district = district;
-  const icon = iconHeight(o);
-  if (icon !== undefined) {
-    o.h = icon;
-    return;
-  }
   o.h = height;
   o.style = style;
   o.variant = variant;
@@ -148,6 +159,33 @@ function dress(o: Thing, extension: boolean) {
   }
 }
 
+// Clip the crossing to the lot's rotated bounds. A circle alone would
+// remove long, narrow buildings such as Mellat Cinema beside a ramp.
+function crossingRange(o: Thing, s: Span, margin: number) {
+  const c = Math.cos(o.a),
+    sin = Math.sin(o.a);
+  const x = s.x - o.x,
+    z = s.z - o.z,
+    dx = s.u - s.x,
+    dz = s.v - s.z;
+  let start = 0,
+    end = 1;
+  function clip(p: number, v: number, extent: number) {
+    const limit = extent / 2 + margin;
+    if (Math.abs(v) < 1e-8) return Math.abs(p) <= limit;
+    const a = (-limit - p) / v,
+      b = (limit - p) / v;
+    start = Math.max(start, Math.min(a, b));
+    end = Math.min(end, Math.max(a, b));
+    return start <= end;
+  }
+  if (
+    clip(x * c - z * sin, dx * c - dz * sin, o.w) &&
+    clip(x * sin + z * c, dx * sin + dz * c, o.d)
+  )
+    return { start, end };
+}
+
 function block(i: number, j: number) {
   const k = key(i, j);
   const cached = blocks.get(k);
@@ -155,6 +193,7 @@ function block(i: number, j: number) {
   const x = i * 200 + 100,
     z = j * 200 + 100;
   if (!streaming.ready(x, z, 300)) return [];
+  const mapped = mappedBlock(streaming, i, j);
   const neighbours: Thing[] = [];
   for (let a = i - 1; a <= i + 1; a++)
     for (let b = j - 1; b <= j + 1; b++)
@@ -167,6 +206,7 @@ function block(i: number, j: number) {
   const added = links.filter((n) => n >= centralCount).map((n) => roads[n]);
   const items = (original.get(k) ?? []).filter(
     (o) =>
+      mapped.clear(o) &&
       !added.some(
         (r) => near(o.x, o.z, r) < r[4] * 0.61 + Math.hypot(o.w, o.d) * 0.5 + 1,
       ),
@@ -183,27 +223,85 @@ function block(i: number, j: number) {
       ? 1000000 + ((i + 50) * 100 + j + 50) * 10000
       : 101000000 + ((i + 200) * 400 + j + 200) * 10000;
   for (const [index, o] of extra.entries()) {
+    if (!mapped.clear(o)) continue;
     dress(o, true);
     ids.set(o, base + index);
     if (broken.has(base + index)) o.hp = 0;
     items.push(o);
   }
-  blocks.set(k, items);
-  return items;
+  for (const source of mapped.owned) {
+    const o = placeBuilding(source, terrain.height);
+    ids.set(o, o.mapId!);
+    if (broken.has(o.mapId!)) o.hp = 0;
+    items.push(o);
+  }
+  // Check the finished lots so hiding a tree on a new ramp never changes
+  // another object's save ID. Let the city continue above the tunnels,
+  // shortening only foundations that would break through the lining.
+  // The centre of a mapped site can be a full lot radius from the crossing.
+  const spans = spansNear(x, z, 100 + maxLotRadius + 10);
+  const clear = spans.length
+    ? items.filter((o) => {
+        const radius = Math.hypot(o.w, o.d) / 2;
+        for (const s of spans) {
+          const margin = s.w / 2 + (o.kind === "building" ? 1.4 : 0.6);
+          if (distanceToSpan(s, o.x, o.z) > radius + margin) continue;
+          const range = crossingRange(o, s, margin);
+          if (!range) continue;
+          const y0 = spanHeight(s, range.start),
+            y1 = spanHeight(s, range.end);
+          if (s.kind === "tunnel") {
+            if (o.kind === "building") {
+              const clearance = o.y - Math.max(y0, y1) - 6.1;
+              if (clearance < 0.2) return false;
+              o.foundation = Math.min(
+                footingDepth(o, foundationDepth),
+                clearance,
+              );
+            }
+          } else if (Math.min(y0, y1) < o.y + o.h + 2 || s.kind === "foot")
+            return false;
+        }
+        return true;
+      })
+    : items;
+  blocks.set(k, clear);
+  return clear;
 }
 
 // Callers apply their own precise radius or rectangle within these cells.
 export function thingsNear(x: number, z: number, r: number) {
   const items: Thing[] = [];
-  for (let i = cell(x - r); i <= cell(x + r); i++)
-    for (let j = cell(z - r); j <= cell(z + r); j++) items.push(...block(i, j));
+  const west = cell(x - r),
+    east = cell(x + r),
+    north = cell(z - r),
+    south = cell(z + r);
+  for (let i = cell(x - r - maxLotRadius); i <= cell(x + r + maxLotRadius); i++)
+    for (
+      let j = cell(z - r - maxLotRadius);
+      j <= cell(z + r + maxLotRadius);
+      j++
+    ) {
+      if (i >= west && i <= east && j >= north && j <= south)
+        items.push(...block(i, j));
+      else
+        for (const o of block(i, j)) {
+          if (o.mapId === undefined) continue;
+          const reach = r + Math.hypot(o.w, o.d) / 2;
+          if (Math.abs(x - o.x) <= reach && Math.abs(z - o.z) <= reach)
+            items.push(o);
+        }
+    }
   return items;
 }
 export function unloadDistant(x: number, z: number) {
   for (const k of blocks.keys()) {
     const i = Math.round(k / 1000),
       j = k - i * 1000;
-    if (Math.abs(i * 200 + 100 - x) > 760 || Math.abs(j * 200 + 100 - z) > 760)
+    if (
+      Math.abs(i * 200 + 100 - x) > 1000 ||
+      Math.abs(j * 200 + 100 - z) > 1000
+    )
       blocks.delete(k);
   }
 }

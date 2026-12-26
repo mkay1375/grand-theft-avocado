@@ -1,20 +1,10 @@
-import { dist, type Thing } from "./city";
+import { cutGround, replaced, spansNear } from "./structures";
+import { dist } from "./city";
+import { blocked } from "./footprintClearance";
 import type { Point } from "./mapViewport";
 import { onStreet, servicePoints } from "./servicePoints";
 import { inside } from "./streaming";
 import { roadsNear, streaming, thingsNear } from "./world";
-
-function blocked(x: number, z: number, o: Thing, clearance: number) {
-  const dx = x - o.x,
-    dz = z - o.z;
-  const c = Math.cos(o.a),
-    s = Math.sin(o.a);
-  return (
-    o.hp > 0 &&
-    Math.abs(dx * c - dz * s) <= o.w / 2 + clearance &&
-    Math.abs(dx * s + dz * c) <= o.d / 2 + clearance
-  );
-}
 
 export function pharmacySpawn(origin: Point, checkpoint: Point) {
   const distance = (p: Point) => dist(origin.x, origin.z, p.x, p.z);
@@ -34,6 +24,7 @@ export function pharmacySpawn(origin: Point, checkpoint: Point) {
           inside(x, z) &&
           streaming.ready(x, z, 800) &&
           dist(x, z, checkpoint.x, checkpoint.z) >= 25 &&
+          !cutGround(x, z) &&
           !onStreet(x, z, roads, 0.6) &&
           !lots.some((o) => blocked(x, z, o, 0.8))
         )
@@ -43,10 +34,20 @@ export function pharmacySpawn(origin: Point, checkpoint: Point) {
   }
 }
 
+// A normal pin always chooses a surface street. A named trip explicitly
+// requests a particular road when several carriageways occupy that point.
+export const crossings = {
+  sadr: { x: 1560, z: 1820, road: "Sadr Layered Highway" },
+  niayesh: { x: -2320, z: 2975, road: "Niayesh Tunnel" },
+  tohid: { x: -5072, z: 10995, road: "Tohid Tunnel" },
+  resalat: { x: -1940, z: 6921, road: "Resalat Tunnel" },
+};
+export type Destination = Point & { road?: string };
 export async function prepareTravel(
-  target: Point,
+  target: Destination,
   occupied: (x: number, z: number) => boolean,
   signal: AbortSignal,
+  driving = true,
 ) {
   const { x: tx, z: tz } = target;
   if (!inside(tx, tz)) throw Error("Choose a point inside Tehran.");
@@ -55,9 +56,24 @@ export async function prepareTravel(
   const radius = 60;
   await streaming.preload(tx, tz, 1000 + radius, signal);
   signal.throwIfAborted();
-  const spot = roadSpot(target, radius, occupied);
+  if (target.road) {
+    const candidates = spansNear(tx, tz, radius)
+      .filter((s) => s.name === target.road && s.kind !== "ramp" && s.w >= 10)
+      .map((span) => ({
+        x: (span.x + span.u) / 2,
+        z: (span.z + span.v) / 2,
+        a: Math.atan2(span.x - span.u, span.z - span.v),
+        span,
+      }))
+      .filter((p) => dist(p.x, p.z, tx, tz) <= radius && !occupied(p.x, p.z))
+      .sort((a, b) => dist(a.x, a.z, tx, tz) - dist(b.x, b.z, tx, tz));
+    if (!candidates.length)
+      throw Error("Road occupied. Try another destination.");
+    return candidates[0];
+  }
+  const spot = roadSpot(target, radius, occupied, driving ? 3 : 0.8);
   if (!spot) throw Error("No clear road here. Choose another point.");
-  return spot;
+  return { ...spot, span: undefined };
 }
 
 export function parkingNear(player: Point) {
@@ -73,11 +89,14 @@ function roadSpot(
   { x: tx, z: tz }: Point,
   radius: number,
   occupied: (x: number, z: number) => boolean,
+  clearance = 3,
 ) {
   const scenery = thingsNear(tx, tz, radius + 25);
   let best = Infinity;
   let spot: { x: number; z: number; a: number } | undefined;
-  for (const [u, v, p, q, , , oneWay] of roadsNear(tx, tz, radius)) {
+  for (const r of roadsNear(tx, tz, radius)) {
+    if (replaced(r)) continue;
+    const [u, v, p, q, , , oneWay] = r;
     // Sample both endpoints and the centreline at most 4 metres apart.
     const steps = Math.ceil(dist(u, v, p, q) / 4);
     if (!steps) continue;
@@ -88,13 +107,14 @@ function roadSpot(
       if (
         distance > radius ||
         distance >= best ||
-        !inside(x - 3, z - 3) ||
-        !inside(x + 3, z - 3) ||
-        !inside(x - 3, z + 3) ||
-        !inside(x + 3, z + 3) ||
+        !inside(x - clearance, z - clearance) ||
+        !inside(x + clearance, z - clearance) ||
+        !inside(x - clearance, z + clearance) ||
+        !inside(x + clearance, z + clearance) ||
+        cutGround(x, z) ||
         occupied(x, z) ||
         // A 3 m radius covers the corners of the 2 × 4.5 m vehicle collider.
-        scenery.some((o) => blocked(x, z, o, 3))
+        scenery.some((o) => blocked(x, z, o, clearance))
       )
         continue;
       // Face traffic on one-way roads and the pin on two-way roads.

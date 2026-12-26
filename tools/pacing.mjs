@@ -173,7 +173,8 @@ const server = await createServer({
               cash, bonus: el("airtime").hidden ? "" : el("bonus").textContent,
               fill: parseFloat(el("airtime").style.getPropertyValue("--fill")),
               yaw: hero.a, airborne: hero.suspension.airborne, charge: nitro.fraction,
-              landing: hero.suspension.landing,
+              landing: hero.suspension.landing, traction: hero.suspension.traction,
+              dust: scene.meshes.filter(m => m.material?.name === "smoke" && m.isEnabled()).length,
               bodyY: hero.body.position.y, colliderY: hero.rb.translation().y,
               spring: hero.chassis.position.y,
               body: hero.body.position.z, physics: hero.rb.translation().z };
@@ -303,6 +304,17 @@ try {
   assert.equal(reset.cash, balance);
   assert.equal(saved, balance);
   assert(landing[0].landing > 0 && reset.landing === 0);
+  assert(air.every((p) => !p.traction && !p.dust));
+  assert(
+    landing[0].spring < 0 && landing[0].traction > 0 && landing[0].traction < 1,
+  );
+  assert(
+    landing.some((p) => p.dust > 0),
+    "Missing tyre dust",
+  );
+  assert.equal(landing.at(-1).traction, 1);
+  assert.equal(landing.at(-1).dust, 0);
+  assert.equal(reset.traction, 1);
   assert.equal(
     new Set(jump.filter((p) => p.landing).map((p) => p.t)).size,
     1,

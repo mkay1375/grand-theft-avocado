@@ -1,4 +1,5 @@
-import { address, page, span, type Page } from "./pages";
+import type { FootprintGrid } from "./footprintData";
+import { address, cellIndex, page, span, type Page } from "./pages";
 import { bounds } from "./region";
 import { edition, playable } from "./atlas";
 import type { heightField } from "./terrain";
@@ -32,14 +33,28 @@ export class Streaming {
   private nextCheck = Infinity;
   revision = 0;
 
-  constructor(private terrain: ReturnType<typeof heightField>) {}
+  constructor(
+    private terrain: ReturnType<typeof heightField>,
+    private home: Map<number, FootprintGrid>,
+  ) {}
+
+  grid(i: number, j: number) {
+    const k = address(Math.floor(i / 10), Math.floor(j / 10));
+    return this.home.get(k) ?? this.pages.get(k)?.footprints;
+  }
+  alleys(i: number, j: number) {
+    return this.grid(i, j)?.alleys[cellIndex(i, j)];
+  }
+  private loaded(k: number) {
+    return this.home.has(k) || this.pages.has(k);
+  }
 
   // The original map is always resident, so recovery never needs a request.
   ready(x: number, z: number, r: number) {
-    if (!edition || inNorth(x, z, r)) return true;
+    if (!edition) return true;
     for (let i = page(x - r); i <= page(x + r); i++)
       for (let j = page(z - r); j <= page(z + r); j++)
-        if (!this.pages.has(address(i, j))) return false;
+        if (!this.loaded(address(i, j))) return false;
     return true;
   }
   cell(i: number, j: number) {
@@ -90,7 +105,13 @@ export class Streaming {
       );
       // Do not reuse a cached error or malformed height page on retry.
       const retry = this.retry.delete(address(i, j));
-      this.worker.postMessage({ i, j, url: url.href, retry });
+      this.worker.postMessage({
+        i,
+        j,
+        url: url.href,
+        base: document.baseURI,
+        retry,
+      });
     }
   }
   private finish(result: Result) {
@@ -141,7 +162,7 @@ export class Streaming {
     for (let i = page(x - r); i <= page(x + r); i++)
       for (let j = page(z - r); j <= page(z + r); j++) {
         const key = address(i, j);
-        if (this.pages.has(key)) continue;
+        if (this.loaded(key)) continue;
         pending.add(key);
         if (!this.loading.has(key)) this.queue.push({ i, j });
       }
@@ -186,11 +207,13 @@ export class Streaming {
     this.nextCheck = Infinity;
     this.queue.length = 0;
     this.evict();
-    if (inNorth(x, z, reach)) return;
+    // Avoid downloading a whole ring of streets while parked at spawn.
+    // Begin fetching well before the vehicle reaches the 800 m safety margin.
+    if (Math.max(Math.abs(x), Math.abs(z)) < 650) return;
     for (let i = page(x - reach); i <= page(x + reach); i++)
       for (let j = page(z - reach); j <= page(z + reach); j++) {
         const k = address(i, j);
-        if (this.pages.has(k) || this.loading.has(k)) continue;
+        if (this.loaded(k) || this.loading.has(k)) continue;
         const when = this.retry.get(k);
         if (when && when > now) this.nextCheck = Math.min(this.nextCheck, when);
         else this.queue.push({ i, j });

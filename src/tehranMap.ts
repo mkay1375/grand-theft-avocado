@@ -3,6 +3,7 @@ import { address, page } from "./pages";
 import type { Park, Road } from "./region";
 import type { Point } from "./mapViewport";
 import { inNorth } from "./streaming";
+import { replaced } from "./roadSurface";
 import regions from "../public/tehran/districts.json" with { type: "json" };
 
 type District = { district: number; center: Point; rings: Park[] };
@@ -30,39 +31,44 @@ export function loadMap() {
 // Cache geometry in metres so panning never has to re-index a street.
 export function lanes(roads: Road[]) {
   const paths = [new Path2D(), new Path2D(), new Path2D()];
-  for (const [x, z, u, v, width] of roads) {
+  const named: Road[] = [];
+  for (const road of roads) {
+    if (replaced(road)) continue;
+    const [x, z, u, v, width] = road;
+    if (width >= 10 && road[5]) named.push(road);
     const path = paths[width === 7 ? 0 : width === 10 ? 1 : 2];
     path.moveTo(x, z);
     path.lineTo(u, v);
   }
-  const named = roads.filter((r) => r[4] >= 10 && r[5]);
   return { paths, named };
 }
 
 // Request only street-level detail visible on the paused map. It must not
 // move the simulation's streaming window or displace the player's terrain.
-export function streetTiles(redraw: () => void) {
+export function mapTiles<T>(
+  redraw: () => void,
+  margin: number,
+  read: (
+    i: number,
+    j: number,
+    signal: AbortSignal,
+    retry: boolean,
+  ) => Promise<T>,
+) {
   type Tile = {
     request: AbortController;
-    streets?: ReturnType<typeof lanes>;
+    detail?: T;
     retry?: number;
   };
   const tiles = new Map<number, Tile>();
   async function load(i: number, j: number, tile: Tile, delay = 2000) {
     try {
-      const response = await fetch(
-        "./tehran/" + i + "_" + j + ".json?v=" + edition,
-        {
-          signal: AbortSignal.any([
-            tile.request.signal,
-            AbortSignal.timeout(15000),
-          ]),
-          cache: tile.retry === undefined ? "force-cache" : "reload",
-        },
-      );
-      if (!response.ok) throw Error("Street detail unavailable");
-      tile.streets = lanes((await response.json()).roads);
-      redraw();
+      const signal = AbortSignal.any([
+        tile.request.signal,
+        AbortSignal.timeout(15000),
+      ]);
+      tile.detail = await read(i, j, signal, tile.retry !== undefined);
+      if (!tile.request.signal.aborted) redraw();
     } catch {
       // Keep the arterial overview while retrying only tiles still on screen.
       if (!tile.request.signal.aborted)
@@ -74,10 +80,10 @@ export function streetTiles(redraw: () => void) {
   }
   return function visible(x = 0, z = 0, width = 0, height = 0) {
     const wanted = new Set<number>();
-    // Segments are at most 300 m long and stored by midpoint.
-    const dx = width / 2 + 150,
-      dz = height / 2 + 150;
-    if (width && !inNorth(x, z, Math.max(dx, dz))) {
+    // A building or segment centred on the next page can cross the seam.
+    const dx = width / 2 + margin,
+      dz = height / 2 + margin;
+    if (width) {
       for (let i = page(x - dx); i <= page(x + dx); i++)
         for (let j = page(z - dz); j <= page(z + dz); j++) {
           const key = address(i, j);
@@ -95,8 +101,25 @@ export function streetTiles(redraw: () => void) {
         tile.request.abort();
         tiles.delete(key);
       }
-    return Array.from(tiles.values(), (tile) => tile.streets);
+    return Array.from(wanted, (key) => tiles.get(key)!.detail);
   };
+}
+
+export function streetTiles(redraw: () => void) {
+  // Segments are at most 300 m long and stored by midpoint.
+  const tiles = mapTiles(redraw, 150, async (i, j, signal, retry) => {
+    const response = await fetch(
+      "./tehran/" + i + "_" + j + ".json?v=" + edition,
+      { signal, cache: retry ? "reload" : "force-cache" },
+    );
+    if (!response.ok) throw Error("Street detail unavailable");
+    return lanes((await response.json()).roads);
+  });
+  // Only streets, not footprints, are already resident in the north.
+  return (x = 0, z = 0, width = 0, height = 0) =>
+    inNorth(x, z, Math.max(width, height) / 2 + 150)
+      ? tiles()
+      : tiles(x, z, width, height);
 }
 
 let shaded: { dark: boolean; relief: HTMLCanvasElement } | undefined;
@@ -210,4 +233,5 @@ export function labels(
     c.fillStyle = "#f1fff8";
     c.fillText(String(district), x, y + 1 / scale);
   }
+  return occupied;
 }

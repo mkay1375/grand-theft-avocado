@@ -113,6 +113,23 @@ try {
   await click("locate");
   assert.equal((await first).status(), 503);
   assert((await page.waitForResponse(detail, { timeout: 8000 })).ok());
+  // These destinations explicitly request an elevated or underground
+  // road, even with no waypoint set. Neither trip awards a checkpoint.
+  for (const [id, label] of [
+    ["sadr", "Sadr Layered Highway"],
+    ["niayesh", "Niayesh Tunnel"],
+    ["tohid", "Tohid Tunnel"],
+    ["resalat", "Resalat Tunnel"],
+  ]) {
+    await click(id);
+    await page.waitForSelector("#menu", { state: "hidden" });
+    await page.waitForFunction(
+      (label) => document.querySelector("#street").textContent.includes(label),
+      label,
+    );
+    assert.equal((await saved()).stage, 0);
+    await press("h");
+  }
   await page.close();
 
   const phone = await start({
@@ -165,6 +182,13 @@ try {
   );
   assert(parseInt(await phone.innerText("#meters")) >= 19);
   assert.equal(await phone.innerText("#cash"), "2,500,000 Toman");
+  await tap("pause");
+  await tap("sadr");
+  await phone.waitForSelector("#menu", { state: "hidden" });
+  await phone.waitForFunction(() =>
+    document.querySelector("#street").textContent.includes("UPPER DECK"),
+  );
+  assert.match(await phone.innerText("#model"), /PULSE/);
   assert.deepEqual(errors, []);
   console.log(
     "Map gestures, saved waypoints, rerouting, cancellation and fast travel passed",

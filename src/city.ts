@@ -1,3 +1,4 @@
+import type { Span } from "./structureTypes";
 import { assetUrl } from "./assets";
 import { phase } from "./loading";
 import { random } from "./art";
@@ -6,7 +7,7 @@ import type { Road, North } from "./region";
 export { bounds } from "./region";
 export type { Road } from "./region";
 export const asphaltOverhang = 0.335;
-const mapReady = phase("Loading the map", 10, 25, 3);
+const mapReady = phase("Loading the map", 10, 25, 4);
 async function download<T>(url: string, decode: (r: Response) => Promise<T>) {
   const response = await fetch(assetUrl(url));
   if (!response.ok) throw Error("Failed to load " + url);
@@ -14,11 +15,13 @@ async function download<T>(url: string, decode: (r: Response) => Promise<T>) {
   mapReady();
   return result;
 }
-const [central, field, north] = await Promise.all([
+const [central, field, structures, north] = await Promise.all([
   download<Road[]>("roads.json", (r) => r.json()),
   download("terrain.bin", (r) => r.arrayBuffer().then(heightField)),
+  download<Span[]>("structures.json", (r) => r.json()),
   download<North>("north.json", (r) => r.json()),
 ]);
+export const spans = structures;
 export const terrain = field,
   roads = central.concat(north.roads),
   parks = north.parks;
@@ -34,7 +37,7 @@ export function near(x: number, z: number, r: Road) {
     f = clamp(((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz), 0, 1);
   return dist(x, z, a + f * dx, b + f * dz);
 }
-// The steepest lots drop almost nine metres from centre to corner.
+// Minimum footing for the original lots. Large mapped sites can drop farther.
 export const foundationDepth = 10;
 const rand = random(347);
 export type Thing = {
@@ -48,9 +51,18 @@ export type Thing = {
   hp: number;
   kind: string;
   style: number;
+  foundation?: number;
   district?: number;
   variant?: number;
-  landmark?: "shrine" | "market";
+  landmark?: "shrine" | "market" | "minaret";
+  // Mapped buildings use a stable damage key. Near-rectangles keep the
+  // existing oriented box. Other outlines use absolute X/Z metres, outer
+  // ring first (positive signed area), then holes, without closing vertices.
+  mapId?: number;
+  footing?: number;
+  footprint?: [number, number][][];
+  placeName?: string;
+  use?: "home" | "commercial" | "industrial" | "public" | "religious";
 };
 export const things: Thing[] = [];
 const occ = new Set<number>(),
@@ -171,19 +183,7 @@ function layout() {
       15 + rand() * 9,
       rand() * 0.28 - 0.14,
     );
-  place(-12.2, 488, 0.28, 0.28, 0, 6.6, "sign", 20);
+  place(-14, 510, 0.28, 0.28, 0, 6.6, "sign", 20);
 }
 layout();
 occ.clear();
-// Adapt existing lots so indexes in pre-upgrade destruction saves stay stable.
-for (const o of things)
-  if (o.kind === "building") {
-    if (dist(o.x, o.z, -444, -177) < 2) {
-      o.landmark = "shrine";
-      o.h = 26;
-    }
-    if (dist(o.x, o.z, -460, -174) < 2) {
-      o.landmark = "market";
-      o.h = 9.5;
-    }
-  }

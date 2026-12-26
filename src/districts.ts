@@ -1,6 +1,7 @@
+import { footingDepth } from "./footprintClearance";
 import { fracture } from "./fracture";
 import { buildings } from "./buildings";
-import { paint, sign } from "./art";
+import { levelsAt, paint, sign } from "./art";
 import { dist, foundationDepth, type Thing } from "./city";
 import { streaming, thingsNear, unloadDistant } from "./world";
 import { Batch, instance } from "./batches";
@@ -17,6 +18,8 @@ import { trees } from "./trees";
 import { landmarks } from "./landmarks";
 import { CityGlow } from "./cityGlow";
 import { solar } from "./solar";
+import { lotDistance } from "./footprintPlan";
+import { mappedFront } from "./mappedFront";
 
 export function detail(distance: number) {
   distance *= graphics.lodScale;
@@ -131,17 +134,34 @@ export async function districts() {
       unloadDistant(x, z);
       finishes.enter(districtAt(x, z));
       for (const o of thingsNear(x, z, graphics.drawDistance)) {
-        const distance = dist(x, z, o.x, o.z);
-        if (distance > graphics.drawDistance || o.hp <= 0) continue;
+        if (o.hp <= 0) continue;
+        const distance = lotDistance(o, x, z);
+        if (distance > graphics.drawDistance) continue;
         // Keep lamp posts visible throughout shooting range even when
         // their smaller accessories switch to a cheaper detail level.
         if (o.kind === "lamp" && distance >= 180) continue;
         const lod = detail(distance);
-        if (o.kind === "building") foundation.add(o, o.w, 1, o.d);
+        if (o.landmark === "minaret") {
+          landmark(o);
+          continue;
+        }
+        if (o.footprint) {
+          const front = lod < 2 ? mappedFront(o) : undefined;
+          building.polygon(o, lod, x, z, graphics.lodScale, front);
+          if (front) shop(front, lod, o.district!, o.variant!);
+          continue;
+        }
+        if (o.kind === "building")
+          foundation.add(
+            o,
+            o.w,
+            footingDepth(o, foundationDepth) / foundationDepth,
+            o.d,
+          );
         if (o.kind === "tree" && lod < 2) grate.addGround(o);
         if (o.kind === "building" && o.variant !== undefined) {
           building(o, lod);
-          trim(o, lod, o.district!, o.variant);
+          if (levelsAt(o.h) > 3) trim(o, lod, o.district!, o.variant);
           shop(o, lod, o.district!, o.variant);
         } else prop(o, lod);
       }

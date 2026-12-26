@@ -3,35 +3,95 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Batch } from "./batches";
-import { paint, storey, levelsAt } from "./art";
+import { paint } from "./art";
 import type { Thing } from "./city";
 import { Shape } from "./geometry";
 import { blend, scene, surface } from "./render";
 import { graphics } from "./graphics";
 import { shopMix, storefronts } from "./shopMix";
+import { frontScale, mappedFront } from "./mappedFront";
+import { PlaceSigns, maxNames } from "./placeSigns";
 import { repairBay, wrench } from "./servicePoints";
 import { CityGlow } from "./cityGlow";
 
-// One reusable vertex buffer per visible district, not one draw per sign.
-// Positions, normals and UVs only change with the surrounding scenery.
-class Fronts {
-  private readonly mesh: Mesh;
-  private readonly material = surface("shop signs");
+// District artwork and mapped names share the same geometry and UV winding.
+// Each sheet has one reusable vertex buffer regardless of the number of signs.
+class Panels {
+  protected readonly mesh: Mesh;
+  readonly material: ReturnType<typeof surface>;
   private positions = new Float32Array(0);
   private normals = new Float32Array(0);
   private uv = new Float32Array(0);
-  private vertices = 0;
-  private texture: Texture;
-  ready = false;
-  retryAt = Infinity;
-  constructor(district: number, changed: () => void) {
-    this.mesh = new Mesh("shop fronts " + district, scene);
+  vertices = 0;
+  constructor(name: string, material: string) {
+    this.material = surface(material);
+    this.mesh = new Mesh(name, scene);
     this.mesh.setEnabled(false);
     this.mesh.sideOrientation = Material.CounterClockWiseSideOrientation;
     this.mesh.alwaysSelectAsActiveMesh = true;
     this.mesh.isPickable = false;
     this.mesh.receiveShadows = true;
     this.mesh.material = this.material;
+  }
+  begin(quads: number) {
+    this.vertices = 0;
+    const size = quads * 4;
+    if (!size || size <= this.positions.length / 3) return;
+    const capacity = 2 ** Math.ceil(Math.log2(size));
+    this.positions = new Float32Array(capacity * 3);
+    this.normals = new Float32Array(capacity * 3);
+    this.uv = new Float32Array(capacity * 2);
+    const indices = new Uint16Array(capacity * 1.5);
+    for (let i = 0; i < capacity; i += 4)
+      indices.set([i, i + 1, i + 2, i, i + 2, i + 3], i * 1.5);
+    this.mesh.setVerticesData("position", this.positions, true);
+    this.mesh.setVerticesData("normal", this.normals, true);
+    this.mesh.setVerticesData("uv", this.uv, true);
+    this.mesh.setIndices(indices);
+  }
+  panel(
+    center: Thing,
+    half: number,
+    low: number,
+    high: number,
+    depth: number,
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+  ) {
+    const c = Math.cos(center.a),
+      s = Math.sin(center.a),
+      x = center.x + s * depth,
+      z = center.z + c * depth;
+    for (let k = 0; k < 4; k++) {
+      const horizontal = k === 1 || k === 2 ? 1 : -1;
+      const i = this.vertices++;
+      this.positions[i * 3] = x + c * horizontal * half;
+      this.positions[i * 3 + 1] = center.y + (k < 2 ? low : high);
+      this.positions[i * 3 + 2] = z - s * horizontal * half;
+      this.normals[i * 3] = s;
+      this.normals[i * 3 + 2] = c;
+      this.uv[i * 2] = horizontal < 0 ? left : right;
+      this.uv[i * 2 + 1] = k < 2 ? bottom : top;
+    }
+  }
+  upload() {
+    this.mesh.setEnabled(this.vertices > 0);
+    if (!this.vertices) return;
+    this.mesh.subMeshes[0].indexCount = this.vertices * 1.5;
+    this.mesh.updateVerticesData("position", this.positions);
+    this.mesh.updateVerticesData("normal", this.normals);
+    this.mesh.updateVerticesData("uv", this.uv);
+  }
+}
+
+class Fronts extends Panels {
+  private texture: Texture;
+  ready = false;
+  retryAt = Infinity;
+  constructor(district: number, changed: () => void) {
+    super("shop fronts " + district, "shop signs");
     new CityGlow(this.material, "ShopLights");
     this.texture = new Texture(
       assetUrl(`shops/${district}-${graphics.rich ? "full" : "mobile"}.webp`),
@@ -65,28 +125,14 @@ class Fronts {
     this.material.dispose();
     this.texture.dispose();
   }
-  begin(lots: number) {
-    this.mesh.setEnabled(lots > 0);
-    this.vertices = 0;
-    // Four units, up to two quads each per lot.
-    const size = lots * 32;
-    if (!size || size <= this.positions.length / 3) return;
-    const capacity = 2 ** Math.ceil(Math.log2(size));
-    this.positions = new Float32Array(capacity * 3);
-    this.normals = new Float32Array(capacity * 3);
-    this.uv = new Float32Array(capacity * 2);
-    const indices = new Uint16Array(capacity * 1.5);
-    for (let i = 0; i < capacity; i += 4)
-      indices.set([i, i + 1, i + 2, i, i + 2, i + 3], i * 1.5);
-    this.mesh.setVerticesData("position", this.positions, true);
-    this.mesh.setVerticesData("normal", this.normals, true);
-    this.mesh.setVerticesData("uv", this.uv, true);
-    this.mesh.setIndices(indices);
-  }
-  add(center: Thing, slot: number, sx: number, sy: number, sz: number) {
-    const c = Math.cos(center.a),
-      s = Math.sin(center.a),
-      half = 3.87 * sx;
+  add(
+    center: Thing,
+    slot: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    named: boolean,
+  ) {
     const u = (slot % 3) * 768,
       v = Math.floor(slot / 3) * 336;
     const panel = (
@@ -95,33 +141,38 @@ class Fronts {
       depth: number,
       top: number,
       bottom: number,
-    ) => {
-      const x = center.x + s * depth * sz,
-        z = center.z + c * depth * sz,
-        y = center.y;
-      for (let k = 0; k < 4; k++) {
-        const horizontal = k === 1 || k === 2 ? 1 : -1;
-        const i = this.vertices++;
-        this.positions[i * 3] = x + c * horizontal * half;
-        this.positions[i * 3 + 1] = y + (k < 2 ? low : high) * sy;
-        this.positions[i * 3 + 2] = z - s * horizontal * half;
-        this.normals[i * 3] = s;
-        this.normals[i * 3 + 2] = c;
-        this.uv[i * 2] = (u + 384 + horizontal * 380) / 2304;
-        this.uv[i * 2 + 1] = (v + (k < 2 ? bottom : top)) / 2016;
-      }
-    };
+    ) =>
+      this.panel(
+        center,
+        3.87 * sx,
+        low * sy,
+        high * sy,
+        depth * sz,
+        (u + 4) / 2304,
+        (v + top) / 2016,
+        (u + 764) / 2304,
+        (v + bottom) / 2016,
+      );
     if (slot >= 15) panel(0.09, 3.38, 0.08, 4, 332);
     else {
       panel(0.09, 2.29, 0.046, 109, 332);
-      panel(2.29, 3.38, 0.335, 4, 108);
+      if (!named) panel(2.29, 3.38, 0.335, 4, 108);
+      else {
+        // The district sheet repeats the fictional brand behind the glass
+        // at (323,169)–(445,208). Continue the lower door glass over it.
+        this.panel(
+          center,
+          0.67 * sx,
+          1.29 * sy,
+          1.72 * sy,
+          0.076 * sz,
+          (u + 318) / 2304,
+          (v + 239) / 2016,
+          (u + 450) / 2304,
+          (v + 283) / 2016,
+        );
+      }
     }
-  }
-  upload() {
-    this.mesh.subMeshes[0].indexCount = this.vertices * 1.5;
-    this.mesh.updateVerticesData("position", this.positions);
-    this.mesh.updateVerticesData("normal", this.normals);
-    this.mesh.updateVerticesData("uv", this.uv);
   }
 }
 
@@ -234,6 +285,7 @@ export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
   const items = fixtures(batch, neutral);
   const cached = new Map<number, Fronts>();
   const visible = new Map<number, Lot[]>();
+  let labels: { atlas: PlaceSigns; panels: Panels } | undefined;
   let started = false,
     dirty = false;
   // The original shell is visible until the district sheet is ready.
@@ -243,22 +295,42 @@ export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
   });
   function visit(o: Thing, lod: number, district: number, variant: number) {
     if (!started || lod > 1) return;
+    const front = mappedFront(o);
+    if (!front) return;
     let lots = visible.get(district);
     if (!lots) visible.set(district, (lots = []));
-    lots.push({ o, lod, variant });
+    lots.push({ o: front, lod, variant });
   }
   function unit(fronts: Fronts, district: number, { o, variant, lod }: Lot) {
-    const levels = levelsAt(o.h);
-    const sx = o.d / 16,
-      sy = o.h / levels / storey,
-      sz = o.w / 16;
-    storefronts(o, district, variant, (x, z, a, side, slot) => {
+    const { sx, sy, sz } = frontScale(o);
+    storefronts(o, district, variant, (x, z, a, side, slot, named) => {
       const center = { ...o, x, z, a };
-      fronts.add(center, slot, sx, sy, sz);
+      const trade = shopMix[district - 1][slot] ?? "";
+      if (named && !labels) {
+        const atlas = new PlaceSigns();
+        const panels = new Panels("mapped names", "place signs");
+        panels.material.albedoTexture = atlas.map;
+        panels.material.unlit = true;
+        panels.begin(maxNames);
+        labels = { atlas, panels };
+      }
+      const sign =
+        named && labels && labels.panels.vertices < maxNames * 4
+          ? labels
+          : undefined;
+      if (sign)
+        sign.panels.panel(
+          center,
+          3.87 * sx,
+          2.29 * sy,
+          3.38 * sy,
+          (slot >= 15 ? 0.1 : 0.335) * sz,
+          ...sign.atlas.cell(o, trade),
+        );
+      fronts.add(center, slot, sx, sy, sz, !!sign);
       if (slot === 15 && repairBay(o, side))
         items.garage.add(center, sx, sy, sz);
       if (slot >= 15 || lod !== 0) return;
-      const trade = shopMix[district - 1][slot];
       items.frames.add(center, sx, sy, sz);
       items.pane.add(center, sx, sy, sz);
       items.lamps.add(center, sx, sy, sz);
@@ -297,6 +369,7 @@ export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
         fronts.dispose();
       }
     }
+    labels?.panels.begin(maxNames);
     for (const [district, lots] of active) {
       let fronts = cached.get(district);
       if (!fronts) {
@@ -306,10 +379,13 @@ export function shops(batch: AddBatch, neutral: ReturnType<typeof surface>) {
         cached.set(district, fronts);
       }
       if (!fronts.ready) continue;
-      fronts.begin(lots.length);
+      // Four units, up to two quads each per lot.
+      fronts.begin(lots.length * 8);
       for (const lot of lots) unit(fronts, district, lot);
       fronts.upload();
     }
+    labels?.atlas.upload();
+    labels?.panels.upload();
     visible.clear();
   };
   return visit;

@@ -10,6 +10,18 @@ export class Shape {
   indices: number[] = [];
   uv: number[] = [];
   colors: number[] = [];
+  horizontalTriangle(p: Point, q: Point, r: Point, hex: string, up = true) {
+    const idx = this.pos.length / 3;
+    const tint = color(hex);
+    this.pos.push(...p, ...q, ...r);
+    for (let i = 0; i < 3; i++) {
+      this.normal.push(0, up ? 1 : -1, 0);
+      this.colors.push(tint.r, tint.g, tint.b, 1);
+      this.uv.push(0, 0);
+    }
+    this.indices.push(idx, idx + 1, idx + 2);
+    return this;
+  }
   quad(
     p: Point,
     q: Point,

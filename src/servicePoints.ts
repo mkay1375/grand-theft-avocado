@@ -1,6 +1,6 @@
 import type { Road, Thing } from "./city";
 import type { ServiceKind } from "./health";
-import { shopMix, storefronts } from "./shopMix";
+import { mappedFront, shopMix, storefronts } from "./shopMix";
 
 type Point = { x: number; z: number };
 export type ServicePoint = Point & {
@@ -14,7 +14,8 @@ export type ServicePoint = Point & {
 // blocks can release their lots without any cleanup by the renderer.
 const shutters = new WeakMap<Thing, Set<number>>();
 export function repairBay(lot: Thing, side: number) {
-  return shutters.get(lot)?.has(side) ?? false;
+  const front = mappedFront(lot);
+  return !!front && front.hp > 0 && !!shutters.get(front)?.has(side);
 }
 
 export function onStreet(x: number, z: number, roads: Road[], margin = 0) {
@@ -44,9 +45,11 @@ export function servicePoints(things: Thing[], roads: Road[]) {
   for (const lot of things) {
     const { district, variant } = lot;
     if (lot.kind !== "building" || !district || variant === undefined) continue;
-    shutters.delete(lot);
+    const front = mappedFront(lot);
+    if (!front) continue;
+    shutters.delete(front);
     if (lot.hp <= 0) continue;
-    storefronts(lot, district, variant, (x, z, a, side, slot) => {
+    storefronts(front, district, variant, (x, z, a, side, slot) => {
       const trade = shopMix[district - 1][slot];
       // Tyre shops are district-specific. Two of the five building designs
       // also offer repairs in their wide garage bays across all districts.
@@ -55,13 +58,17 @@ export function servicePoints(things: Thing[], roads: Road[]) {
       if (kind !== "juice" && kind !== "pharmacy" && kind !== "garage") return;
       const nx = Math.sin(a),
         nz = Math.cos(a);
-      // A street-facing door in either lot generator opens onto asphalt
-      // roughly 11 m out. Exclude rear doors and the rows behind them.
-      if (!onStreet(x + 11 * nx, z + 11 * nz, roads)) return;
+      // Generated setbacks put the street 11 m out. Mapped storefronts
+      // may open directly onto a narrow lane with no intervening verge.
+      if (
+        !onStreet(x + 11 * nx, z + 11 * nz, roads) &&
+        !(lot.mapId !== undefined && onStreet(x + 5 * nx, z + 5 * nz, roads))
+      )
+        return;
       points.push({ kind, lot, x, z, nx, nz });
       if (bay) {
-        if (!shutters.has(lot)) shutters.set(lot, new Set());
-        shutters.get(lot)!.add(side);
+        if (!shutters.has(front)) shutters.set(front, new Set());
+        shutters.get(front)!.add(side);
       }
     });
   }
