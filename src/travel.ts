@@ -1,4 +1,4 @@
-import { cutGround, replaced, spansNear } from "./roadSurface";
+import { cutGround, replaced, spansNear } from "./structures";
 import { dist, type Thing } from "./city";
 import type { Point } from "./mapViewport";
 import { onStreet, servicePoints } from "./servicePoints";

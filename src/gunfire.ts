@@ -3,7 +3,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { paint, random } from "./art";
 import { terrain } from "./city";
-import { cutGround } from "./roadSurface";
+import { cutGround } from "./structures";
 import { Shape, type Point } from "./geometry";
 import { blend, surface } from "./render";
 

@@ -53,6 +53,7 @@ import {
 import type { Span } from "./structureTypes";
 import {
   followSpan,
+  sameBore,
   spansNear,
   replaced,
   distanceToSpan,
@@ -644,7 +645,8 @@ function sameLevel(a: Actor, b: Actor) {
     u === v ||
     (u &&
       v &&
-      ((u.a && (u.a === v.a || u.a === v.b)) ||
+      (sameBore(u, v) ||
+        (u.a && (u.a === v.a || u.a === v.b)) ||
         (u.b && (u.b === v.a || u.b === v.b))))
   )
     return true;

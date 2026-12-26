@@ -22,6 +22,9 @@ const {
     roadsNear,
     streaming,
     replaced,
+    cutGround,
+    trenchAt,
+    sameBore,
   },
 } = await runnerImport("./src/structurePhysics.ts", {
   plugins: [
@@ -43,6 +46,21 @@ for (const file of read("tehran/index.json").pages) {
   streaming.pages.set(address(i, j), tile);
   terrain.install(i, j, tile.heights);
 }
+// Hemmat crosses the open approach about eight metres above it.
+assert(trenchAt(-8825, 6012));
+assert(!cutGround(-8825, 6012), "Hemmat crossing lost its pavement");
+assert(cutGround(-8822, 6005), "The approach beside Hemmat is covered");
+// Short consecutive links through the same bore have different depths
+// relative to the ground above them. Keep them on one continuous level.
+const bore = spans.find((s) => s.a === 1735 && s.b === 1736);
+const ahead = spans.find((s) => s.a === 1737 && s.b === 1738);
+assert(bore && ahead && sameBore(bore, ahead));
+assert(
+  !sameBore(
+    bore,
+    spans.find((s) => s.name === "Tohid Tunnel"),
+  ),
+);
 await R.init();
 const world = new R.World({ x: 0, y: 0, z: 0 });
 const refresh = structurePhysics(world);

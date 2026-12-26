@@ -78,17 +78,32 @@ export function spanHeight(s: Span, t: number, side = 0) {
   const reference = terrain.height(x, z) + s.y0 + (s.y1 - s.y0) * t;
   return y + fade * fade * (reference - y);
 }
-function heightAt(s: Span, x: number, z: number) {
+export function heightAt(s: Span, x: number, z: number) {
   return spanHeight(s, clamp(fraction(s, x, z), 0, 1), lateral(s, x, z));
 }
 export const trench = (s: Span) => s.kind === "ramp" && (s.y0 < 0 || s.y1 < 0);
-export function cutGround(x: number, z: number) {
+// Follow below-grade joins until the bore resurfaces. Using its name
+// would conflate separate directions or tunnels with no name.
+const bores = new Map<Span, Span>();
+for (const root of spans) {
+  if (root.kind !== "tunnel" || bores.has(root)) continue;
+  const connected = new Set([root]);
+  for (const s of connected) {
+    bores.set(s, root);
+    for (const id of [s.a, s.b])
+      for (const p of junctions.get(id) ?? empty)
+        if (p.kind === "tunnel" || trench(p)) connected.add(p);
+  }
+}
+export function sameBore(a: Span, b: Span) {
+  return bores.has(a) && bores.get(a) === bores.get(b);
+}
+export function trenchAt(x: number, z: number) {
   for (const s of local(x, z)) {
     if (!trench(s)) continue;
     const t = fraction(s, x, z);
-    if (t >= 0 && t <= 1 && Math.abs(lateral(s, x, z)) <= s.w / 2) return true;
+    if (t >= 0 && t <= 1 && Math.abs(lateral(s, x, z)) <= s.w / 2) return s;
   }
-  return false;
 }
 // A retaining wall continues up to the trench lip. At a low embankment
 // the parapet extends down to the terrain. Share the vertical extent with

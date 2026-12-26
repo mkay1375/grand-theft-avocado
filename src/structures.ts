@@ -7,6 +7,8 @@ import {
   spansNear,
   joinsSpan,
   wallLimits,
+  trenchAt,
+  heightAt,
 } from "./roadSurface";
 import { roadsNear, streaming } from "./world";
 
@@ -28,6 +30,16 @@ function nearRoads(s: Span) {
     ).filter((r) => !replaced(r));
   }
   return roads;
+}
+// Leave a strip of pavement where a retained street crosses above a
+// deep trench. At the ramp mouth, clip the surface street's overhang
+// so the pavement cannot cover the entrance. The renderer, ray tests,
+// dismounting and travel all use this same opening.
+export function cutGround(x: number, z: number) {
+  const s = trenchAt(x, z);
+  if (!s) return false;
+  if (terrain.height(x, z) - heightAt(s, x, z) < 3) return true;
+  return !nearRoads(s).some((r) => near(x, z, r) <= r[4] * 0.5 + 0.5);
 }
 // A low approach may straddle a retained street. End the solid abutment
 // above that street, keeping the guardrail on the upper carriageway.
