@@ -51,6 +51,13 @@ export type Thing = {
   district?: number;
   variant?: number;
   landmark?: "shrine" | "market";
+  // Mapped buildings use a stable damage key. Near-rectangles keep the
+  // existing oriented box. Other outlines use absolute X/Z metres, outer
+  // ring first (positive signed area), then holes, without closing vertices.
+  mapId?: number;
+  footprint?: [number, number][][];
+  placeName?: string;
+  use?: "home" | "commercial" | "industrial" | "public" | "religious";
 };
 export const things: Thing[] = [];
 const occ = new Set<number>(),
