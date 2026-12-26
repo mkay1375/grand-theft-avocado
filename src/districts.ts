@@ -132,7 +132,7 @@ export async function districts() {
       pz = z;
       unloadDistant(x, z);
       finishes.enter(districtAt(x, z));
-      for (const o of thingsNear(x, z, graphics.drawDistance + 180)) {
+      for (const o of thingsNear(x, z, graphics.drawDistance)) {
         if (o.hp <= 0) continue;
         const distance = lotDistance(o, x, z);
         if (distance > graphics.drawDistance) continue;

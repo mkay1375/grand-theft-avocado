@@ -1,9 +1,9 @@
 import type { Thing } from "./city";
 import { readFootprints } from "./footprintData";
 import type { Point } from "./mapViewport";
-import { address } from "./pages";
+import { address, maxLotRadius } from "./pages";
 
-export const buildingMargin = 180;
+export const buildingMargin = maxLotRadius;
 const blockSize = 250;
 export type Place = Point & { name: string; group: number };
 type Block = Point & { paths: Path2D[]; places: Place[] };
@@ -30,8 +30,13 @@ function outline(path: Path2D, lot: Thing) {
 
 // Keep only map geometry and names. Batch nearby roofs so close zooms can
 // skip whole blocks and pans never have to rebuild individual outlines.
-export async function buildingTile(i: number, j: number, signal: AbortSignal) {
-  const { lots, lanes } = await readFootprints(i, j, signal);
+export async function buildingTile(
+  i: number,
+  j: number,
+  signal: AbortSignal,
+  retry = false,
+) {
+  const { lots, lanes } = await readFootprints(i, j, signal, undefined, retry);
   signal.throwIfAborted();
   const blocks = new Map<number, Block>();
   for (const lot of lots) {

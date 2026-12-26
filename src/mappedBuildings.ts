@@ -287,8 +287,9 @@ export function mappedBuildings(
         else if (lod < 2) fan.add(unit);
       }
     }
+    const footing = Math.max(1, (o.footing ?? 0) / foundationDepth);
     for (const span of p.spans) {
-      foundation.add(span, span.width);
+      foundation.add(span, span.width, footing);
       const width = span.module;
       for (const band of span.panels) {
         facade.addPanel(

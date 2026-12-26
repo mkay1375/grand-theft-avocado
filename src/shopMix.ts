@@ -122,6 +122,10 @@ export function mappedFront(o: Thing): Thing | undefined {
 // Use lobby and shutter panels on non-retail premises. A building name
 // never changes a slot or turns an existing repair bay into another shop.
 function mappedSlot(lot: Thing, right: boolean, slot: number) {
+  // Keep a juice stand within walking distance of the starting car on
+  // the unlabelled Shariati frontage. Respect any future survey tags.
+  if (!lot.use && !lot.placeName && lot.mapId === 1_406_602_214_400)
+    return right ? 7 : 5;
   switch (lot.use) {
     case "public":
     case "religious":
