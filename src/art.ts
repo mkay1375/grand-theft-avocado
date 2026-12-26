@@ -45,9 +45,13 @@ export function storefront(id: number, right: boolean) {
 // Bays run left to right. Lower sills are doors onto the balconies.
 export const storey = 3.45;
 // The shell, relief and shop panels must share the same vertical scale.
-export const floorCounts = [3, 5, 7, 12];
-export const floorType = (height: number) =>
-  height < 17 ? 0 : height < 24 ? 1 : height < 32 ? 2 : 3;
+// Append the low-rise modules so the seeded atlases for older lots keep
+// their original IDs. A single-storey building only needs its ground strips.
+export const floorCounts = [3, 5, 7, 12, 0, 1, 2];
+export function floorType(height: number) {
+  if (height < 11.5) return height < 5.1 ? 4 : height < 8.5 ? 5 : 6;
+  return height < 17 ? 0 : height < 24 ? 1 : height < 32 ? 2 : 3;
+}
 export const levelsAt = (height: number) => floorCounts[floorType(height)] + 1;
 type Elevation = {
   kind: "brick" | "limestone" | "terrace" | "office";
@@ -151,7 +155,7 @@ export function facade(i: number, floors: number) {
       const sky = office
         ? ["#a9ccd5", "#7098a5", "#364b56"]
         : ["#a1b7c3", "#526576", "#252e38"];
-      rect(gradient(c, 0, base, sky), x, y, w, h);
+      rect(gradient(c, 0, base || 128, sky), x, y, w, h);
       c.save();
       c.beginPath();
       c.rect(x, y, w, h);
