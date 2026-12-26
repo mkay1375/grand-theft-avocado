@@ -4,10 +4,12 @@ import { paint } from "./art";
 import { Batch, instance } from "./batches";
 import type { Thing } from "./city";
 
-// Distinct silhouettes on two existing lots facing the square. These are
-// impressions of the shrine and covered market, scaled to the game blocks.
+// Original hand-modelled facades, oriented along the mapped hall walls.
+// Compensate for the non-square footprint when turning the dome and minarets.
 export function landmarks(batches: Batch[]) {
-  function make(shrine: boolean) {
+  function make(site: Thing) {
+    const shrine = site.landmark === "shrine";
+    const radialScale = site.d / 13 / (site.w / 14);
     const stonework = new Shape(),
       walls = new Shape(),
       tile = new Shape(),
@@ -213,7 +215,7 @@ export function landmarks(batches: Batch[]) {
       const count = r > 2 ? 48 : 20;
       for (let k = 0; k < count; k++) {
         const p = (j: number, t: number): Point => [
-          x + Math.sin((j * Math.PI * 2) / count) * (t ? r2 : r),
+          x + Math.sin((j * Math.PI * 2) / count) * (t ? r2 : r) * radialScale,
           y + t * h,
           z + Math.cos((j * Math.PI * 2) / count) * (t ? r2 : r),
         ];
@@ -272,7 +274,7 @@ export function landmarks(batches: Batch[]) {
       c.strokeRect(10, 10, 1004, 172);
       c.textAlign = "center";
       c.font = "700 98px Vazirmatn";
-      c.fillText(shrine ? "امامزاده صالح" : "بازار تجریش", 512, 122);
+      c.fillText(site.placeName!, 512, 122);
     });
     const meshes = [
       stonework.mesh(mapped(shrine ? "stone_tile_wall" : "brick_wall_02")),
@@ -302,11 +304,12 @@ export function landmarks(batches: Batch[]) {
       return b;
     });
   }
-  const temple = make(true),
-    market = make(false);
+  let temple: Batch[] | undefined, market: Batch[] | undefined;
   return (o: Thing, add = instance) => {
     const shrine = o.landmark === "shrine";
-    for (const b of shrine ? temple : market)
-      add(b, o, o.d / 14, 1, o.w / 13, o.a + Math.PI / 2);
+    const parts = shrine ? (temple ??= make(o)) : (market ??= make(o));
+    // Match the minaret tips and vault ridges to the collision height.
+    for (const b of parts)
+      add(b, o, o.w / 14, o.h / (shrine ? 26.04 : 9.47), o.d / 13);
   };
 }

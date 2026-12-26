@@ -1,7 +1,9 @@
 import { type Batch, instance } from "./batches";
 import type { Thing } from "./city";
 import { Shape } from "./geometry";
-import { surface } from "./render";
+import { scene, surface } from "./render";
+import { graphics } from "./graphics";
+import { smoothstep } from "./fades";
 import { paint } from "./art";
 import { iconAt, iconLots, type IconLot } from "./iconLots";
 import { iconShape } from "./iconShapes";
@@ -138,6 +140,28 @@ function streetKit(kind: number) {
   return g;
 }
 
+// Milad's observation deck alone is higher than the normal fog range.
+// Ease the haze on large silhouettes while the player is close, and let
+// them fade into the horizon before the block leaves the draw radius.
+function skylineMaterial([x, z]: IconLot) {
+  const material = surface("skyline", "#ffffff", undefined, 0.64, 0.11);
+  material.onBindObservable.add(() => {
+    const eye = scene.activeCamera!.globalPosition;
+    const distance = Math.hypot(eye.x - x, eye.z - z) / graphics.drawDistance;
+    const scale = 0.3 + 0.7 * smoothstep(distance, 0.65, 1);
+    material
+      .getEffect()
+      ?.setFloat4(
+        "vFogInfos",
+        scene.fogMode,
+        scene.fogStart,
+        scene.fogEnd,
+        scene.fogDensity * scale,
+      );
+  });
+  return material;
+}
+
 export function cityIcons(
   batch: (mesh: Batch["mesh"], reflect?: boolean) => Batch,
   neutral: ReturnType<typeof surface>,
@@ -188,19 +212,17 @@ export function cityIcons(
     if (!model) {
       const shape = new Shape();
       iconShape(shape, lot);
-      model = batch(
-        shape.mesh(neutral, true, true, "Tehran · " + lot[2]),
-        true,
-      );
+      const finish =
+        Math.max(o.w, o.d, o.h) > 160 ? skylineMaterial(lot) : neutral;
+      model = batch(shape.mesh(finish, true, true, "Tehran · " + lot[2]), true);
       models.set(lot, model);
     }
-    // Orient the main elevation toward the nearest street.
-    const across = lot[7];
-    const sx = (across ? o.d : o.w) / 16,
-      sz = (across ? o.w : o.d) / 16,
-      a = o.a + (across ? Math.PI / 2 : 0);
-    add(model, o, sx, 1, sz, a);
-    if (lod < 2) add(sign(iconLots.indexOf(lot)), o, sx, 1, sz, a);
+    // The mapped width runs along the facade. Keep signs at pedestrian
+    // scale, including on the broad palace and airport elevations.
+    const sx = o.w / 16,
+      sz = o.d / 16;
+    add(model, o, sx, 1, sz);
+    if (lod < 2) add(sign(iconLots.indexOf(lot)), o, Math.min(sx, 1.2), 1, sz);
     return true;
   };
 }
