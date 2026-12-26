@@ -1,13 +1,11 @@
 import R from "@dimforge/rapier3d-compat";
-import { terrain } from "./city";
 import {
   distanceToSpan,
   joinsSpan,
-  wallBase,
+  panelLimits,
   piers,
   spanHeight,
   spansNear,
-  wallLimits,
 } from "./structures";
 import type { Span } from "./structureTypes";
 
@@ -50,7 +48,6 @@ export function structurePhysics(world: R.World) {
       const x = s.x + dx * t,
         z = s.z + dz * t,
         y = (y0 + y1) / 2;
-      const floor = terrain.height(x, z);
       const halfLength = Math.hypot(length / sections, y1 - y0) / 2 + 0.05;
       function box(
         offset: number,
@@ -74,9 +71,8 @@ export function structurePhysics(world: R.World) {
       if (tunnel) box(0, s.w / 2, 5.1, 5.65, true);
       for (const side of [-1, 1]) {
         if (joinsSpan(s, t, side)) continue;
-        const low = wallBase(s, t, side);
+        const { low, high } = panelLimits(s, t, side);
         if (low > 0) continue;
-        const { high } = wallLimits(s, y, floor);
         box((side * s.w) / 2, 0.18, low, high);
       }
     }

@@ -5,7 +5,14 @@ import { clamp, terrain } from "./city";
 import { Shape, type Point } from "./geometry";
 import { blend, mapped, surface } from "./render";
 import { roadSigns, routeSign, tunnelLining } from "./structureArt";
-import { openSide, piers, spanHeight, spansNear, trench } from "./structures";
+import {
+  openSide,
+  panelLimits,
+  piers,
+  spanHeight,
+  spansNear,
+  trench,
+} from "./structures";
 import type { Span } from "./structureTypes";
 
 const zinc = "#818c91",
@@ -553,9 +560,13 @@ function bridge(s: Span, g: Geometry, f: Frame) {
         );
       }
       if (cut) {
+        const { covered } = panelLimits(s, (i + 0.5) / spans, side);
         function lip(d: number) {
           const [x, y, z] = p(d, edge);
-          return Math.max(0.24, terrain.height(x, z) - y + 0.27);
+          return Math.max(
+            0.24,
+            terrain.height(x, z) - y + (covered ? -0.04 : 0.27),
+          );
         }
         const u = lip(a),
           v = lip(b);
@@ -583,6 +594,7 @@ function bridge(s: Span, g: Geometry, f: Frame) {
           p(a, cap, u - 0.7),
           "#b8b5ac",
         );
+        if (covered) continue;
         beam(g.trim, p(a, edge, u), p(a, edge, u + 0.61), 0.1, 0.1, zinc);
         beam(
           g.trim,
@@ -993,7 +1005,12 @@ function addSpan(s: Span, g: Geometry) {
     });
   f.repeat(34, (d, n) => {
     const side = s.oneWay || !(n % 2) ? -1 : 1;
-    if (!openSide(s, d / f.length, side)) lamp(g, f, d, side);
+    const t = d / f.length;
+    if (
+      !openSide(s, t, side) &&
+      !(trench(s) && panelLimits(s, t, side).covered)
+    )
+      lamp(g, f, d, side);
   });
 }
 

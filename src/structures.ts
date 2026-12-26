@@ -8,6 +8,7 @@ import {
   joinsSpan,
   wallLimits,
   trenchAt,
+  trench,
   heightAt,
 } from "./roadSurface";
 import { roadsNear, streaming } from "./world";
@@ -43,7 +44,7 @@ export function cutGround(x: number, z: number) {
 }
 // A low approach may straddle a retained street. End the solid abutment
 // above that street, keeping the guardrail on the upper carriageway.
-export function wallBase(s: Span, t: number, side: number) {
+export function panelLimits(s: Span, t: number, side: number) {
   const dx = s.u - s.x,
     dz = s.v - s.z,
     length = Math.hypot(dx, dz);
@@ -52,9 +53,20 @@ export function wallBase(s: Span, t: number, side: number) {
   const y = spanHeight(s, t),
     floor = terrain.height(x, z);
   const { low, high } = wallLimits(s, y, floor);
-  if (y + low > floor + 6 || y + high < floor - 5) return low;
+  if (y + low > floor + 6 || y + high < floor - 5)
+    return { low, high, covered: false };
   const u = x + (side * dz * s.w) / (2 * length),
     v = z - (side * dx * s.w) / (2 * length);
+  // A crossing over a trench needs a continuous wall below the street
+  // and no handrail protruding into any of the lanes above it.
+  if (
+    trench(s) &&
+    floor - y > 2.4 &&
+    nearRoads(s).some((r) => near(u, v, r) <= r[4] / 2 + 2.8)
+  ) {
+    const lip = terrain.height(u, v) - y;
+    return { low, high: Math.max(1, Math.min(high, lip - 1.5)), covered: true };
+  }
   // Include the extra horizontal reach of pitched stair rails. Allow
   // for the slope beneath the car's nose and tail at the crossing.
   const half = s.kind === "foot" ? 1.4 : 2.15;
@@ -75,10 +87,10 @@ export function wallBase(s: Span, t: number, side: number) {
     const level = terrain.height(a + q * ex, b + q * ez) - y;
     if (level < high + 1) base = Math.max(base, level + 2.85);
   }
-  return base;
+  return { low: base, high, covered: false };
 }
 export function openSide(s: Span, t: number, side: number) {
-  return joinsSpan(s, t, side) || wallBase(s, t, side) > 0;
+  return joinsSpan(s, t, side) || panelLimits(s, t, side).low > 0;
 }
 
 type Pier = { x: number; z: number; top: number; bottom: number; r: number };

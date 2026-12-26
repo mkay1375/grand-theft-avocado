@@ -24,6 +24,7 @@ const {
     replaced,
     cutGround,
     trenchAt,
+    panelLimits,
     sameBore,
   },
 } = await runnerImport("./src/structurePhysics.ts", {
@@ -50,6 +51,18 @@ for (const file of read("tehran/index.json").pages) {
 assert(trenchAt(-8825, 6012));
 assert(!cutGround(-8825, 6012), "Hemmat crossing lost its pavement");
 assert(cutGround(-8822, 6005), "The approach beside Hemmat is covered");
+// The wall beneath the crossing stays solid. Its rail must stop
+// before it can stick up through either lane on the upper road.
+const ramp = trenchAt(-8825, 6012);
+for (const side of [-1, 1]) {
+  const { low, high, covered } = panelLimits(ramp, 1 / 3, side);
+  assert(
+    covered &&
+      low <= 0 &&
+      high > 1 &&
+      high < terrain.height(-8825, 6012) - spanHeight(ramp, 1 / 3),
+  );
+}
 // Short consecutive links through the same bore have different depths
 // relative to the ground above them. Keep them on one continuous level.
 const bore = spans.find((s) => s.a === 1735 && s.b === 1736);
