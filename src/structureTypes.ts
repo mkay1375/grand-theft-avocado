@@ -18,3 +18,16 @@ export type Span = {
   a: number;
   b: number;
 };
+
+// Replace the original flattened links without disturbing their indices
+// (scenery generation and old saves depend on the original ordering).
+export function replacements(spans: Span[]) {
+  const key = (x: number, z: number, u: number, v: number) =>
+    x < u || (x === u && z < v)
+      ? x + "/" + z + "/" + u + "/" + v
+      : u + "/" + v + "/" + x + "/" + z;
+  const keys = new Set(
+    spans.filter((s) => s.kind !== "foot").map((s) => key(s.x, s.z, s.u, s.v)),
+  );
+  return ([x, z, u, v]: import("./region").Road) => keys.has(key(x, z, u, v));
+}
