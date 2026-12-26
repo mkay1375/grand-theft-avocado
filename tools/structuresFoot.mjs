@@ -1,0 +1,180 @@
+import { project } from "./osm.mjs";
+import { inside, key } from "./structuresCity.mjs";
+
+// Keep the mapped bridge centreline. A flight of steps is represented by
+// its smooth walking surface, with treads fitted by the mesh generator.
+export function footbridges(ways, roads, spans, height, id, emit) {
+  const foot = new Map(),
+    flights = new Map(),
+    decks = [];
+  const occupied = new Set(spans.map((s) => key(s.x, s.z, s.u, s.v)));
+  function point(x, z) {
+    const k = [x, z].join();
+    if (!foot.has(k))
+      foot.set(k, { x, z, id: id(), ground: height(x, z), links: [] });
+    return foot.get(k);
+  }
+  // Model Tabiat as a single broad deck. Its auxiliary paths and
+  // overlooks in OSM are all parts of that same structure.
+  const overlooks = new Set([
+    451826579, 451826580, 632827899, 704108430, 1428776589, 1428776592,
+    1428776593, 1428776594, 1428776595,
+  ]);
+  for (const { id: wayId, tags: t, geometry } of ways) {
+    if (overlooks.has(wayId)) continue;
+    if (t.highway === "steps") {
+      const a = project(geometry[0]),
+        b = project(geometry.at(-1));
+      for (const [p, q] of [
+        [a, b],
+        [b, a],
+      ]) {
+        const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (d > 3 && d < 32)
+          flights.set(p.join(), Math.atan2(q[1] - p[1], q[0] - p[0]));
+      }
+      continue;
+    }
+    if (!t.bridge || !/^(footway|pedestrian|path)$/.test(t.highway)) continue;
+    const path = geometry.map(project);
+    if (!path.every(([x, z]) => inside(x, z))) continue;
+    let length = 0;
+    for (let i = 1; i < path.length; i++)
+      length += Math.hypot(
+        path[i][0] - path[i - 1][0],
+        path[i][1] - path[i - 1][1],
+      );
+    // Small stream crossings and long elevated trails are outside the
+    // scope of a pedestrian overpass with landings on either side.
+    if (length < 14 || length > 350) continue;
+    const name = t["name:en"] || t.name || "";
+    const w =
+      name === "Tabiat Bridge"
+        ? 6
+        : Math.max(2, Math.min(5, Number(t.width) || 3));
+    let p = point(...path[0]);
+    for (let i = 1; i < path.length; i++) {
+      const q = point(...path[i]);
+      const k = key(p.x, p.z, q.x, q.z);
+      if (p !== q && !occupied.has(k)) {
+        const d = Math.hypot(q.x - p.x, q.z - p.z);
+        decks.push({ p, q, w, name, d });
+        p.links.push({ to: q, d });
+        q.links.push({ to: p, d });
+        occupied.add(k);
+      }
+      p = q;
+    }
+  }
+
+  // Check potential stair runs against the game streets, whose artificial
+  // widths need not leave the original OSM stairs clear. Also sample raised
+  // carriageways when estimating the pedestrian bridge's required height.
+  const cells = new Map();
+  const cell = (x) => Math.floor(x / 64);
+  function index(x, z, u, v, w, s) {
+    const road = { x, z, u, v, w, s };
+    const pad = w / 2 + 3;
+    for (
+      let i = cell(Math.min(x, u) - pad);
+      i <= cell(Math.max(x, u) + pad);
+      i++
+    )
+      for (
+        let j = cell(Math.min(z, v) - pad);
+        j <= cell(Math.max(z, v) + pad);
+        j++
+      ) {
+        const k = i * 10000 + j;
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k).push(road);
+      }
+  }
+  for (const [x, z, u, v, w] of roads) index(x, z, u, v, w);
+  for (const s of spans)
+    if (s.y0 > 0 || s.y1 > 0) index(s.x, s.z, s.u, s.v, s.w, s);
+  function nearby(x, z, deck) {
+    let value = deck ? height(x, z) + 5.9 : 0;
+    for (const r of cells.get(cell(x) * 10000 + cell(z)) ?? []) {
+      const { x: a, z: b, u, v, w, s } = r;
+      if (deck && !s) continue;
+      const dx = u - a,
+        dz = v - b;
+      const t = Math.max(
+        0,
+        Math.min(1, ((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz)),
+      );
+      const separation = Math.hypot(x - a - dx * t, z - b - dz * t) - w / 2;
+      if (!deck) value = Math.max(value, 1.8 - separation);
+      else if (separation < 1.5) {
+        const road =
+          (height(a, b) + s.y0) * (1 - t) + (height(u, v) + s.y1) * t;
+        // High stacked viaducts leave room for a pedestrian deck below.
+        if (road < height(x, z) + 11) value = Math.max(value, road + 5.1);
+      }
+    }
+    return value;
+  }
+  for (const p of foot.values()) p.y = p.ground + 6.55;
+  for (const { p, q, d } of decks) {
+    const n = Math.ceil(d / 4);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const floor = nearby(p.x + (q.x - p.x) * t, p.z + (q.z - p.z) * t, true);
+      const extra = floor - ((1 - t) * p.y + t * q.y);
+      if (extra > 0) {
+        p.y += extra;
+        q.y += extra;
+      }
+    }
+  }
+  // Smooth short links beside raised crossings and across the ravines.
+  for (let step = 0; step < 20; step++)
+    for (const { p, q, d } of decks) {
+      p.y = Math.max(p.y, q.y - 0.09 * d);
+      q.y = Math.max(q.y, p.y - 0.09 * d);
+    }
+  for (const { p, q, w, name } of decks) emit(p, q, w, name, 0, "foot");
+  for (const p of foot.values()) {
+    if (p.links.length !== 1) continue;
+    const [{ to }] = p.links;
+    const out = Math.atan2(p.z - to.z, p.x - to.x);
+    // Prefer the mapped stairs where present. Otherwise estimate a
+    // landing in the clearest direction beside the footbridge.
+    const azimuth = flights.get([p.x, p.z].join());
+    const angles = [
+      out + Math.PI / 2,
+      out - Math.PI / 2,
+      out,
+      out + Math.PI / 4,
+      out - Math.PI / 4,
+    ];
+    if (azimuth !== undefined) angles.unshift(azimuth);
+    let best = Infinity,
+      landing;
+    for (const angle of angles) {
+      const d = (p.y - p.ground) / 0.48;
+      const x = Math.round(p.x + d * Math.cos(angle)),
+        z = Math.round(p.z + d * Math.sin(angle));
+      if (!inside(x, z) || occupied.has(key(p.x, p.z, x, z))) continue;
+      const ground = height(x, z);
+      let score =
+        Math.abs(ground - p.ground) * 0.35 +
+        Math.max(0, Math.abs(ground - p.ground) - d * 0.115) * 20;
+      for (let i = 1; i <= 6; i++)
+        score += nearby(
+          p.x + ((x - p.x) * i) / 6,
+          p.z + ((z - p.z) * i) / 6,
+          false,
+        );
+      if (angle === azimuth) score -= 2;
+      if (score < best) {
+        best = score;
+        landing = { x, z, y: ground, ground, id: 0 };
+      }
+    }
+    if (!landing) throw Error("No pedestrian landing at " + [p.x, p.z]);
+    occupied.add(key(p.x, p.z, landing.x, landing.z));
+    emit(p, landing, 2.4, "Steps", 0, "foot");
+  }
+}
