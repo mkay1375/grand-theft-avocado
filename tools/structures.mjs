@@ -13,6 +13,7 @@
 // out geom;
 import { writeFileSync } from "node:fs";
 import { extract, northBounds, readWays } from "./osm.mjs";
+import { bridgeProfiles } from "./bridgeProfiles.mjs";
 import { footbridges } from "./structuresFoot.mjs";
 import { city, inside, key } from "./structuresCity.mjs";
 
@@ -325,6 +326,7 @@ for (const { p, q, w, name, oneWay, level, d } of edges.values()) {
   emit(p, q, w, name, oneWay, kind);
 }
 footbridges(ways, roads, spans, height, () => nextId++, emit);
+bridgeProfiles(spans, roads, height);
 writeFileSync("public/structures.json", JSON.stringify(spans));
 console.log(
   Object.fromEntries(

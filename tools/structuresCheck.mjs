@@ -1,7 +1,7 @@
 // Run against the shipped city without needing the source Overpass files.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { replacements } from "../src/structureTypes.ts";
+import { deckLift, replacements } from "../src/structureTypes.ts";
 import { city, inside, key } from "./structuresCity.mjs";
 
 const spans = JSON.parse(readFileSync("public/structures.json"));
@@ -45,8 +45,16 @@ for (const s of spans) {
   assert(Object.hasOwn(counts, kind));
   counts[kind]++;
   const foot = kind === "foot";
-  const p = endpoint(x, z, y0, a, foot),
-    q = endpoint(u, v, y1, b, foot);
+  if (s.lift) {
+    assert(
+      !foot &&
+        y0 + y1 > 0 &&
+        s.lift.length >= 2 &&
+        s.lift.every(Number.isFinite),
+    );
+  }
+  const p = endpoint(x, z, y0 + deckLift(s, 0), a, foot),
+    q = endpoint(u, v, y1 + deckLift(s, 1), b, foot);
   link(p, q);
   if (!oneWay) link(q, p);
   assert([0, 1].includes(oneWay) && typeof name === "string");
@@ -63,12 +71,14 @@ for (const s of spans) {
     continue;
   }
   assert([7, 10, 12].includes(w));
+  if (s.roadWidth) assert(s.roadWidth < w);
+  if (name === "Sadr Layered Highway") assert.equal(w, 12);
   assert(slope < 0.34);
   if (/Layered Highway|Niayesh Tunnel|Tohid Tunnel|Resalat Tunnel/.test(name))
     assert(slope < 0.16);
   if (original.has(id)) {
     const road = original.get(id);
-    assert.deepEqual(road, [x, z, u, v, w, name, oneWay]);
+    assert.deepEqual(road, [x, z, u, v, s.roadWidth ?? w, name, oneWay]);
     assert(replaced(road) && replaced([u, v, x, z, w, name, oneWay]));
     lifted++;
   }
@@ -76,6 +86,7 @@ for (const s of spans) {
   if (kind === "tunnel") assert(y0 < 0 && y1 < 0);
   // Sample every metre, including both edges of a covered carriageway.
   const steps = Math.ceil(d);
+  let previous = start + deckLift(s, 0);
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const cx = x + (u - x) * t,
@@ -83,7 +94,13 @@ for (const s of spans) {
     const h = height(cx, cz);
     const y = start + (end - start) * t;
     const fade = (!a ? 1 - t : !b ? t : 0) ** 2;
-    const surface = y + fade * (h + y0 + (y1 - y0) * t - y);
+    const surface = y + fade * (h + y0 + (y1 - y0) * t - y) + deckLift(s, t);
+    if (s.lift)
+      assert(
+        (Math.abs(surface - previous) * steps) / d < 0.34,
+        "Steep correction " + id,
+      );
+    previous = surface;
     assert(
       (surface - h) * Math.sign(y0 || y1) > -0.05,
       "Terrain cuts road " + id,

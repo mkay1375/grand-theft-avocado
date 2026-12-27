@@ -4,7 +4,7 @@ import {
   joinsSpan,
   panelLimits,
   piers,
-  spanHeight,
+  spanFrame,
   spansNear,
 } from "./structures";
 import type { Span } from "./structureTypes";
@@ -29,26 +29,11 @@ export function structurePhysics(world: R.World) {
         ),
       );
     }
-    const dx = s.u - s.x,
-      dz = s.v - s.z,
-      length = Math.hypot(dx, dz);
-    const yaw = Math.atan2(dx, dz) / 2,
-      sy = Math.sin(yaw),
-      cy = Math.cos(yaw);
+    const { p, length, r } = spanFrame(s);
     const sections = Math.ceil(length / (s.kind === "foot" ? 1.5 : 4));
     const tunnel = s.kind === "tunnel";
     for (let i = 0; i < sections; i++) {
       const t = (i + 0.5) / sections;
-      const y0 = spanHeight(s, i / sections),
-        y1 = spanHeight(s, (i + 1) / sections);
-      const pitch = -Math.atan2(y1 - y0, length / sections) / 2;
-      const sp = Math.sin(pitch),
-        cp = Math.cos(pitch);
-      const rotation = { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
-      const x = s.x + dx * t,
-        z = s.z + dz * t,
-        y = (y0 + y1) / 2;
-      const halfLength = Math.hypot(length / sections, y1 - y0) / 2 + 0.05;
       function box(
         offset: number,
         halfWidth: number,
@@ -56,24 +41,34 @@ export function structurePhysics(world: R.World) {
         high: number,
         sensor = false,
       ) {
+        // Use both rendered ends. On a bend or a taper the rail's yaw,
+        // slope and length can all differ from those of the centreline.
+        const [x, y, z] = p((i * length) / sections, offset),
+          [u, h, v] = p(((i + 1) * length) / sections, offset);
+        const dx = u - x,
+          dz = v - z,
+          dy = h - y;
+        const yaw = Math.atan2(dx, dz) / 2,
+          pitch = -Math.atan2(dy, Math.hypot(dx, dz)) / 2;
+        const sy = Math.sin(yaw),
+          cy = Math.cos(yaw),
+          sp = Math.sin(pitch),
+          cp = Math.cos(pitch);
+        const halfLength = Math.hypot(dx, dz, dy) / 2 + 0.05;
         add(
           R.ColliderDesc.cuboid(halfWidth, (high - low) / 2, halfLength)
-            .setRotation(rotation)
-            .setTranslation(
-              x + (offset * dz) / length,
-              y + (low + high) / 2,
-              z - (offset * dx) / length,
-            )
+            .setRotation({ x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp })
+            .setTranslation((x + u) / 2, (y + h + low + high) / 2, (z + v) / 2)
             .setSensor(sensor),
         );
       }
-      box(0, s.w / 2, s.kind === "foot" ? -0.35 : -0.8, -0.045, true);
-      if (tunnel) box(0, s.w / 2, 5.1, 5.65, true);
+      box(0, r, s.kind === "foot" ? -0.35 : -0.8, -0.045, true);
+      if (tunnel) box(0, r, 5.1, 5.65, true);
       for (const side of [-1, 1]) {
         if (joinsSpan(s, t, side)) continue;
         const { low, high } = panelLimits(s, t, side);
         if (low > 0) continue;
-        box((side * s.w) / 2, 0.18, low, high);
+        box(side * r, 0.18, low, high);
       }
     }
     return items;

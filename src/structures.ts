@@ -4,6 +4,7 @@ import {
   distanceToSpan,
   replaced,
   spanHeight,
+  spanFrame,
   spansNear,
   joinsSpan,
   wallLimits,
@@ -48,15 +49,11 @@ export function panelLimits(s: Span, t: number, side: number) {
   const dx = s.u - s.x,
     dz = s.v - s.z,
     length = Math.hypot(dx, dz);
-  const x = s.x + t * dx,
-    z = s.z + t * dz;
-  const y = spanHeight(s, t),
-    floor = terrain.height(x, z);
+  const [u, y, v] = spanFrame(s).p(length * t, (side * s.w) / 2);
+  const floor = terrain.height(u, v);
   const { low, high } = wallLimits(s, y, floor);
   if (y + low > floor + 6 || y + high < floor - 5)
     return { low, high, covered: false };
-  const u = x + (side * dz * s.w) / (2 * length),
-    v = z - (side * dx * s.w) / (2 * length);
   // A crossing over a trench needs a continuous wall below the street
   // and no handrail protruding into any of the lanes above it.
   if (
@@ -72,19 +69,20 @@ export function panelLimits(s: Span, t: number, side: number) {
   const half = s.kind === "foot" ? 1.4 : 2.15;
   let base = low;
   for (const road of nearRoads(s)) {
-    if (near(u, v, road) > half + 2.8) continue;
+    const radius = road[4] / 2 - 0.35;
+    if (near(u, v, road) > half + radius + 2.6) continue;
     const [a, b, c, d] = road;
     const ex = c - a,
       ez = d - b,
       run = Math.hypot(ex, ez);
     const skew = Math.abs(dx * ez - dz * ex) / (length * run);
-    if (Math.abs((u - a) * ez - (v - b) * ex) / run > 1.55 + half * skew)
+    if (Math.abs((u - a) * ez - (v - b) * ex) / run > radius + half * skew)
       continue;
     const q = Math.min(
       1,
       Math.max(0, ((u - a) * ex + (v - b) * ez) / (run * run)),
     );
-    const level = terrain.height(a + q * ex, b + q * ez) - y;
+    const level = Math.max(terrain.height(a + q * ex, b + q * ez), floor) - y;
     if (level < high + 1) base = Math.max(base, level + 2.85);
   }
   return { low: base, high, covered: false };

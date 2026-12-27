@@ -8,6 +8,12 @@ export type Span = {
   u: number;
   v: number;
   w: number;
+  // Road class before widening a through carriageway. Routing keeps
+  // the street priority it had in the original map.
+  roadWidth?: number;
+  // Vertical corrections in metres, equally spaced along the chord
+  // (including both endpoints). The original offsets stay reproducible.
+  lift?: number[];
   name: string;
   oneWay: number;
   y0: number;
@@ -18,6 +24,13 @@ export type Span = {
   a: number;
   b: number;
 };
+
+export function deckLift(s: Span, t: number) {
+  if (!s.lift) return 0;
+  const at = Math.max(0, Math.min(1, t)) * (s.lift.length - 1);
+  const i = Math.min(Math.floor(at), s.lift.length - 2);
+  return s.lift[i] + (at - i) * (s.lift[i + 1] - s.lift[i]);
+}
 
 // Replace the original flattened links without disturbing their indices
 // (scenery generation and old saves depend on the original ordering).
