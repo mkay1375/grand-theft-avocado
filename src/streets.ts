@@ -4,6 +4,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { roads, dist, asphaltOverhang, near, terrain, type Road } from "./city";
 import { Shape, type Point } from "./geometry";
 import { grid } from "./terrain";
+import { graphics, quality } from "./graphics";
 import { inPark, roadsNear, streaming } from "./world";
 import { capture, mapped, scene, surface } from "./render";
 import { paving } from "./art";
@@ -217,6 +218,22 @@ function patch(
 ) {
   const columns = lanes * laneShade.length;
   const rows = Math.ceil(length / 2);
+  // Project each crossing once. Only nearby rows can touch its padded
+  // ends, even on a diagonal. Keep the precise test along the boundary.
+  const crossings = neighbours.map((road) => {
+    const [a, b, u, v, w] = road;
+    // The furthest paved corner is hypot(0.5, asphaltOverhang) widths
+    // from the centreline. Include one triangle beyond that corner.
+    const margin = 0.61 * w + 2.4;
+    const from = (a - x) * s + (b - z) * c;
+    const to = (u - x) * s + (v - z) * c;
+    return {
+      road,
+      margin,
+      start: Math.min(from, to) - margin,
+      end: Math.max(from, to) + margin,
+    };
+  });
   for (let j = 0; j <= rows; j++) {
     const along = length * (1 - j / rows);
     for (let i = 0; i <= columns; i++) {
@@ -231,10 +248,9 @@ function patch(
       // and the tint across the entire overlapping triangle, so the depth
       // test cannot alternate between a dark verge and a pale lane.
       let shade = laneShade[i % laneShade.length];
-      for (const other of neighbours) {
-        // The furthest padded corner is hypot(0.5, asphaltOverhang) widths
-        // from the centreline. Include one triangle beyond that corner.
-        if (near(u, v, other) < 0.61 * other[4] + 2.4) {
+      for (const other of crossings) {
+        if (along < other.start || along > other.end) continue;
+        if (near(u, v, other.road) < other.margin) {
           shade = 0.9;
           break;
         }
@@ -482,11 +498,27 @@ export function streets() {
       work: makeTile(i, j, meshes),
     };
   }
+  // Low needs 260 m plus a half-tile diagonal (142 m), up to 150 m
+  // from a segment midpoint to its end and 8 m of verge. Auto keeps
+  // the wider cache so it can raise detail without rebuilding a ring.
+  const preload = quality === "low" ? 560 : 700;
+  function show(mesh: Mesh) {
+    if (graphics.drawDistance > 200) return true;
+    // Long roads and decks often extend beyond their owner cell.
+    // Keep 100 m beyond Low's scenery through the fade into horizon haze.
+    const { minimum, maximum } = mesh.getBoundingInfo().boundingBox;
+    const dx = Math.max(0, minimum.x - prevX, prevX - maximum.x);
+    const dz = Math.max(0, minimum.z - prevZ, prevZ - maximum.z);
+    return dx * dx + dz * dz <= 300 * 300;
+  }
   function advance(tile: ReturnType<typeof start>, deadline = Infinity) {
     do {
       if (tile.work.next().done) {
         const { k, x, z, meshes } = tile;
-        for (const mesh of meshes) mesh.isVisible = true;
+        for (const mesh of meshes) {
+          mesh.freezeWorldMatrix();
+          mesh.isVisible = show(mesh);
+        }
         visible.set(k, { x, z, meshes });
         return true;
       }
@@ -498,16 +530,22 @@ export function streets() {
   // approach or recovery avoids both a hole and a second copy of its meshes.
   const pending: { i: number; j: number; range: number }[] = [];
   let active: ReturnType<typeof start> | undefined;
-  let revision = -1;
+  let revision = -1,
+    distance = 0;
   let prevX = Infinity,
     prevZ = Infinity;
   return (x: number, z: number) => {
-    if (revision !== streaming.revision || dist(x, z, prevX, prevZ) >= 20) {
+    if (
+      revision !== streaming.revision ||
+      distance !== graphics.drawDistance ||
+      dist(x, z, prevX, prevZ) >= 20
+    ) {
+      distance = graphics.drawDistance;
       revision = streaming.revision;
       prevX = x;
       prevZ = z;
       pending.length = 0;
-      if (active && dist(active.x, active.z, x, z) > 700) {
+      if (active && dist(active.x, active.z, x, z) > preload) {
         for (const mesh of active.meshes) mesh.dispose();
         active = undefined;
       }
@@ -517,7 +555,7 @@ export function streets() {
         for (let j = cz - 4; j <= cz + 4; j++) {
           const k = key(i, j);
           const d = dist(i * 200 + 100, j * 200 + 100, x, z);
-          if (visible.has(k) || d > 700) continue;
+          if (visible.has(k) || d > preload) continue;
           const cx = i * 200 + 100,
             cz = j * 200 + 100;
           // Wait for elevations at both ends of long crossing links.
@@ -533,7 +571,9 @@ export function streets() {
             );
           const range = d - radius;
           const current = active?.k === k ? active : undefined;
-          if (range <= 420) {
+          // Allow for the 20 m scheduler stride and a chase camera behind
+          // the player. Prefetch the remaining tiles over subsequent frames.
+          if (range <= (distance === 200 ? 260 : 420)) {
             advance(current ?? start(i, j));
             if (current) active = undefined;
           } else if (!current) pending.push({ i, j, range });
@@ -546,6 +586,7 @@ export function streets() {
       for (const [k, tile] of visible) {
         const d = dist(tile.x, tile.z, x, z);
         for (const mesh of tile.meshes) {
+          mesh.isVisible = show(mesh);
           const ground = mesh === tile.meshes[0];
           if (!ground && !reflect.has(mesh)) continue;
           const index = capture.indexOf(mesh);
@@ -553,7 +594,7 @@ export function streets() {
             if (index < 0) capture.push(mesh);
           } else if (index >= 0) capture.splice(index, 1);
         }
-        if (d < 820) continue;
+        if (d < preload + 120) continue;
         for (const mesh of tile.meshes) mesh.dispose();
         visible.delete(k);
       }

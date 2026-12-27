@@ -5,6 +5,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import {
+  actorBody,
   blend,
   color,
   loadModel,
@@ -133,7 +134,7 @@ blend(footMat);
 footMat.unlit = true;
 footMat.alpha = 0.56;
 function vehicleBody(name: string) {
-  const body = new TransformNode(name, scene);
+  const body = actorBody(name);
   const shade = new Shape()
     .flat(0, 0.043, 0, 3.61, 6.58)
     .mesh(contactMat, false, false, "contact");
@@ -690,7 +691,7 @@ function dress(
 export function person(hex = playerShirt, id = -1): Visual {
   const file =
     id < 0 ? "casual-man" : outfits[id < 18 ? id % 6 : id % outfits.length];
-  const body = new TransformNode(file, scene);
+  const body = actorBody(file);
   const { root, model } = instance(file, body);
   const older = id >= 0 && !file.endsWith("-woman") && id % 5 === 1;
   const width = id < 0 ? 1 : 0.94 + ((id * 7) % 9) * 0.034;

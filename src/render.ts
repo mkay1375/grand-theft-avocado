@@ -23,6 +23,8 @@ import { SSAO2RenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipe
 import "@babylonjs/core/Rendering/prePassRendererSceneComponent";
 import "@babylonjs/core/Rendering/geometryBufferRendererSceneComponent";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Node } from "@babylonjs/core/node";
 import { graphics } from "./graphics";
 import { horizon } from "./panorama";
 import { solar, updateSolar } from "./solar";
@@ -45,6 +47,43 @@ export const engine = new Engine(
 );
 export const scene = new Scene(engine);
 scene.useRightHandedSystem = true;
+const actorCenters = new WeakMap<Node, Vector3>();
+export function actorBody(name: string) {
+  const root = new TransformNode(name, scene);
+  actorCenters.set(root, root.position);
+  return root;
+}
+// Babylon normally tests material readiness and updates LOD records even
+// for disabled actors and unused scenery batches. Keep their meshes out of
+// that pass. Refill in scene order so enabling a batch takes effect at once.
+const candidates = { data: [] as AbstractMesh[], length: 0 };
+scene.getActiveMeshCandidates = () => {
+  let count = 0;
+  let previous: Node | undefined;
+  let outside = false;
+  // Off-camera actors still cast sun shadows on higher presets.
+  const planes = !graphics.shadowSize && scene.frustumPlanes;
+  for (const mesh of scene.meshes) {
+    if (!mesh.isEnabled() || !mesh.isVisible) continue;
+    if (planes && mesh.parent && mesh.name !== "contact") {
+      // Cull the whole rig before updating every wheel, panel and bone.
+      // Follow current parents as drivers and loose wheels can move between
+      // roots. Contact shadows can stay on the ground far below a jumper.
+      let root = mesh.parent;
+      while (root.parent) root = root.parent;
+      if (root !== previous) {
+        previous = root;
+        // Six metres covers the longest vehicle and its exhaust jets.
+        const center = actorCenters.get(root);
+        outside = !!center && planes.some((p) => p.dotCoordinate(center) < -6);
+      }
+      if (outside) continue;
+    }
+    candidates.data[count++] = mesh;
+  }
+  candidates.data.length = candidates.length = count;
+  return candidates;
+};
 scene.skipPointerMovePicking =
   scene.skipPointerDownPicking =
   scene.skipPointerUpPicking =
