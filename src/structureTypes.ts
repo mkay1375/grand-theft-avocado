@@ -33,7 +33,8 @@ export function deckLift(s: Span, t: number) {
   if (!s.lift) return 0;
   const at = Math.max(0, Math.min(1, t)) * (s.lift.length - 1);
   const i = Math.min(Math.floor(at), s.lift.length - 2);
-  return s.lift[i] + (at - i) * (s.lift[i + 1] - s.lift[i]);
+  const f = at - i;
+  return (1 - f) * s.lift[i] + f * s.lift[i + 1];
 }
 
 // Replace the original flattened links without disturbing their indices

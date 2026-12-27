@@ -88,6 +88,10 @@ const counts = {
   joins: 0,
   crossings: 0,
   groundLanes: 0,
+  streetCrossings: 0,
+  lowCenters: 0,
+  belowCarHeight: 0,
+  lowLanePairs: 0,
   entrances: 0,
   through: 0,
 };
@@ -114,6 +118,38 @@ function laneIntersection(s, f, px, pz, g) {
   };
 }
 
+// Measure the distance to a fixed ground join along the actual deck.
+// Nearby ramps on unrelated roads do not constrain this approach.
+function distancesToGrade(starts) {
+  const ends = Map.groupBy(spans, (s) => s.b);
+  const distance = new Map([[0, 0]]);
+  const queue = [0];
+  for (const id of queue)
+    for (const s of [...(starts.get(id) ?? []), ...(ends.get(id) ?? [])]) {
+      if (!raised(s)) continue;
+      const next = s.a === id ? s.b : s.a;
+      const d = distance.get(id) + spanFrame(s).length;
+      if (d >= (distance.get(next) ?? Infinity)) continue;
+      distance.set(next, d);
+      queue.push(next);
+    }
+  return distance;
+}
+
+// Specific independent through roads that previously passed through
+// the slab. These sites have room for a usable approach.
+for (const [x, z, cx, cz, minimum] of [
+  [2185, 8430, 2227, 8351.4444, 4.4], // Sayyad Shirazi
+  [-11811, 15791, -11807.714, 15814.942, 3.8], // Borujerdi
+  [-2290, 5966, -2299.169, 5942.726, 2.6], // Hemmat
+]) {
+  const deck = spans.find((s) => s.x === x && s.z === z);
+  assert(
+    deck && heightAt(deck, cx, cz) - terrain.height(cx, cz) >= minimum,
+    "Low deck at " + [cx, cz],
+  );
+}
+
 // A fitted ramp must leave at least the original usable headroom over
 // retained streets. Include offset lanes even when the two centrelines
 // would intersect just beyond the end of a short link.
@@ -133,22 +169,46 @@ function verifyGround(s, f) {
       length,
     });
     if (!intersection) continue;
+    const joins = (i, j) => (i === x && j === z) || (i === u && j === v);
+    const connected = (!s.a && joins(s.x, s.z)) || (!s.b && joins(s.u, s.v));
+    const separate = !connected && intersection(0, 0);
+    if (separate) counts.streetCrossings++;
+    let low = false;
     for (const a of [-lane(s.w), 0, lane(s.w)])
       for (const b of [-lane(w), 0, lane(w)]) {
         const p = intersection(a, b);
         if (!p) continue;
         const street = terrain.height(...p);
+        const gap = heightAt(s, ...p) - street;
+        if (separate && gap < 2.5) {
+          const center = !a && !b;
+          const distance = Math.min(
+            grade.get(s.a) + Math.hypot(p[0] - s.x, p[1] - s.z),
+            grade.get(s.b) + Math.hypot(p[0] - s.u, p[1] - s.v),
+          );
+          // The short approaches still have to meet the ground. Keep
+          // every low lane close to a fixed join and check their counts.
+          assert(
+            distance < (center ? (gap < 1.36 ? 8 : 20) : 30),
+            "Low independent crossing at " + p,
+          );
+          if (center) {
+            counts.lowCenters++;
+            if (gap < 1.36) counts.belowCarHeight++;
+          }
+          low = true;
+        }
         const before = heightAt(original, ...p) - street;
         // At a grade join the offset lines can intersect a few
         // centimetres above ground, within the pavement itself.
         if (before <= 0.05) continue;
-        const gap = heightAt(s, ...p) - street;
         assert(
           gap >= Math.min(5.3, before) - 0.001,
           "Lost street clearance at " + p + " from " + before + " to " + gap,
         );
         counts.groundLanes++;
       }
+    if (low) counts.lowLanePairs++;
   }
 }
 
@@ -211,6 +271,7 @@ function verifyCrossings(s, seen) {
 const seen = new Set();
 const cells = new Set();
 const starts = Map.groupBy(spans, (s) => s.a);
+const grade = distancesToGrade(starts);
 for (const s of spans) {
   if (raised(s)) verifyCrossings(s, seen);
   const dx = s.u - s.x,
@@ -334,6 +395,10 @@ assert(
   counts.driving > 1250000 &&
     counts.crossings >= 141 &&
     counts.groundLanes > 20700 &&
+    counts.streetCrossings >= 2027 &&
+    counts.lowCenters <= 43 &&
+    counts.belowCarHeight <= 9 &&
+    counts.lowLanePairs <= 82 &&
     counts.through > 6000 &&
     counts.entrances > 1900 &&
     counts.joins > 9000 &&

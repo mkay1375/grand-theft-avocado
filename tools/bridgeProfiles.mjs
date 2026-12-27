@@ -25,17 +25,22 @@ function crossings(links) {
       )
         continue;
       if (a.p === b.p || a.p === b.q || a.q === b.p || a.q === b.q) continue;
-      const det = a.dx * b.dz - a.dz * b.dx;
-      if (!det) continue;
-      const x = b.x - a.x,
-        z = b.z - a.z;
-      const t = (x * b.dz - z * b.dx) / det,
-        u = (x * a.dz - z * a.dx) / det;
-      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-      pairs.push({ a, b, t, u, sine: Math.abs(det) / (a.d * b.d) });
+      const hit = intersect(a, b);
+      if (hit) pairs.push({ a, b, ...hit });
     }
   }
   return pairs;
+}
+
+function intersect(a, b) {
+  const det = a.dx * b.dz - a.dz * b.dx;
+  if (!det) return;
+  const x = b.x - a.x,
+    z = b.z - a.z;
+  const t = (x * b.dz - z * b.dx) / det,
+    u = (x * a.dz - z * a.dx) / det;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return;
+  return { t, u, sine: Math.abs(det) / (a.d * b.d) };
 }
 
 export function bridgeProfiles(spans, roads, height) {
@@ -68,8 +73,9 @@ export function bridgeProfiles(spans, roads, height) {
   const ground = roads.filter((r) => !replaced(r));
   widen(links, nodes, ground);
   const points = sample(links, nodes, height);
-  protectGround(links, points, ground);
+  protectGround(links, points, ground, height, spans);
   separateCrossings(links, points);
+  raiseAboveStreets(points);
   smooth(links, points);
   for (const { s, samples } of links) {
     const lift = samples.map((p) => Math.round((p.y - p.base) * 1000) / 1000);
@@ -139,7 +145,7 @@ function sample(links, nodes, height) {
       const raw = p.base + t * (q.base - p.base);
       const fade = (!s.a ? 1 - t : !s.b ? t : 0) ** 2;
       const base = raw + fade * (height(x, z) + s.y0 + (s.y1 - s.y0) * t - raw);
-      const point = { x, z, base, join };
+      const point = { x, z, base, join, links: [e] };
       points.add(point);
       samples.push(point);
     }
@@ -165,6 +171,16 @@ function sample(links, nodes, height) {
     }
   }
   const queue = [...points].filter((p) => p.fixed);
+  // The terrain blend can steepen the first few metres beyond the
+  // abutment. Ease this peak while keeping the pavement above terrain.
+  for (const p of [...queue])
+    for (const { to, h } of p.near) {
+      if (to.join && to.base - p.base > 0.34 * h) {
+        to.floor = Math.min(to.base, height(to.x, to.z) + 0.05);
+        to.limit = Math.max(to.floor, p.base + 0.3 * h);
+        queue.push(to);
+      }
+    }
   for (const p of queue)
     for (const { to, rise } of p.near) {
       if (to.limit > p.limit + rise) {
@@ -178,7 +194,7 @@ function sample(links, nodes, height) {
 // Keep the original headroom over surface streets, including lanes
 // beside the centreline. Each sample influences a full interpolation
 // interval plus the skew at the outside of a bend.
-function protectGround(links, points, roads) {
+function protectGround(links, points, roads, height, spans) {
   const cell = (x) => Math.floor(x / 48);
   const cells = Map.groupBy(points, (p) => cell(p.x) * 10000 + cell(p.z));
   let reach = 0;
@@ -186,14 +202,20 @@ function protectGround(links, points, roads) {
     const r = s.w / 2;
     const radius = Math.hypot(r, h + maxRoadSkew * r);
     reach = Math.max(reach, radius);
-    for (const p of samples) p.radius = Math.max(p.radius ?? 0, radius);
+    for (const p of samples) {
+      p.radius = Math.max(p.radius ?? 0, radius);
+      p.edge = Math.max(p.edge ?? 0, r);
+    }
   }
-  for (const road of roads) {
-    const [x, z, u, v, w] = road;
+  for (const [x, z, u, v, w] of roads) protect(x, z, u, v, w);
+  for (const s of spans)
+    if (s.kind === "foot") protect(s.x, s.z, s.u, s.v, s.w, s);
+  function protect(x, z, u, v, w, foot) {
     const dx = u - x,
       dz = v - z,
       d = Math.hypot(dx, dz);
     const margin = w / 2 + reach;
+    const seen = new Set();
     for (
       let i = cell(Math.min(x, u) - margin);
       i <= cell(Math.max(x, u) + margin);
@@ -205,7 +227,7 @@ function protectGround(links, points, roads) {
         j++
       )
         for (const p of cells.get(i * 10000 + j) ?? []) {
-          if (p.floor === p.base) continue;
+          if (p.fixed) continue;
           // A road connected at the ramp mouth meets it at grade.
           // Keep the approach free to ease into this join.
           const join = p.join;
@@ -224,38 +246,67 @@ function protectGround(links, points, roads) {
             Math.hypot(
               Math.max(0, -along, along - d),
               Math.max(0, across - w / 2),
-            ) <= p.radius
+            ) > (foot ? p.edge + 2.5 : p.radius)
           )
-            p.floor = p.base;
+            continue;
+          if (foot) {
+            // Keep the nose and roof below nearby pedestrian decks.
+            // Stairs lose height quickly toward the lower landing.
+            const t = Math.min(1, Math.max(0, along / d));
+            const y =
+              (height(x, z) + foot.y0) * (1 - t) + (height(u, v) + foot.y1) * t;
+            if (y > p.base - 1)
+              p.obstacle = Math.min(
+                p.obstacle ?? Infinity,
+                y - (foot.name === "Steps" ? 4.5 : 2.8),
+              );
+            continue;
+          }
+          p.floor = p.base;
+          // Near-parallel shoulders only need their existing clearance.
+          // Request extra height where the two roads actually cross.
+          for (const e of p.links) {
+            if (seen.has(e)) continue;
+            seen.add(e);
+            const hit = intersect(e, { x, z, dx, dz, d });
+            if (
+              !hit ||
+              (hit.t === 0 && e.p.fixed) ||
+              (hit.t === 1 && e.q.fixed)
+            )
+              continue;
+            for (const k of zone(e, hit.t, w, hit.sine))
+              k.street = height(k.x, k.z) + 4.5;
+          }
         }
   }
 }
 
-function separateCrossings(links, points) {
-  // Cover the overlap of the two carriageways, including any short
-  // neighbouring links before and after the centreline intersection.
-  function zone(e, t, other, sine) {
-    const spread = Math.min(
-      18,
-      (other.s.w + Math.sqrt(Math.max(0, 1 - sine * sine)) * e.s.w) /
-        (2 * sine),
-    );
-    const index = Math.round((t * e.d) / e.h);
-    const p = e.samples[index];
-    const zone = new Set([p]);
-    const todo = [{ p, run: 0 }];
-    for (const { p, run } of todo) {
-      for (const { to, h } of p.near) {
-        if (zone.has(to) || run + h > spread + 2.5) continue;
-        zone.add(to);
-        todo.push({ p: to, run: run + h });
-      }
+// Cover the overlap of the two carriageways, including any short
+// neighbouring links before and after the centreline intersection.
+function zone(e, t, width, sine) {
+  const spread = Math.min(
+    18,
+    (width + Math.sqrt(Math.max(0, 1 - sine * sine)) * e.s.w) / (2 * sine),
+  );
+  const index = Math.round((t * e.d) / e.h);
+  const p = e.samples[index];
+  const zone = new Set([p]);
+  const todo = [{ p, run: 0 }];
+  for (const { p, run } of todo) {
+    for (const { to, h } of p.near) {
+      if (zone.has(to) || run + h > spread + 2.5) continue;
+      zone.add(to);
+      todo.push({ p: to, run: run + h });
     }
-    return [...zone];
   }
+  return [...zone];
+}
+
+function separateCrossings(links, points) {
   const pairs = crossings(links).map(({ a, b, t, u, sine }) => {
-    const A = zone(a, t, b, sine),
-      B = zone(b, u, a, sine);
+    const A = zone(a, t, b.s.w, sine),
+      B = zone(b, u, a.s.w, sine);
     const mean = (v) => v.reduce((sum, p) => sum + p.base, 0) / v.length;
     const room = (top, bottom) =>
       Math.min(...top.map((p) => p.limit)) -
@@ -323,6 +374,39 @@ function separateCrossings(links, points) {
     }
   }
   for (const p of points) p.y = Math.min(p.limit, p.base);
+  lift(points);
+}
+
+// Preserve the separation already needed between elevated roads. A
+// short ramp may have less than 4.5 m available above a surface road.
+// Bound the additional rise at the mouth more tightly than midway up
+// the ramp, and limit the total grade on the new approaches.
+function raiseAboveStreets(points) {
+  const limits = [...points];
+  for (const p of limits)
+    if (p.obstacle !== undefined)
+      p.limit = Math.min(p.limit, Math.max(p.y, p.obstacle));
+  for (const p of limits) {
+    for (const { to, h, rise } of p.near) {
+      const margin = h
+        ? Math.min(0.225 * h, to.base - p.base + (p.fixed ? 0.105 : 0.185) * h)
+        : rise;
+      const cap = Math.max(to.y, p.limit + margin);
+      if (to.limit > cap) {
+        to.limit = cap;
+        limits.push(to);
+      }
+    }
+  }
+  for (const p of points) {
+    if (p.street === undefined) continue;
+    p.floor = Math.max(p.floor, Math.min(p.street, p.limit));
+    p.y = Math.max(p.floor, p.y);
+  }
+  lift(points);
+}
+
+function lift(points) {
   const fit = [...points];
   for (const p of fit) {
     for (const to of p.raise) {
