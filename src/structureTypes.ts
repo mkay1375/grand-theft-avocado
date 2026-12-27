@@ -8,6 +8,12 @@ export type Span = {
   u: number;
   v: number;
   w: number;
+  // Road class before widening a through carriageway. Routing keeps
+  // the street priority it had in the original map.
+  roadWidth?: number;
+  // Vertical corrections in metres, equally spaced along the chord
+  // (including both endpoints). The original offsets stay reproducible.
+  lift?: number[];
   name: string;
   oneWay: number;
   y0: number;
@@ -18,6 +24,18 @@ export type Span = {
   a: number;
   b: number;
 };
+
+// Maximum longitudinal shift per metre of lateral offset at a road
+// join. The offline fitter reserves this extra reach over surface streets.
+export const maxRoadSkew = 0.8;
+
+export function deckLift(s: Span, t: number) {
+  if (!s.lift) return 0;
+  const at = Math.max(0, Math.min(1, t)) * (s.lift.length - 1);
+  const i = Math.min(Math.floor(at), s.lift.length - 2);
+  const f = at - i;
+  return (1 - f) * s.lift[i] + f * s.lift[i + 1];
+}
 
 // Replace the original flattened links without disturbing their indices
 // (scenery generation and old saves depend on the original ordering).

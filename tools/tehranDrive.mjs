@@ -22,6 +22,7 @@ await build({
       import { destinations } from "./atlas";
       paused=true;
       window.survey={hero,stops,thingsNear,streaming,destinations,terrain,traffic,roadsNear,
+        scene,stream,adjustQuality,camera,draw,
         get status(){return {routePending,stage,points:path.length,last:path.at(-1)}},
         visit(x,z,a){
           for(const o of actors.slice(2))enable(o,false);
@@ -183,6 +184,86 @@ try {
           /^[0-9a-f]{16}$/.test(url.searchParams.get("v")),
       ),
   );
+  // Compare the very same crossing on Medium, Auto after a slowdown,
+  // and a cold Low start. Detail can change even while parked.
+  const streets = async ([fps, seconds]) => {
+    const { scene, stream, streaming, adjustQuality } = window.survey;
+    const x = 100,
+      z = 3210;
+    await streaming.preload(x, z, 1050, new AbortController().signal);
+    for (let i = 0; i < seconds; i++) adjustQuality(fps);
+    stream(x, z, 0, true);
+    const candidates = scene.getActiveMeshCandidates();
+    const near = [];
+    let triangles = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const m = candidates.data[i];
+      if (!m.isVisible || !m.isEnabled())
+        throw Error("Inactive draw candidate");
+      if (
+        !["pavement", "asphalt_02", "road markings"].includes(m.name) &&
+        !m.name.startsWith("structure ")
+      )
+        continue;
+      triangles += m.getTotalIndices() / 3;
+      const { minimum: a, maximum: b } = m.getBoundingInfo().boundingBox;
+      // Include decks and roads owned by an adjacent cell and allow a
+      // chase camera up to 10 m behind the player.
+      if (
+        Math.hypot(
+          Math.max(a.x - x, x - b.x, 0),
+          Math.max(a.z - z, z - b.z, 0),
+        ) <= 210
+      )
+        near.push([m.name, m.getTotalIndices(), a.x, a.z]);
+    }
+    return { near: near.sort(), triangles };
+  };
+  const medium = await page.evaluate(streets, [0, 0]);
+  const autoLow = await page.evaluate(streets, [20, 3]);
+  const restored = await page.evaluate(streets, [60, 6]);
+  await page.goto(server.resolvedUrls.local[0] + "?quality=low");
+  await page.waitForFunction(() => window.survey);
+  // Look forward and back through traffic. Low should skip off-camera
+  // rigs early and still draw exactly the same meshes in both directions.
+  const skipped = await page.evaluate(() => {
+    const { scene, camera, draw, hero } = window.survey;
+    const { x, y, z } = hero.body.position;
+    const filter = scene.getActiveMeshCandidates;
+    function active() {
+      draw(x, y, z);
+      const { data, length } = scene.getActiveMeshes();
+      return data
+        .slice(0, length)
+        .map((m) => m.uniqueId)
+        .sort()
+        .join(",");
+    }
+    let skipped = 0;
+    for (const side of [1, -1]) {
+      camera.position.set(x, y + 2.7, z + side * 7);
+      camera.setTarget(hero.body.position);
+      const actual = active();
+      skipped +=
+        scene.meshes.filter((m) => m.isEnabled() && m.isVisible).length -
+        filter().length;
+      scene.getActiveMeshCandidates = () => ({
+        data: scene.meshes,
+        length: scene.meshes.length,
+      });
+      if (active() !== actual) throw Error("Actor missing from view");
+      scene.getActiveMeshCandidates = filter;
+    }
+    return skipped;
+  });
+  assert(skipped > 0, "Off-camera rigs should skip per-mesh updates");
+  const low = await page.evaluate(streets, [0, 0]);
+  assert(medium.near.some(([name]) => name.startsWith("structure ")));
+  for (const result of [autoLow, low]) {
+    assert.deepEqual(result.near, medium.near);
+    assert(result.triangles < medium.triangles * 0.8);
+  }
+  assert(restored.triangles >= medium.triangles);
   assert.deepEqual(errors, []);
   console.log("Tehran driving, slopes and routes passed", stats);
 } finally {

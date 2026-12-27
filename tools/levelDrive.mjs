@@ -47,6 +47,15 @@ const server = await createServer({
           } else keys.add("KeyW");
           step(1/60);
         },
+        launch(speed) {
+          const o=hero;
+          o.rb.setLinvel(vec(-sin(o.a)*speed,-cos(o.a)*speed),true);
+        },
+        coast(){
+          step(1/60);
+          const v=hero.rb.linvel();
+          return Math.hypot(v.x,v.z);
+        },
         draw(){
           const o=driver??player;
           look=o.a;
@@ -126,6 +135,100 @@ try {
   assert(transition.jump < 0.25 && transition.offset > 5);
   const bridge = await shot("sadr-ascent");
   assert.equal(bridge.kind, "bridge");
+
+  // Load the real scenery as well as the structure colliders. Launch
+  // once at 112 km/h and coast so the test cannot mask a snag by setting
+  // a fresh velocity on every tick. Include a merge, two stacked crossings
+  // in both directions, a ground entrance and an exit at lane width.
+  for (const [x, z, offset, run, entry = false, exit = false] of [
+    [2185, 8430, 4, 108],
+    [-418, 2892, 4, 49],
+    [1526, 1860, 4, 79],
+    [-4382, 2948, -2.5, 38],
+    [-4362, 2920, 4, 62, false, true],
+    [-1987, 5912, 4, 95],
+    [-1948, 5868, 2.5, 41],
+    [5097, 2101, -4, 22, true],
+  ]) {
+    const result = await page.evaluate(
+      async ([x, z, offset, run, entry, exit]) => {
+        const m = window.levels,
+          o = m.hero;
+        const s = m.spans.find((s) => s.x === x && s.z === z);
+        const d = Math.hypot(s.u - x, s.v - z),
+          dx = (s.u - x) / d,
+          dz = (s.v - z) / d;
+        const pad = entry ? -3 : 0.1;
+        await m.start(
+          x + pad * dx + offset * dz,
+          z + pad * dz - offset * dx,
+          Math.atan2(-dx, -dz),
+          entry ? undefined : s,
+        );
+        const hp = o.hp,
+          tx = o.x,
+          tz = o.z;
+        let loss = 0,
+          last = 31,
+          jump = 0;
+        m.launch(last);
+        for (let i = 0; i < 270 && Math.hypot(o.x - tx, o.z - tz) < run; i++) {
+          const y = o.body.position.y,
+            speed = m.coast();
+          const span = o.road.span;
+          const travel = Math.hypot(o.x - tx, o.z - tz);
+          if (
+            span
+              ? span.name !== s.name
+              : !((entry && travel < 4) || (exit && travel > 54))
+          )
+            throw Error("Lost " + s.name + " at " + [o.x, o.z]);
+          loss = Math.max(loss, last - speed);
+          jump = Math.max(jump, Math.abs(y - o.body.position.y));
+          last = speed;
+        }
+        return {
+          loss,
+          jump,
+          damage: hp - o.hp,
+          covered: Math.hypot(o.x - tx, o.z - tz),
+          ground: !o.road.span,
+        };
+      },
+      [x, z, offset, run, entry, exit],
+    );
+    assert(
+      result.covered >= run &&
+        result.loss < 0.16 &&
+        result.damage === 0 &&
+        result.jump < 0.25 &&
+        result.ground === exit,
+      JSON.stringify({ x, z, ...result }),
+    );
+    if (x === 1526) await shot("sadr-outer-lane");
+  }
+  // Pass below the widened ramp over Sayyad Shirazi. A shallow
+  // crossing can cover one outer lane several metres before the next.
+  await page.evaluate(async () => {
+    const m = window.levels,
+      car = m.hero;
+    for (const x of [2223, 2227, 2231]) {
+      await m.start(x, 8364, 0);
+      const hp = car.hp;
+      let speed = 31;
+      m.launch(speed);
+      for (let i = 0; i < 100 && car.z > 8332; i++) {
+        const next = m.coast();
+        if (car.road.span || speed - next > 0.16 || car.hp !== hp)
+          throw Error("Blocked under Sayyad Shirazi ramp at " + [car.x, car.z]);
+        speed = next;
+      }
+      if (car.z > 8332) throw Error("Stopped short under Sayyad Shirazi ramp");
+    }
+  });
+  console.log(
+    "Clear high-speed passage on Sadr, Ebrahimzadeh, Hashemi, Hemmat, Gandhi and Sayyad Shirazi",
+  );
 
   // Leave and re-enter a parked car on a deck and inside a tunnel. Driving
   // on a lower street at the same X/Z must still use its own elevation.

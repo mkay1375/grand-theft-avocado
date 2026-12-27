@@ -70,7 +70,8 @@ export function roadGraph(roads: Road[], bounds: number[], spans: Span[] = []) {
   }
   for (const [x, z, u, v, w, , oneWay] of roads) link(x, z, u, v, w, oneWay);
   for (const s of spans)
-    if (s.kind !== "foot") link(s.x, s.z, s.u, s.v, s.w, s.oneWay, s);
+    if (s.kind !== "foot")
+      link(s.x, s.z, s.u, s.v, s.roadWidth ?? s.w, s.oneWay, s);
   nodes.clear();
   if (!network.length) throw Error("No roads in the playable district");
 

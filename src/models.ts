@@ -5,6 +5,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import {
+  actorBody,
   blend,
   color,
   loadModel,
@@ -19,6 +20,7 @@ import { coupeTrim, reverseLights, patrolTrim, taxiTrim } from "./carTrim";
 import { carPaint, paintUVs } from "./carPaint";
 import { plate, contact } from "./art";
 import { suspension } from "./suspension";
+import { Rollover } from "./rollover";
 import { detail } from "./districts";
 import { solar } from "./solar";
 import { clamp } from "./city";
@@ -50,6 +52,7 @@ export type Visual = {
   restoreWheels?: () => void;
   resetSuspension?: () => void;
   suspension?: ReturnType<typeof suspension>;
+  rollover?: Rollover;
   model: string;
   animate: (pose: Pose) => void;
 };
@@ -65,6 +68,17 @@ const types = [
   ["saloon", "SEPEHR", 0.94, 1, 0.94, 1490, 129, 8.9],
   ["rear-engine-sports-coupe", "AZAR GT", 1, 1, 1, 1450, 315, 11.4],
 ] as const;
+// Model roof heights in metres before each variant's vertical scale.
+const roof: Record<(typeof types)[number][0], number> = {
+  saloon: 1.5,
+  hatch: 1.5,
+  classic: 1.47,
+  sport: 1.45,
+  compact: 1.55,
+  pickup: 1.9,
+  suv: 1.85,
+  "rear-engine-sports-coupe": 1.26,
+};
 const outfits = [
   "casual-woman",
   "business-man",
@@ -120,7 +134,7 @@ blend(footMat);
 footMat.unlit = true;
 footMat.alpha = 0.56;
 function vehicleBody(name: string) {
-  const body = new TransformNode(name, scene);
+  const body = actorBody(name);
   const shade = new Shape()
     .flat(0, 0.043, 0, 3.61, 6.58)
     .mesh(contactMat, false, false, "contact");
@@ -203,8 +217,10 @@ export function car(hex: string, index = 8, police = false): Visual {
   const [file, name, sx, sy, sz, mass, power, grip] = types[index];
   const [tx, ty, tz] = tailpipes[file];
   const { body, shade } = vehicleBody(name),
+    frame = new TransformNode("rollover", scene),
     chassis = new TransformNode("suspension", scene);
-  chassis.parent = body;
+  frame.parent = body;
+  chassis.parent = frame;
   const { root } = instance(file, chassis);
   root.scaling.set(sx, sy, sz);
   const nodes = root.getChildTransformNodes();
@@ -214,7 +230,7 @@ export function car(hex: string, index = 8, police = false): Visual {
     .map((wheel) => {
       const level = levels.indexOf(wheel.parent as TransformNode);
       const pivot = new TransformNode("axle", scene);
-      pivot.parent = body;
+      pivot.parent = frame;
       pivot.position.set(
         -wheel.position.x * sx,
         wheel.position.y * sy,
@@ -317,7 +333,18 @@ export function car(hex: string, index = 8, police = false): Visual {
     shade.visibility = coverage * (1 - 0.83 * spread);
   }
   const road = new RoadSurface();
-  const ride = suspension(body, chassis, wheels, road.height, projectShadow);
+  const halfTrack = Math.max(
+    ...wheels.map((w) => Math.abs(w.pivot.position.x)),
+  );
+  const rollover = new Rollover(frame, halfTrack + 0.16, (roof[file] * sy) / 2);
+  const ride = suspension(
+    body,
+    chassis,
+    wheels,
+    road.height,
+    projectShadow,
+    rollover,
+  );
   let previous = 0,
     lastLevel = -2;
   const loose: {
@@ -405,6 +432,7 @@ export function car(hex: string, index = 8, police = false): Visual {
       projectShadow(0);
     },
     suspension: ride,
+    rollover,
     model: police ? "PATROL" : name,
     animate({
       time,
@@ -436,7 +464,7 @@ export function car(hex: string, index = 8, police = false): Visual {
         const { x } = w.pivot.position;
         const along = 1 + x * curvature;
         const across = w.front ? wheelbase * curvature : 0;
-        if (w.front || !handbrake)
+        if (!rollover.active && (w.front || !handbrake))
           w.spin -= (v * dt * Math.hypot(along, across)) / w.radius;
         if (w.level === level)
           w.pivot.rotation.set(w.spin, Math.atan2(across, along), 0);
@@ -452,7 +480,7 @@ export function car(hex: string, index = 8, police = false): Visual {
         brake ? 0.065 : 0.003 + 0.012 * tail,
         0.002,
       );
-      reverse.setEnabled(!!occupant && v < -0.1);
+      reverse.setEnabled(!!occupant && !rollover.active && v < -0.1);
       blink.forEach((lamp, i) =>
         lamp.setEnabled(Math.sin(time * 16) > 0 === (i === 0)),
       );
@@ -663,7 +691,7 @@ function dress(
 export function person(hex = playerShirt, id = -1): Visual {
   const file =
     id < 0 ? "casual-man" : outfits[id < 18 ? id % 6 : id % outfits.length];
-  const body = new TransformNode(file, scene);
+  const body = actorBody(file);
   const { root, model } = instance(file, body);
   const older = id >= 0 && !file.endsWith("-woman") && id % 5 === 1;
   const width = id < 0 ? 1 : 0.94 + ((id * 7) % 9) * 0.034;

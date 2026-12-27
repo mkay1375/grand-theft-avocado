@@ -7,8 +7,11 @@ import { blend, mapped, surface } from "./render";
 import { roadSigns, routeSign, tunnelLining } from "./structureArt";
 import {
   openSide,
+  heightAt,
+  distanceToSpan,
   panelLimits,
   piers,
+  spanFrame,
   spanHeight,
   spansNear,
   trench,
@@ -55,51 +58,7 @@ function beam(
 }
 
 function frame(s: Span) {
-  const length = Math.hypot(s.u - s.x, s.v - s.z);
-  const dx = (s.u - s.x) / length,
-    dz = (s.v - s.z) / length;
-  const r = s.w / 2;
-  // The ends of two adjoining decks share the bisector of their tangents.
-  // A simple lateral offset would leave triangular holes on outside bends.
-  function join(end: boolean) {
-    const key = end ? s.b : s.a;
-    const others = key
-      ? spansNear(end ? s.u : s.x, end ? s.v : s.z, 1).filter(
-          (o) => o !== s && (o.a === key || o.b === key),
-        )
-      : [];
-    let skew = 0,
-      best = s.kind === "foot" ? -0.48 : 0,
-      scale = 1;
-    for (const o of others) {
-      const n = Math.hypot(o.u - o.x, o.v - o.z);
-      const k = (end === (o.a === key) ? 1 : -1) / n;
-      const x = (o.u - o.x) * k,
-        z = (o.v - o.z) * k;
-      const dot = x * dx + z * dz;
-      if (dot <= best) continue;
-      best = dot;
-      const limit = Math.min(
-        s.kind === "foot" ? 1.62 : 0.8,
-        (0.8 * Math.min(n, length)) / Math.max(s.w, o.w),
-      );
-      skew = clamp((z * dx - x * dz) / (1 + dot), -limit, limit);
-      scale = others.length === 1 ? (o.w + s.w) / (2 * s.w) : 1;
-    }
-    return { skew, scale, portal: !others.some((o) => o.kind === "tunnel") };
-  }
-  const start = join(false),
-    end = join(true);
-  function p(d: number, offset: number, h = 0): Point {
-    const t = d / length;
-    const j = offset * ((1 - t) * start.scale + t * end.scale);
-    const i = d + j * ((1 - t) * start.skew + t * end.skew);
-    return [
-      s.x + dx * i + dz * j,
-      spanHeight(s, t, offset) + h,
-      s.z + dz * i - dx * j,
-    ];
-  }
+  const { p, length, dx, dz, start, end, r } = spanFrame(s);
   // Extrude one edge of a cross-section. Reversing the travel direction
   // mirrors the profile to the other verge without flipping its normals.
   function strip(
@@ -997,10 +956,23 @@ function addSpan(s: Span, g: Geometry) {
   carriageway(s, g, f);
   if (s.kind === "tunnel") return tunnel(s, g, f);
   bridge(s, g, f);
+  // A lower carriageway may pass under another deck. Keep upper
+  // traffic clear of the lower lamps and sign frames.
+  function overhead(d: number, offset: number, radius: number) {
+    const [x, y, z] = f.p(d, offset);
+    return spansNear(x, z, radius + 7).some((o) => {
+      if (o === s || distanceToSpan(o, x, z) > o.w / 2 + radius) return false;
+      const above = heightAt(o, x, z) - y;
+      return above > 1 && above < 9.5;
+    });
+  }
   const id = routeSign(s.name);
   if (id >= 0 && s.kind === "bridge" && s.w >= 10)
     f.repeat(230, (d) => {
-      if (!sides.some((side) => openSide(s, d / f.length, side)))
+      if (
+        !sides.some((side) => openSide(s, d / f.length, side)) &&
+        !overhead(d, 0, f.r)
+      )
         gantry(s, g, f, d, id);
     });
   f.repeat(34, (d, n) => {
@@ -1008,6 +980,7 @@ function addSpan(s: Span, g: Geometry) {
     const t = d / f.length;
     if (
       !openSide(s, t, side) &&
+      !overhead(d, side * (f.r - 1.5), 1.8) &&
       !(trench(s) && panelLimits(s, t, side).covered)
     )
       lamp(g, f, d, side);

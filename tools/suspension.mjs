@@ -6,6 +6,8 @@ import {
   Vector3,
 } from "@babylonjs/core/Maths/math.vector.js";
 import { suspension } from "../src/suspension.ts";
+import { Airtime } from "../src/airtime.ts";
+import { Rollover } from "../src/rollover.ts";
 import { heightField } from "../src/terrain.ts";
 
 const terrain = heightField(readFileSync("public/terrain.bin").buffer);
@@ -125,10 +127,20 @@ function traverse(speed, sign, grade = 0, bank = 0, distance = 110) {
     grade * Math.max(0, -z - 12) +
     bank * x * Math.min(1, Math.max(0, (-z - 6) / 5));
   let reads = 0;
-  const rig = suspension(body, chassis, wheels, (x, z) => {
-    reads++;
-    return height(x, z);
-  });
+  const pivot = node();
+  const roll = new Rollover(pivot, 0.945, 0.63);
+  const meter = new Airtime();
+  const rig = suspension(
+    body,
+    chassis,
+    wheels,
+    (x, z) => {
+      reads++;
+      return height(x, z);
+    },
+    undefined,
+    roll,
+  );
   const air = [],
     landings = [];
   let launches = 0,
@@ -136,7 +148,7 @@ function traverse(speed, sign, grade = 0, bank = 0, distance = 110) {
     peak = 0;
   const response = [],
     impacts = [],
-    bounce = [];
+    payouts = [];
   let first;
   rig.setTyreImpact((x, y, z) => {
     impacts.push({ x, axle: Math.sign(z - body.position.z) });
@@ -156,6 +168,8 @@ function traverse(speed, sign, grade = 0, bank = 0, distance = 110) {
     rig.update(1 / 60, 0, 0, i % 2);
     assert.equal(reads, 4);
     assert(body.position.y >= floor);
+    const payout = meter.step(1 / 60, rig.airborne);
+    if (payout) payouts.push(payout);
     if (rig.landing) {
       assert(
         wasAirborne && !rig.airborne && rig.landing > 0 && rig.landing <= 1,
@@ -165,7 +179,9 @@ function traverse(speed, sign, grade = 0, bank = 0, distance = 110) {
         chassis.position.y < -0.002,
         "Delayed compression at first contact",
       );
-      assert(rig.traction > 0 && rig.traction <= impacts.length / 4);
+      assert(
+        (rig.traction > 0 || roll.active) && rig.traction <= impacts.length / 4,
+      );
       assert.equal(rig.cameraOffset(0), chassis.position.y);
       first = {
         touches: impacts.length,
@@ -175,13 +191,8 @@ function traverse(speed, sign, grade = 0, bank = 0, distance = 110) {
     }
     if (rig.airborne) {
       assert.equal(rig.traction, 0);
-      if (!rig.jumping) {
-        assert.equal(landings.length, 1);
-        bounce.push(rig.clearance);
-      } else {
-        if (!wasAirborne) launches++;
-        air.push(body.position.y);
-      }
+      if (!wasAirborne) launches++;
+      air.push(body.position.y);
       peak = Math.max(peak, rig.clearance);
       for (const w of wheels.filter((w) => w.level === i % 2))
         assert(Math.abs(w.pivot.position.y - w.radius + 0.055) < 1e-8);
@@ -190,7 +201,7 @@ function traverse(speed, sign, grade = 0, bank = 0, distance = 110) {
       if (!rig.clearance) response.push(chassis.position.y);
     }
   }
-  assert.equal(rig.traction, 1);
+  assert.equal(rig.traction, roll.active ? 0 : 1);
   assert.equal(rig.cameraOffset(0), 0);
   assert.equal(rig.clearance, 0);
   assert(!rig.airborne);
@@ -216,7 +227,9 @@ function traverse(speed, sign, grade = 0, bank = 0, distance = 110) {
     response,
     first,
     impacts,
-    bounce,
+    payouts,
+    air,
+    roll,
   };
 }
 assert.equal(traverse(11, 1).launches, 0, "Slow car left the road");
@@ -231,7 +244,7 @@ for (const { response, compression } of [short, fast]) {
   const bottom = response.indexOf(-compression);
   assert(bottom >= 2 && bottom <= 6, "Springs bottomed out abruptly");
   const rebound = Math.max(...response);
-  assert(rebound > 0.003 && rebound < compression / 4, "Uncontrolled rebound");
+  assert(rebound < 0.001, "Uncontrolled rebound");
   assert(
     response.slice(36).every((y) => Math.abs(y) < 0.002),
     "Cabin kept bouncing",
@@ -250,10 +263,22 @@ const uphill = traverse(28, 1, 0.16);
 assert.equal(uphill.peak, short.peak);
 assert.equal(uphill.impacts[0].axle, -1);
 assert(uphill.force > short.force && uphill.compression > short.compression);
-assert.equal(fast.bounce.length, 0);
-const hard = traverse(50, 1, 0, 0, 180);
-assert(hard.bounce.length > 0 && hard.bounce.length < 12);
-assert(Math.max(...hard.bounce) < 0.09);
+for (const speed of [42, 50, 60, 65]) {
+  const hard = traverse(speed, 1, 0, 0, 265);
+  assert.equal(hard.launches, 1, "Springs launched the car twice");
+  assert.deepEqual(hard.payouts, [Math.floor(hard.air.length / 6) * 20_000]);
+  assert(!hard.roll.active);
+  assert(Math.max(...hard.response) < 0.002, "Cabin bounced above rest");
+}
+// A steep crossfall can trip one side on a hard landing. Mirroring the
+// road reverses the moment while still producing one landing and payout.
+for (const side of [-1, 1]) {
+  const banked = traverse(50, 1, 0, side * 0.2, 320);
+  assert.equal(banked.roll.angle, (side * Math.PI) / 2);
+  assert(banked.roll.resting);
+  assert.equal(banked.launches, 1);
+  assert.equal(banked.payouts.length, 1);
+}
 console.log(
-  "Tyre contact, landing loads, grip, rebound, interpolation and reset passed",
+  "Tyre contact, landing loads, grip, settling, interpolation and reset passed",
 );

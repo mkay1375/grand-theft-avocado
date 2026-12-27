@@ -3,12 +3,13 @@ import { preview } from "vite";
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
 
-// node tools/drive.mjs [--mobile] [--quality low] [--build dist] [--compare releases/sadr-before/dist]
+// node tools/drive.mjs [--mobile] [--cpu-rate 4] [--quality low] [--build dist] [--compare releases/sadr-before/dist]
 // Compare production builds on the same GPU. No fixed FPS requirement on CI.
 const { values } = parseArgs({
   options: {
     build: { type: "string", default: "dist" },
     mobile: { type: "boolean" },
+    "cpu-rate": { type: "string", default: "1" },
     quality: { type: "string" },
     compare: { type: "string" },
     cycle: { type: "boolean" },
@@ -21,6 +22,10 @@ if (
   !["auto", "low", "medium", "high"].includes(values.quality)
 )
   throw new Error("--quality must be auto, low, medium or high");
+
+const cpuRate = Number(values["cpu-rate"]);
+if (!Number.isFinite(cpuRate) || cpuRate < 1)
+  throw new Error("--cpu-rate must be a slowdown factor of at least 1");
 
 async function measure(browser, url, night) {
   // A fresh context keeps each launch independent of caches and saved damage.
@@ -56,6 +61,11 @@ async function measure(browser, url, night) {
     await page.waitForSelector("#model:not(:empty)");
     const ready = Math.round(performance.now() - start);
     await page.waitForTimeout(2200);
+    // Slow the renderer only during the drive. Loading and the initial
+    // traffic spawn should have the same warmup window for both builds.
+    const session = await page.context().newCDPSession(page);
+    if (cpuRate > 1)
+      await session.send("Emulation.setCPUThrottlingRate", { rate: cpuRate });
     await page.keyboard.down("w");
     const stats = await page.evaluate(async () => {
       const gl = document.querySelector("#game").getContext("webgl2");
@@ -93,7 +103,6 @@ async function measure(browser, url, night) {
     assert.deepEqual(errors, []);
     assert(stats.maxKmh > 30);
     // Snapshot V8 usage after timing. Excludes GPU memory and native allocations.
-    const session = await page.context().newCDPSession(page);
     const { usedSize } = await session.send("Runtime.getHeapUsage");
     const jsHeapMiB = Math.round((usedSize / 1024 ** 2) * 10) / 10;
     const { initialMB, totalMB, earlyArt, coarse } = await page.evaluate(() => {
@@ -126,6 +135,7 @@ async function measure(browser, url, night) {
     assert.deepEqual(earlyArt, [], "District finishes must not delay startup");
     return {
       requestedQuality: values.quality ?? "default",
+      cpuRate,
       ready,
       initialMB,
       totalMB,

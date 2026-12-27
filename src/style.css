@@ -624,7 +624,7 @@ kbd:first-child {
   display: none;
 }
 @media (max-width: 1000px), (max-height: 560px) {
-  #controls {
+  #controls:not([data-mode="flip"]) {
     bottom: 12px;
     font-size: 0;
     gap: 0;
@@ -633,7 +633,7 @@ kbd:first-child {
   #controls kbd:not(:last-of-type) {
     display: none;
   }
-  #controls:after {
+  #controls:not([data-mode="flip"]):after {
     content: "Controls";
     font-size: 12px;
     margin: 5px;

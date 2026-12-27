@@ -211,3 +211,20 @@ export function footbridges(ways, roads, spans, height, id, emit) {
     index(p.x, p.z, landing.x, landing.z, 2.4, spans.at(-1));
   }
 }
+
+// Four generated flights descend through the outer lanes on the raised
+// carriageways. Continue them farther down the verge or rotate toward
+// open pavement, keeping the upper landing, deck and walking link intact.
+export function clearLandings(spans) {
+  const moves = new Map([
+    ["-7264,18144,-7277,18141", [-7276, 18137]],
+    ["2191,24361,2201,24384", [2176, 24384]],
+    ["-357,11461,-358,11434", [-358, 11419]],
+    ["-333,11460,-332,11487", [-332, 11503]],
+  ]);
+  for (const s of spans) {
+    if (s.kind !== "foot" || s.name !== "Steps") continue;
+    const landing = moves.get([s.x, s.z, s.u, s.v].join());
+    if (landing) [s.u, s.v] = landing;
+  }
+}
