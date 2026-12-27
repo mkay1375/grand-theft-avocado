@@ -278,7 +278,7 @@ function rollCollider(o: Actor) {
   const angle = o.rollover!.angle;
   const { width, height, centre } = carBox;
   const support = width * Math.abs(sin(angle)) + height * Math.abs(cos(angle));
-  const rise = Math.max(0, support - height - o.suspension!.clearance);
+  const rise = Math.max(0, support - height - o.suspension!.supportGap);
   o.c.setRotationWrtParent({
     x: 0,
     y: 0,
@@ -880,7 +880,9 @@ function groundSpeed(o: Actor) {
 }
 function canFlip(o: Actor) {
   return (
-    !!o.rollover?.resting && !o.suspension?.clearance && groundSpeed(o) < 0.05
+    !!o.rollover?.resting &&
+    o.suspension?.supportGap === 0 &&
+    groundSpeed(o) < 0.05
   );
 }
 function enter() {
@@ -902,7 +904,11 @@ function enter() {
         )
       )
         return message("No room to flip · Recover from Pause");
-      place(o, o.x, o.z, o.a, o.road.span);
+      o.v = 0;
+      o.rb.setLinvel(vec(0, 0), true);
+      o.suspension!.rightCar();
+      rollCollider(o);
+      o.motion.remember(o.body);
       lastHud = 0;
       return;
     }

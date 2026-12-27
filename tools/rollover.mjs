@@ -73,6 +73,31 @@ const server = await createServer({
             hud(hero);
             return this.state();
           },
+          roof() {
+            this.reset();
+            // Jump from the Shariati crest onto a collider above the street,
+            // then stop and take the same side impact as the wall test.
+            const a=Math.atan2(-5,71);
+            place(hero,-12,326,a);
+            loadPhysics(hero.x,hero.z);
+            const roof=world.createCollider(
+              R.ColliderDesc.cuboid(3,0.1,5).setTranslation(-10,-13.05,280)
+            );
+            hero.rb.setLinvel(vec(-43*sin(a),-43*cos(a)),true);
+            for(let i=0;i<110;i++){
+              step(dt);
+              if (hero.z < 286 && !hero.suspension.airborne && hero.suspension.clearance > 0.06) break;
+            }
+            const height=hero.body.position.y;
+            hero.rb.setLinvel(vec(0,0), true);
+            hero.rollover.impact(14);
+            const resting=this.advance(180);
+            enter();
+            const upright=this.advance(30);
+            world.removeCollider(roof,false);
+            const road=this.advance(60);
+            return {height,resting,upright,road};
+          },
           blocked() {
             this.start(30,0.7);
             this.advance(350);
@@ -258,6 +283,23 @@ try {
     assert(after.traction === 1 && !after.angle && !after.roll && !after.flip);
     assert(after.collider < 1e-6 && Math.abs(after.lift - 0.71) < 1e-6);
   }
+  const roof = await page.evaluate(() => window.testRoll.roof());
+  assert(
+    roof.resting.flip && roof.resting.angle === Math.PI / 2,
+    JSON.stringify(roof),
+  );
+  assert(Math.abs(roof.resting.y - roof.height) < 0.002);
+  assert(Math.abs(roof.resting.lift - 1.03) < 1e-5);
+  assert(Math.abs(roof.upright.y - roof.height) < 0.002);
+  assert(
+    roof.upright.driver &&
+      !roof.upright.angle &&
+      !roof.upright.air &&
+      roof.upright.traction === 1,
+  );
+  assert.equal(roof.upright.x, roof.resting.x);
+  assert.equal(roof.upright.z, roof.resting.z);
+  assert(roof.road.y < roof.height - 0.05 && !roof.road.air);
   const space = await page.evaluate(() => window.testRoll.blocked());
   assert(
     space.before.flip && space.blocked.flip && !space.after.angle,
@@ -283,7 +325,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Head-on, glancing, side, roof, full rotation, touch and keyboard recovery passed",
+    "Impact, full rotation, keyboard, touch and rooftop recovery passed",
   );
 } finally {
   await browser?.close();

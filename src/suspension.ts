@@ -154,6 +154,7 @@ export function suspension(
     pitch = new Spring(),
     roll = new Spring();
   let clearance = 0,
+    supportGap = 0,
     previousClearance = 0,
     roadPitch = 0,
     roadRoll = 0,
@@ -300,6 +301,9 @@ export function suspension(
     roadRoll = r;
     previousClearance = ready ? clearance : 0;
     clearance = flight.y - y;
+    // Keep the height above the street for interpolation and shadows.
+    // A roof caught by the vertical sweep is itself the support surface.
+    supportGap = flight.onObstacle ? 0 : clearance;
     const supported = !flight.aboveRoad || flight.onObstacle;
     let contacts = 4;
     if (flight.aboveRoad) {
@@ -372,7 +376,7 @@ export function suspension(
       }
       // The dampers dissipate landing energy within the available travel.
       // Spring extension never writes an upward velocity into free flight.
-      rollover?.step(dt, flight.onObstacle ? 0 : clearance, roadRoll);
+      rollover?.step(dt, supportGap, flight.onObstacle ? 0 : roadRoll);
       if (rollover?.active) {
         traction = 0;
         if (supported) current.fill(0);
@@ -394,6 +398,16 @@ export function suspension(
     update,
     reset,
     present,
+    rightCar() {
+      // Re-seat the wheels on a road. On an obstacle the tyres are already
+      // level, and the next sweep must start at the current support height.
+      if (!flight.onObstacle) return reset();
+      rollover?.reset();
+      traction = 1;
+    },
+    get supportGap() {
+      return supportGap;
+    },
     setSweep(sweep: VerticalSweep) {
       flight.sweep = sweep;
     },
