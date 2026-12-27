@@ -177,6 +177,8 @@ type Actor = Visual & {
   age: number;
   fade?: ReturnType<typeof actorFade>;
 };
+// Rapier cuboids use half extents in metres.
+const carBox = { width: 1, height: 0.68, length: 2.25, centre: 0.71 };
 const actors: Actor[] = [],
   wrecks = new Set<Actor>(),
   hits = new Map<number, Actor | Thing>();
@@ -198,14 +200,21 @@ function spawn(
       .setCcdEnabled(true),
   );
   const shape = auto
-    ? R.ColliderDesc.cuboid(1, 0.68, 2.25).setTranslation(0, 0.71, 0)
+    ? R.ColliderDesc.cuboid(
+        carBox.width,
+        carBox.height,
+        carBox.length,
+      ).setTranslation(0, carBox.centre, 0)
     : R.ColliderDesc.capsule(0.57, 0.3).setTranslation(0, 0.87, 0);
   // A pedestrian can already be touching a stopped car when it starts
   // moving. Request actual pushes too, not just the first contact.
-  const forces = !auto && ai ? R.ActiveEvents.CONTACT_FORCE_EVENTS : 0;
+  const forces = auto || ai ? R.ActiveEvents.CONTACT_FORCE_EVENTS : 0;
+  const mass = model.handling?.mass ?? 78;
   const c = world.createCollider(
     shape
-      .setMass(model.handling?.mass ?? 78)
+      .setMass(mass)
+      // Ignore routine car contacts below 2 m/s of impulse per step.
+      .setContactForceEventThreshold(auto ? (2 * mass) / world.timestep : 0)
       .setFriction(0.3)
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | forces),
     rb,
@@ -263,6 +272,21 @@ function spawn(
   hits.set(c.handle, actor);
   return actor;
 }
+// Rapier owns the horizontal collision response. Rotate its box about the
+// centre like the visible rig, allowing for the edge now supporting its weight.
+function rollCollider(o: Actor) {
+  const angle = o.rollover!.angle;
+  const { width, height, centre } = carBox;
+  const support = width * Math.abs(sin(angle)) + height * Math.abs(cos(angle));
+  const rise = Math.max(0, support - height - o.suspension!.clearance);
+  o.c.setRotationWrtParent({
+    x: 0,
+    y: 0,
+    z: sin(angle / 2),
+    w: cos(angle / 2),
+  });
+  o.c.setTranslationWrtParent(vec(0, 0, centre + rise));
+}
 function carFits(x: number, z: number) {
   // New colliders enter the Rapier query index on the next physics step.
   // Check the source lots when seeding or recycling traffic in this tick.
@@ -306,6 +330,7 @@ function place(o: Actor, x: number, z: number, a: number, span?: Span) {
     o.body.rotation.z = slope.roll;
   }
   o.resetSuspension?.();
+  if (o.rollover) rollCollider(o);
   o.motion.remember(o.body);
   o.rb.setTranslation(vec(x, z, y), true);
   o.rb.setRotation(up(a), true);
@@ -717,7 +742,7 @@ function updateAudio(f: Actor) {
       street,
     });
   }
-  if (driver && !failed)
+  if (driver && !failed && !driver.rollover?.active)
     mix.drive(Math.abs(f.v), f.handling!.power, underPower, tyreSlip);
   else mix.drive(0, 0, false, 0);
   mix.nitro(nitro.active && !muted);
@@ -849,11 +874,39 @@ async function travelTo(target: Destination, signal: AbortSignal) {
   setWaypoint();
   message(target.road ?? "Arrived near waypoint");
 }
+function groundSpeed(o: Actor) {
+  const v = o.rb.linvel();
+  return Math.hypot(v.x, v.z);
+}
+function canFlip(o: Actor) {
+  return (
+    !!o.rollover?.resting && !o.suspension?.clearance && groundSpeed(o) < 0.05
+  );
+}
 function enter() {
   followYaw = followPitch = 0;
   if (driver) {
     const o = driver;
-    if (o.suspension?.airborne || Math.abs(o.v) > 9) {
+    if (o.rollover?.active) {
+      if (!canFlip(o)) return message("Wait for the car to stop");
+      // Right the existing car on the same surface, preserving damage,
+      // money and wanted level. Test its upright volume first.
+      if (
+        world.intersectionWithShape(
+          vec(o.x, o.z, o.body.position.y + carBox.centre),
+          up(o.a),
+          o.c.shape,
+          R.QueryFilterFlags.EXCLUDE_SENSORS,
+          undefined,
+          o.c,
+        )
+      )
+        return message("No room to flip · Recover from Pause");
+      place(o, o.x, o.z, o.a, o.road.span);
+      lastHud = 0;
+      return;
+    }
+    if (o.suspension?.airborne || groundSpeed(o) > 9) {
       message(
         o.suspension?.airborne ? "Wait for landing" : "Slow down to exit",
       );
@@ -900,7 +953,7 @@ function enter() {
           p.active &&
           p.hp > 0 &&
           p.chassis &&
-          !p.suspension?.airborne &&
+          !p.suspension?.unloaded &&
           dist(p.x, p.z, player.x, player.z) < 4.4 &&
           sameLevel(player, p) &&
           inside(p.x, p.z) &&
@@ -1412,7 +1465,12 @@ function drive(o: Actor, dt: number) {
   // Rotate momentum into the new body frame before applying lateral grip.
   const across = side * cos(turn) + f * sin(turn);
   f = f * cos(turn) - side * sin(turn);
-  side = across * Math.exp(-dt * traction * (hand ? 2.3 : grip + 2));
+  // Limit the tyre impulse. A hard landing or a side hit can leave much
+  // more lateral speed than the tyres can scrub off in one step.
+  const scrub =
+    across * (1 - Math.exp(-dt * traction * (hand ? 2.3 : grip + 2)));
+  const lateralLimit = dt * grip * traction * (hand ? 0.62 : 1);
+  side = across - clamp(scrub, -lateralLimit, lateralLimit);
   underPower = engine > 0;
   // Locked rear wheels scrub even in a straight line.
   tyreSlip = clamp(
@@ -1678,6 +1736,11 @@ function autopilot(o: Actor, f: Actor, dt: number) {
     lastPoliceContact = t;
   }
 }
+function tripCar(o: Actor | Thing | undefined, force: R.Vector, dt: number) {
+  if (!o || !("rb" in o) || !o.rollover) return;
+  const across = force.x * cos(o.a) - force.z * sin(o.a);
+  o.rollover.impact((dt * across) / o.handling!.mass);
+}
 const recycleDistance = 145;
 let updateAt = 0;
 let nextNotice = 0;
@@ -1704,10 +1767,22 @@ function step(dt: number) {
     o.wait -= dt;
     if (!o.active) continue;
     o.motion.remember(o.body);
-    if (o.suspension?.airborne) {
-      // Neither player input nor autopilot can redirect momentum in air.
-      // Keep any collision impulse Rapier applied on the previous tick.
+    if (o.suspension?.unloaded) {
+      // Input and autopilot cannot redirect momentum in air or drive on
+      // the roof. Scrub off sliding speed only when grounded.
       const v = o.rb.linvel();
+      if (o.rollover?.active) {
+        o.steer = 0;
+        if (!o.suspension.airborne) {
+          const drag = Math.max(
+            0,
+            1 - (7 * dt) / Math.max(0.001, Math.hypot(v.x, v.z)),
+          );
+          v.x *= drag;
+          v.z *= drag;
+          o.rb.setLinvel(v, true);
+        }
+      }
       o.v = -v.x * sin(o.a) - v.z * cos(o.a);
       o.brake = false;
       if (o === driver && !failed) {
@@ -1735,9 +1810,14 @@ function step(dt: number) {
   }
   world.step(events);
   events.drainContactForceEvents((event) => {
-    if (!driver || failed || !driving) return;
     const a = hits.get(event.collider1()),
       b = hits.get(event.collider2());
+    // Rapier reports the summed normal force from collider 1 to 2. Only
+    // its component across the car can trip the wheels in a glancing hit.
+    const force = event.totalForce();
+    tripCar(a, force, -dt);
+    tripCar(b, force, dt);
+    if (!driver || failed || !driving) return;
     const victim = a === driver ? b : b === driver ? a : null;
     if (!victim || !("walk" in victim) || !victim.walk || !victim.active)
       return;
@@ -1882,6 +1962,7 @@ function step(dt: number) {
           dt * 12,
         );
       } else o.body.rotation.y = o.a;
+      const wasRolling = o.rollover?.active;
       o.animate({
         time: t,
         dt,
@@ -1892,18 +1973,22 @@ function step(dt: number) {
         brake: o.brake,
         handbrake:
           o === driver &&
-          !o.suspension?.airborne &&
+          !o.suspension?.unloaded &&
           !!down("Space", "handbrake"),
         distance,
         visibility,
       });
+      if (wasRolling || o.rollover?.active) {
+        rollCollider(o);
+        if (o === driver && !wasRolling) stopNitro();
+      }
       if (!muted && !failed && o.suspension?.landing)
         mix?.land(o.suspension.landing, distance);
       o.rb.setTranslation(vec(o.x, o.z, o.body.position.y), true);
     }
   if (driver && !failed) {
     nitro.passes(driver, cars);
-    const bonus = airtime.step(dt, !!driver.suspension?.jumping);
+    const bonus = airtime.step(dt, !!driver.suspension?.airborne);
     if (bonus) {
       cash += bonus;
       save();
@@ -2201,7 +2286,11 @@ function hud(f: Actor) {
   radar(f);
   // Keep the driving view clear while passing garages at speed.
   const point =
-    !failed && !repair && !f.road.span && (!driver || Math.abs(f.v) < 8)
+    !failed &&
+    !repair &&
+    !f.road.span &&
+    !f.suspension?.unloaded &&
+    (!driver || Math.abs(f.v) < 8)
       ? nearbyService(services, f, !!driver)
       : undefined;
   shownOffer = point && offer(point.kind, shopState());
@@ -2234,7 +2323,9 @@ function hud(f: Actor) {
   if (t > msgUntil && el("message").textContent !== view.mouseHint)
     el("message").textContent = view.mouseHint;
   stars.forEach((s, i) => s.classList.toggle("on", i < wanted));
-  const km = Math.round(Math.abs(f.v) * 3.6),
+  const km = Math.round(
+      (f.rollover?.active ? groundSpeed(f) : Math.abs(f.v)) * 3.6,
+    ),
     speed = String(km);
   el("speed").innerHTML = driver
     ? "<b>" +
@@ -2266,23 +2357,28 @@ function hud(f: Actor) {
     grade.classList.toggle("downhill", percent < 0);
     grade.classList.toggle("level", percent === 0);
   }
+  const neutral = f.rollover?.active || km === 0;
   el("model").textContent = driver
     ? driver.model +
       "   /   " +
-      (f.v < -0.1 ? "R" : km === 0 ? "N" : "D" + gear(f.v))
+      (neutral ? "N" : f.v < -0.1 ? "R" : "D" + gear(f.v))
     : gun
       ? "02   /   NOVA"
       : "01   /   PULSE";
   el("life").style.transform = "scaleX(" + player.hp / playerHP + ")";
   el("armor").style.transform =
     "scaleX(" + (driver ? driver.hp / playerHP : 1) + ")";
-  if (el("controls").dataset.mode !== String(!!driver)) {
+  const flip = !failed && !!driver && canFlip(driver);
+  const mode = flip ? "flip" : String(!!driver);
+  if (el("controls").dataset.mode !== mode) {
     el("armor").parentElement!.style.visibility = driver ? "" : "hidden";
-    touch.setDriving(!!driver);
-    el("controls").dataset.mode = String(!!driver);
-    el("controls").innerHTML = driver
-      ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>Shift</kbd>Nitro<kbd>B</kbd>Horn<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
-      : "<kbd>WASD</kbd>Move<kbd>Click</kbd>Fire<kbd>F</kbd>Enter<kbd>H</kbd>Controls";
+    touch.setDriving(!!driver, flip);
+    el("controls").dataset.mode = mode;
+    el("controls").innerHTML = flip
+      ? "<kbd>F</kbd>Flip car"
+      : driver
+        ? "<kbd>WASD</kbd>Drive<kbd>Space</kbd>Brake<kbd>Shift</kbd>Nitro<kbd>B</kbd>Horn<kbd>F</kbd>Exit<kbd>H</kbd>Controls"
+        : "<kbd>WASD</kbd>Move<kbd>Click</kbd>Fire<kbd>F</kbd>Enter<kbd>H</kbd>Controls";
     el("cross").style.display = driver ? "none" : "block";
   }
   const n = goal();
@@ -2403,8 +2499,7 @@ function frame(now: number) {
     viewPitch = 0;
   if (driver) {
     ride.sample(f.road.height, x, y, z, offset.x, offset.z);
-    // Follow a fraction of the interpolated spring stroke, including
-    // the rebound. Keep the adjusted eye inside the obstruction test.
+    // Include the camera’s small spring stroke in the obstruction test.
     const stroke = reducedMotion.matches
       ? 0
       : driver.suspension!.cameraOffset(back);
@@ -2476,7 +2571,12 @@ function frame(now: number) {
   flames(nitro.active ? driver : null, time);
   moveSun(x, y, z, time, enclosure);
   stream(x, z, t, sceneryChanged);
-  updateBeams(x, z, failed ? null : (driver?.body ?? null), enclosure);
+  updateBeams(
+    x,
+    z,
+    failed || driver?.rollover?.active ? null : (driver?.body ?? null),
+    enclosure,
+  );
   sceneryChanged = false;
   draw(x, y, z);
   if (back) for (const o of actors) if (o.active) o.motion.restore(o.body);

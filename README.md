@@ -43,7 +43,7 @@ Choose **Close**, **Normal** or **Far** under **Camera distance** in the pause m
 
 Play in portrait or landscape. Swipe the scene to look around. Tap Pause for the map, sound and car recovery.
 
-- **Driving** — Steer with the left stick while holding Gas. Hold Nitro to accelerate with boost and steer with your other thumb. Hold Brake to stop and reverse, or use Drift for the handbrake. Tap or hold Horn to clear the way. Tap Exit at low speed.
+- **Driving** — Steer with the left stick while holding Gas. Hold Nitro to accelerate with boost and steer with your other thumb. Hold Brake to stop and reverse, or use Drift for the handbrake. Tap or hold Horn to clear the way. Tap Exit at low speed. If the car overturns, wait for it to stop and tap Flip.
 - **Services** — Tap the offer near a shop or garage. Tap the first aid kit on foot to use it.
 - **On foot** — Move with the stick and push to the edge to sprint. Tap Swap to switch pistols. Hold Fire and drag to aim while firing. Tap Enter near a car.
 
@@ -57,7 +57,7 @@ Swipe with two fingers over the game to look around without clicking. While driv
 | A / D | Steer or sidestep |
 | Space | Handbrake |
 | B | Tap or hold the horn while driving |
-| F | Exit at low speed or enter a nearby vehicle |
+| F | Exit at low speed, enter a nearby vehicle or flip a stopped car upright |
 | Shift | Hold with W for nitro while driving. Left Shift sprints on foot. |
 | G | Enter or leave full screen |
 | V | Cycle camera distance |
@@ -147,7 +147,9 @@ The green percentage under the speedometer shows the local grade in the directio
 
 Carry speed over a crest to jump. Slow passes and dips keep the tyres on the road. Once all four wheels lift, the car keeps its momentum. Steering, throttle and braking have no effect until a tyre touches down. The same rules apply to traffic and patrol cars. Each tyre loads the suspension as it touches down. A rear-first landing tips the nose down, and a banked landing rolls the car toward the slope. Steering, braking and drive return over about a tenth of a second as the wheels regain contact.
 
-The first contact gives a single thump. Tyres closing faster on the road make a louder, deeper sound and kick up dust around the player’s car. The chase camera follows a small part of the spring movement unless the system requests reduced motion. A hard landing can briefly lift the tyres again without a second thump or Airtime bonus.
+The first contact gives a single thump. Tyres closing faster on the road make a louder, deeper sound and kick up dust around the player’s car. The chase camera follows a small part of the spring movement unless the system requests reduced motion. The springs absorb a hard landing and settle without kicking the car back into the air.
+
+A hard glancing collision or an uneven landing at speed can tip a car onto its side or roof. A stronger hit can carry it all the way back onto its wheels. Steering, braking and boost stop working while it tumbles. Once an overturned car stops sliding, press **F** or tap **Flip** to right it in place for free. Damage, money and wanted level stay the same. If there is too little room, use **Recover** from the pause menu to return to Shariati Street at the usual recovery cost.
 
 The Airtime meter fills one segment for every tenth of a second with all four wheels off the ground. Stay airborne for at least 0.3 seconds to earn 20,000 tomans per complete tenth, counting from takeoff. A half-second jump pays 100,000 tomans. Each jump tops out at 600,000 tomans after three seconds. The bonus goes into your saved balance when you land. Wrecking the car, recovering or using fast travel mid-jump cancels it.
 
@@ -162,6 +164,7 @@ node tools/services.mjs
 node tools/loading.mjs
 node tools/curves.mjs
 node tools/suspension.mjs
+node tools/rollover.mjs
 node tools/rideCamera.mjs
 node tools/pacing.mjs
 node tools/view.mjs
@@ -213,7 +216,7 @@ npm run preview
 
 The build runs the TypeScript checker and creates a static site in `dist/`. The large JavaScript chunk includes the Rapier WebAssembly runtime. The smoke test uses installed Google Chrome with Playwright, starts a temporary Vite preview under a project subpath, and checks driving, changing modes, wanted stars, pause, recovery, destruction, reload and reset. It uses an isolated profile.
 
-The curve, suspension and camera tests cover steady climbs, crests, dips, individual tyre contact, mirrored banks, uphill landings, grip recovery, hard rebounds, spring settling and terrain seams. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals, an airborne pass over a second Shariati crest, mid-air controls, landing compression and recovery during the jump. It verifies the Airtime meter, minimum and maximum bonuses, and a single saved payout on landing.
+The curve, suspension and camera tests cover steady climbs, crests, dips, individual tyre contact, mirrored banks, uphill landings, grip recovery, hard landings, spring settling and terrain seams. The rollover test uses Rapier collisions to check head-on and glancing impacts, side and roof landings, a full rotation and keyboard and touch recovery. Add `--screenshots` to save desktop and touch views in `releases/verification/`. The pacing test drives over a grade change on Shariati Street at a simulated 120 Hz and checks the rendered tyres, cabin and camera between 60 Hz physics ticks. It also checks uneven display intervals, an airborne pass over a second Shariati crest, mid-air controls, landing compression and recovery during the jump. It verifies the Airtime meter, minimum and maximum bonuses, and a single saved payout on landing.
 
 The view test checks the production site under the GitHub Pages subpath with a temporary Chrome profile. It verifies installability, offline launch and retry, full screen with and without pointer lock, menu interaction and camera preference persistence.
 
@@ -253,7 +256,9 @@ The playable footprint comprises 206 squares of 2 × 2 km. It covers all 22 Open
 
 The terrain rises about 40 m from the starting car on Shariati Street to Tajrish Square. Ordinary streets, sidewalks and buildings follow the terrain height field. Each actor tracks its own current road surface. The game keeps the original elevations at real scale and joins adjacent grades with short parabolic curves along each grid axis. Each transition spans 6–12 m depending on the change in grade. This rounds sharp crests and dips locally while preserving steady slopes. Gravity and the speedometer use the height difference between points one metre ahead and behind the vehicle. The source measures terrain at roughly 25 × 31 m intervals here. Raised decks and tunnels interpolate between separate road elevations. The heights, grades, clearances, stair landings and pier positions are estimates, and local terrain can be steeper than real pavement. Very short crossings without room for a ramp, disconnected geometry and some minor footbridges are omitted. Close merges and steep approaches can still have uneven transitions. Rapier resolves horizontal movement and the game sets each actor's elevation after each physics step.
 
-Each wheel samples the road at its own contact point. Damped springs control vertical movement, pitch and roll at 60 Hz. All levels of detail share the same four samples. The suspension compares the grades under the wheels along the actual displacement each tick. Where the ground drops away faster than gravity, the vehicle carries its vertical speed into free fall under 9.81 m/s². Rapier resolves horizontal motion first. During jumps the game also sweeps the car’s collision box vertically to catch low obstacles and overhead surfaces. The wheels extend to their travel limits. Each returning tyre contributes a quarter of the spring response based on its speed toward the local surface, including pitch and roll. The first wheel can compress the suspension before the centre of the car reaches the road. Above 7 m/s of closing speed at the centre, the springs can launch a short rebound capped at 1.3 m/s relative to the road. The chase camera smooths its height and aim independently along the line of sight, so changing cars, recovering and fast travel never carry over motion from the previous location.
+Each wheel samples the road at its own contact point. Damped springs control vertical movement, pitch and roll at 60 Hz. All levels of detail share the same four samples. The suspension compares the grades under the wheels along the actual displacement each tick. Where the ground drops away faster than gravity, the vehicle carries its vertical speed into free fall under 9.81 m/s². Rapier resolves horizontal motion first. During jumps the game also sweeps the car’s collision box vertically to catch low obstacles and overhead surfaces. The wheels extend to their travel limits. Each returning tyre contributes a quarter of the spring response based on its speed toward the local surface, including pitch and roll. The first wheel can compress the suspension before the centre of the car reaches the road. The springs dissipate the impact within their travel limits. Only the road profile can launch another jump. Tyre grip limits how quickly the car can shed lateral speed after a skid or impact. The chase camera smooths its height and aim independently along the line of sight, so changing cars, recovering and fast travel never carry over motion from the previous location.
+
+Rollovers use the sideways collision impulse from Rapier and the difference in load across the first tyres to touch down. A simplified box based on each model’s track and roof height rotates about its supporting edge under gravity. The car loses angular speed each time another side strikes the road. The collision box, cabin and wheels turn together while the camera stays level and the contact shadow stays on the road.
 
 The structure index holds 13,490 segments across the city. Of these, 10,189 carry vehicles and 3,301 form pedestrian decks and stairs. These counts describe sections of structures, not individual bridges. A total of 7,764 links replace flattened street segments without changing the saved scenery order. The renderer builds the visible sections with the surrounding 200 m street tiles. Nearby walls and piers block movement. Camera and collision sweeps also test the decks and ceilings. Tunnel lighting, headlights and road sound reflections change at portals.
 

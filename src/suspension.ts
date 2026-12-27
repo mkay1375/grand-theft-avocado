@@ -1,4 +1,5 @@
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Rollover } from "./rollover";
 
 // Fixed-step mass-normalized spring. Bump and droop stops also discard
 // outward velocity, so an abrupt collision cannot wind up the spring.
@@ -59,12 +60,6 @@ class Flight {
   private gradeX = 0;
   private gradeZ = 0;
   private slopeRate = 0;
-
-  rebound(speed: number) {
-    this.aboveRoad = true;
-    this.speed += speed;
-    this.slopeRate = 0;
-  }
 
   step(dt: number, body: TransformNode, tilt: number, bank: number) {
     const { x, y, z } = body.position;
@@ -140,6 +135,7 @@ export function suspension(
   wheels: Wheel[],
   height: (x: number, z: number) => number,
   projectShadow?: (clearance: number, pitch: number, roll: number) => void,
+  rollover?: Rollover,
 ) {
   // All detail levels share four footprints in FL, FR, RL, RR order.
   const corners = wheels
@@ -164,8 +160,6 @@ export function suspension(
     previousPitch = 0,
     previousRoll = 0,
     traction = 1,
-    reboundSpeed = 0,
-    rebounding = false,
     landing = 0,
     settling = 0,
     airborne = false,
@@ -178,6 +172,7 @@ export function suspension(
   let tyreImpact: TyreImpact | undefined;
 
   function present(back: number) {
+    rollover?.present(back);
     for (const w of wheels) {
       if (w.level !== level) continue;
       const i = w.corner;
@@ -203,6 +198,8 @@ export function suspension(
     const { x, z } = body.position;
     const ca = Math.cos(body.rotation.y),
       sa = Math.sin(body.rotation.y);
+    let lateralLoad = 0,
+      touches = 0;
     const pitchRate = pitch.speed,
       rollRate = roll.speed;
     for (let i = 0; i < 4; i++) {
@@ -230,8 +227,12 @@ export function suspension(
       roll.speed +=
         ((i % 2 ? 1 : -1) * 2 * impulse) / (i < 2 ? frontTrack : rearTrack);
       const strength = Math.min(1, closing / 5.5);
-      if (first && !rebounding) landing = Math.max(landing, strength, 0.02);
-      if (!rebounding && !flight.onObstacle) {
+      if (first) {
+        landing = Math.max(landing, strength, 0.02);
+        lateralLoad += Math.sign(wheel.x) * closing;
+        touches++;
+      }
+      if (!flight.onObstacle) {
         tyreImpact?.(
           x + wheel.x * ca + wheel.z * sa,
           floors[i],
@@ -239,6 +240,13 @@ export function suspension(
           strength,
         );
       }
+    }
+    // A hard one-sided landing can trip the vehicle. Use the incoming
+    // bank mismatch so a single tyre arriving a tick early on a near-flat
+    // road cannot flip the car. Opposite impulses on a flat landing cancel.
+    if (touches && !flight.onObstacle) {
+      const tilt = Math.abs(roadRoll - roll.value);
+      rollover?.impact(0, (lateralLoad / touches) * Math.min(1, tilt / 0.24));
     }
     return mask;
   }
@@ -292,9 +300,6 @@ export function suspension(
     roadRoll = r;
     previousClearance = ready ? clearance : 0;
     clearance = flight.y - y;
-    // If the road falls away under a bounce, resume normal airtime
-    // beyond the height the rebound could reach on its own.
-    if (clearance > 0.1) rebounding = false;
     const supported = !flight.aboveRoad || flight.onObstacle;
     let contacts = 4;
     if (flight.aboveRoad) {
@@ -343,13 +348,7 @@ export function suspension(
         // A landing has already loaded the springs at the individual
         // tyres. Only ordinary grade changes need the central impulse.
         if (pending === undefined) heave.speed -= impact;
-        else if (!rebounding && !flight.onObstacle) {
-          // Above 7 m/s normal speed, let the suspension kick the car
-          // back up by at most 8.6 cm on a steady grade.
-          reboundSpeed = Math.min(1.3, Math.max(0, impact - 7));
-        }
         pending = undefined;
-        rebounding = false;
       }
       // Restore grip over 100 ms, capped by the supported share of
       // the car. Leave ordinary cresting and steering unchanged.
@@ -361,9 +360,9 @@ export function suspension(
         flight.aboveRoad ? 0 : -Math.abs(acceleration) * 0.0009,
         15,
         settling ? 0.075 : 0.055,
-        settling ? 0.94 : 1.65,
+        settling ? 1.4 : 1.65,
       );
-      const damping = settling ? 1.1 : 1.65;
+      const damping = 1.65;
       if (flight.aboveRoad) {
         pitch.step(dt, flight.pitch, 0, 17, 0.05, damping);
         roll.step(dt, flight.roll, 0, 18, 0.065, damping);
@@ -371,18 +370,12 @@ export function suspension(
         pitch.step(dt, tilt, acceleration * 0.00155, 17, 0.05, damping);
         roll.step(dt, bank, lean, 18, 0.065, damping);
       }
-      // Release a small fraction of a hard impact as the springs extend.
-      // Reuse the swept trajectory, without starting another paid jump.
-      if (!settling || flight.aboveRoad) reboundSpeed = 0;
-      if (
-        reboundSpeed &&
-        supported &&
-        heave.previous < lift &&
-        heave.value >= lift
-      ) {
-        flight.rebound(reboundSpeed);
-        rebounding = true;
-        reboundSpeed = 0;
+      // The dampers dissipate landing energy within the available travel.
+      // Spring extension never writes an upward velocity into free flight.
+      rollover?.step(dt, flight.onObstacle ? 0 : clearance, roadRoll);
+      if (rollover?.active) {
+        traction = 0;
+        if (supported) current.fill(0);
       }
       lastSpeed = flight.speed;
     }
@@ -391,8 +384,8 @@ export function suspension(
 
   function reset() {
     pending = undefined;
-    reboundSpeed = settling = 0;
-    rebounding = false;
+    settling = 0;
+    rollover?.reset();
     traction = 1;
     ready = false;
     update(0, 0, 0, level);
@@ -413,8 +406,8 @@ export function suspension(
     get traction() {
       return traction;
     },
-    get jumping() {
-      return airborne && !rebounding;
+    get unloaded() {
+      return airborne || !!rollover?.active;
     },
     get clearance() {
       return clearance;

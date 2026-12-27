@@ -20,10 +20,10 @@ export function touchControls(actions: Actions) {
     held: (id: string) => held.has(id),
     clear,
     release,
-    setDriving(driving: boolean) {
+    setDriving(driving: boolean, flip = false) {
       clear();
       panel.classList.toggle("walking", !driving);
-      el("interact").textContent = driving ? "Exit" : "Enter";
+      el("interact").textContent = flip ? "Flip" : driving ? "Exit" : "Enter";
     },
   };
   if (navigator.maxTouchPoints || matchMedia("(any-pointer: coarse)").matches)

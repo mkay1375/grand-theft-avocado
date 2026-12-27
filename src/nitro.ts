@@ -11,6 +11,7 @@ type Vehicle = {
   active: boolean;
   ai: boolean;
   suspension?: { airborne: boolean };
+  rollover?: { active: boolean };
 };
 
 // One tank follows the player between cars. All timers use simulation time.
@@ -54,6 +55,7 @@ export class Nitro {
     if (
       driver.v < 12 ||
       driver.suspension?.airborne ||
+      driver.rollover?.active ||
       this.remaining >= capacity
     ) {
       this.passing.clear();
@@ -74,6 +76,7 @@ export class Nitro {
         !car.active ||
         !car.ai ||
         car.suspension?.airborne ||
+        car.rollover?.active ||
         car.v < 2 ||
         driver.v - car.v < 2 ||
         Math.cos(car.a - driver.a) < 0.94 ||
