@@ -87,6 +87,7 @@ const counts = {
   surface: 0,
   joins: 0,
   crossings: 0,
+  groundLanes: 0,
   entrances: 0,
   through: 0,
 };
@@ -95,8 +96,65 @@ const lane = (w) => (w === 12 ? 4 : w / 4);
 // Slabs are sensors, so the wall sweep alone cannot spot two coincident
 // roads. Intersect both centrelines and the parallel lines of the outer
 // lanes, ignoring true connected turns and merges.
+function laneIntersection(s, f, px, pz, g) {
+  const det = f.dx * g.dz - f.dz * g.dx;
+  if (Math.abs(det) < 1e-6) return;
+  return (a, b) => {
+    const x = s.x + a * f.dz,
+      z = s.z - a * f.dx;
+    const u = px + b * g.dz - x,
+      v = pz - b * g.dx - z;
+    const d = (u * g.dz - v * g.dx) / det,
+      e = (u * f.dz - v * f.dx) / det;
+    if (d < -1e-6 || e < -1e-6 || d > f.length + 1e-6 || e > g.length + 1e-6)
+      return;
+    const cx = x + d * f.dx,
+      cz = z + d * f.dz;
+    return [cx, cz];
+  };
+}
+
+// A fitted ramp must leave at least the original usable headroom over
+// retained streets. Include offset lanes even when the two centrelines
+// would intersect just beyond the end of a short link.
+function verifyGround(s, f) {
+  const original = { ...s, lift: undefined };
+  for (const r of roadsNear(
+    (s.x + s.u) / 2,
+    (s.z + s.v) / 2,
+    f.length / 2 + 12,
+  )) {
+    if (replaced(r)) continue;
+    const [x, z, u, v, w] = r;
+    const length = Math.hypot(u - x, v - z);
+    const intersection = laneIntersection(s, f, x, z, {
+      dx: (u - x) / length,
+      dz: (v - z) / length,
+      length,
+    });
+    if (!intersection) continue;
+    for (const a of [-lane(s.w), 0, lane(s.w)])
+      for (const b of [-lane(w), 0, lane(w)]) {
+        const p = intersection(a, b);
+        if (!p) continue;
+        const street = terrain.height(...p);
+        const before = heightAt(original, ...p) - street;
+        // At a grade join the offset lines can intersect a few
+        // centimetres above ground, within the pavement itself.
+        if (before <= 0.05) continue;
+        const gap = heightAt(s, ...p) - street;
+        assert(
+          gap >= Math.min(5.3, before) - 0.001,
+          "Lost street clearance at " + p + " from " + before + " to " + gap,
+        );
+        counts.groundLanes++;
+      }
+  }
+}
+
 function verifyCrossings(s, seen) {
   const f = spanFrame(s);
+  verifyGround(s, f);
   for (const p of spansNear(
     (s.x + s.u) / 2,
     (s.z + s.v) / 2,
@@ -109,22 +167,13 @@ function verifyCrossings(s, seen) {
     )
       continue;
     const g = spanFrame(p);
-    const det = f.dx * g.dz - f.dz * g.dx;
-    if (Math.abs(det) < 1e-6) continue;
-    function intersection(a, b) {
-      const x = s.x + a * f.dz,
-        z = s.z - a * f.dx;
-      const u = p.x + b * g.dz - x,
-        v = p.z - b * g.dx - z;
-      const d = (u * g.dz - v * g.dx) / det,
-        e = (u * f.dz - v * f.dx) / det;
-      if (d < -1e-6 || e < -1e-6 || d > f.length + 1e-6 || e > g.length + 1e-6)
-        return;
-      const cx = x + d * f.dx,
-        cz = z + d * f.dz;
-      return heightAt(s, cx, cz) - heightAt(p, cx, cz);
+    const intersection = laneIntersection(s, f, p.x, p.z, g);
+    if (!intersection) continue;
+    function separation(a, b) {
+      const point = intersection(a, b);
+      if (point) return heightAt(s, ...point) - heightAt(p, ...point);
     }
-    const center = intersection(0, 0);
+    const center = separation(0, 0);
     if (
       center === undefined ||
       ((!s.a || !s.b) &&
@@ -138,7 +187,7 @@ function verifyCrossings(s, seen) {
     assert(Math.abs(center) > 4.5, label);
     for (const a of [-lane(s.w), 0, lane(s.w)])
       for (const b of [-lane(p.w), 0, lane(p.w)]) {
-        const gap = intersection(a, b);
+        const gap = separation(a, b);
         if (gap !== undefined) assert(gap * Math.sign(center) > 3.4, label);
       }
     counts.crossings++;
@@ -284,6 +333,7 @@ world.free();
 assert(
   counts.driving > 1250000 &&
     counts.crossings >= 141 &&
+    counts.groundLanes > 20700 &&
     counts.through > 6000 &&
     counts.entrances > 1900 &&
     counts.joins > 9000 &&

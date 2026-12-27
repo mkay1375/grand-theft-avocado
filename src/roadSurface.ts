@@ -1,5 +1,10 @@
 import { clamp, spans, terrain } from "./city";
-import { deckLift, replacements, type Span } from "./structureTypes";
+import {
+  deckLift,
+  maxRoadSkew,
+  replacements,
+  type Span,
+} from "./structureTypes";
 
 export { spans };
 export const replaced = replacements(spans);
@@ -154,7 +159,7 @@ function makeFrame(s: Span) {
       if (dot <= best) continue;
       best = dot;
       const limit = Math.min(
-        s.kind === "foot" ? 1.62 : 0.8,
+        s.kind === "foot" ? 1.62 : maxRoadSkew,
         (0.8 * Math.min(n, length)) / Math.max(s.w, o.w),
       );
       skew = clamp((z * dx - x * dz) / (1 + dot), -limit, limit);

@@ -25,6 +25,10 @@ export type Span = {
   b: number;
 };
 
+// Maximum longitudinal shift per metre of lateral offset at a road
+// join. The offline fitter reserves this extra reach over surface streets.
+export const maxRoadSkew = 0.8;
+
 export function deckLift(s: Span, t: number) {
   if (!s.lift) return 0;
   const at = Math.max(0, Math.min(1, t)) * (s.lift.length - 1);

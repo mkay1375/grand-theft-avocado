@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { clearLandings } from "./structuresFoot.mjs";
 import { city } from "./structuresCity.mjs";
-import { replacements } from "../src/structureTypes.ts";
+import { maxRoadSkew, replacements } from "../src/structureTypes.ts";
 
 // Includes the concrete slab. At a short approach a ground tie may
 // constrain the gap further. levelClearance verifies the resulting lanes.
@@ -64,8 +64,11 @@ export function bridgeProfiles(spans, roads, height) {
     q.links.push(edge);
     links.push(edge);
   }
-  widen(links, nodes, roads, replacements(spans));
+  const replaced = replacements(spans);
+  const ground = roads.filter((r) => !replaced(r));
+  widen(links, nodes, ground);
   const points = sample(links, nodes, height);
+  protectGround(links, points, ground);
   separateCrossings(links, points);
   smooth(links, points);
   for (const { s, samples } of links) {
@@ -74,12 +77,12 @@ export function bridgeProfiles(spans, roads, height) {
   }
 }
 
-function widen(links, nodes, roads, replaced) {
+function widen(links, nodes, roads) {
   // A class change in OSM should not squeeze a through road. Keep
   // the maximum width along a continuous run, stopping at splits.
   for (const r of roads) {
     const [x, z, u, v, w, name] = r;
-    if (!name || w < 10 || replaced(r)) continue;
+    if (!name || w < 10) continue;
     const d = Math.hypot(u - x, v - z);
     for (const id of [[x, z].join(), [u, v].join()]) {
       const p = nodes.get(id);
@@ -128,6 +131,7 @@ function sample(links, nodes, height) {
       n = Math.ceil(d / 5),
       h = d / n;
     const samples = [p];
+    const join = p.fixed ? p : q.fixed ? q : undefined;
     for (let i = 1; i < n; i++) {
       const t = i / n,
         x = s.x + t * e.dx,
@@ -135,7 +139,7 @@ function sample(links, nodes, height) {
       const raw = p.base + t * (q.base - p.base);
       const fade = (!s.a ? 1 - t : !s.b ? t : 0) ** 2;
       const base = raw + fade * (height(x, z) + s.y0 + (s.y1 - s.y0) * t - raw);
-      const point = { x, z, base };
+      const point = { x, z, base, join };
       points.add(point);
       samples.push(point);
     }
@@ -169,6 +173,62 @@ function sample(links, nodes, height) {
       }
     }
   return points;
+}
+
+// Keep the original headroom over surface streets, including lanes
+// beside the centreline. Each sample influences a full interpolation
+// interval plus the skew at the outside of a bend.
+function protectGround(links, points, roads) {
+  const cell = (x) => Math.floor(x / 48);
+  const cells = Map.groupBy(points, (p) => cell(p.x) * 10000 + cell(p.z));
+  let reach = 0;
+  for (const { samples, h, s } of links) {
+    const r = s.w / 2;
+    const radius = Math.hypot(r, h + maxRoadSkew * r);
+    reach = Math.max(reach, radius);
+    for (const p of samples) p.radius = Math.max(p.radius ?? 0, radius);
+  }
+  for (const road of roads) {
+    const [x, z, u, v, w] = road;
+    const dx = u - x,
+      dz = v - z,
+      d = Math.hypot(dx, dz);
+    const margin = w / 2 + reach;
+    for (
+      let i = cell(Math.min(x, u) - margin);
+      i <= cell(Math.max(x, u) + margin);
+      i++
+    )
+      for (
+        let j = cell(Math.min(z, v) - margin);
+        j <= cell(Math.max(z, v) + margin);
+        j++
+      )
+        for (const p of cells.get(i * 10000 + j) ?? []) {
+          if (p.floor === p.base) continue;
+          // A road connected at the ramp mouth meets it at grade.
+          // Keep the approach free to ease into this join.
+          const join = p.join;
+          if (
+            join &&
+            ((join.x === x && join.z === z) || (join.x === u && join.z === v))
+          )
+            continue;
+          const a = p.x - x,
+            b = p.z - z;
+          // Measure to the pavement rectangle. Extending its ends with
+          // semicircles would constrain neighbouring parallel ramps.
+          const along = (a * dx + b * dz) / d;
+          const across = Math.abs(a * dz - b * dx) / d;
+          if (
+            Math.hypot(
+              Math.max(0, -along, along - d),
+              Math.max(0, across - w / 2),
+            ) <= p.radius
+          )
+            p.floor = p.base;
+        }
+  }
 }
 
 function separateCrossings(links, points) {
